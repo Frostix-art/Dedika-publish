@@ -4171,6 +4171,8 @@ super_gema.init(app, get_db, call_gemini, load_accounts, compute_pages_health, h
                 schedule_library_item, scan_library, sync_facebook_registro, bulk_delay=BULK_PUBLISH_DELAY_SECONDS)
 import global_stats
 global_stats.init(app, get_db, load_accounts)
+import tiktok_manual
+tiktok_manual.init(app)
 import paginas
 paginas.init(app, get_db, load_accounts)
 _background_started = False

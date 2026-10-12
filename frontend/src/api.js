@@ -404,6 +404,10 @@ export const loginYoutubeChrome = async () => {
   return resp
 }
 export const getYoutubeLoginUrl = async () => (await ytJson('/api/youtube/login', undefined, 'No se pudo iniciar la conexion con YouTube.')).url
+// ---- TikTok manual: videos pendientes por pagina y marcarlos como publicados ----
+export const getTiktokManual = () => ytJson('/api/tiktok/manual', undefined, 'No se pudieron leer los videos pendientes de TikTok.')
+export const marcarTiktokManual = (clave, vid, estado) => ytPost('/api/tiktok/manual/marcar', { clave, vid, estado }, 'No se pudo marcar el video.')
+export const syncTiktokManual = () => ytPost('/api/tiktok/manual/sync', {}, 'No se pudieron releer las carpetas.')
 export const uploadYoutube = (item) =>
   ytPost('/api/youtube/upload', {
     channel_id: item.channel_id, folder_file: item.file_name, title: item.title,

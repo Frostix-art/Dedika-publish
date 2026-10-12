@@ -1,6 +1,6 @@
 ﻿import { useEffect, useState } from 'react'
 import { NavLink, Routes, Route, useLocation } from 'react-router-dom'
-import { Radio, AlertTriangle, X, Sparkles, LibraryBig, CalendarDays, Send, ChartNoAxesCombined, GitCompareArrows, Brain, TrendingUp, Music2, CirclePlay as Youtube, ThumbsUp, Users, LogOut, Settings , Link2 } from 'lucide-react'
+import { Radio, AlertTriangle, X, Sparkles, LibraryBig, CalendarDays, Send, ChartNoAxesCombined, GitCompareArrows, Brain, TrendingUp, Music2, CirclePlay as Youtube, ThumbsUp, Users, LogOut, Settings , Link2, ListChecks } from 'lucide-react'
 import { useAuth } from './auth.jsx'
 import Equipo from './pages/Equipo.jsx'
 import Configuracion from './pages/Configuracion.jsx'
@@ -18,6 +18,7 @@ import TikTokBorradores from './pages/TikTokBorradores.jsx'
 import TikTokHub from './pages/TikTokHub.jsx'
 import YouTube from './pages/YouTube.jsx'
 import Paginas from './pages/Paginas.jsx'
+import TikTokManual from './pages/TikTokManual.jsx'
 import NotificationBell from './NotificationBell.jsx'
 import HistoriasVencidas from './HistoriasVencidas.jsx'
 
@@ -37,6 +38,7 @@ const NAV_REDES = [
   { to: '/facebook', label: 'Facebook', icon: ThumbsUp, note: 'Gema, publicar y análisis' },
   { to: '/youtube', label: 'YouTube', icon: Youtube, note: 'Subir videos y estadísticas' },
   { to: '/tiktok-analisis', label: 'TikTok', icon: Music2, note: 'Análisis' },
+  { to: '/tiktok-manual', label: 'TikTok manual', icon: ListChecks, note: 'Pendientes y marcar publicado' },
   // Publicación directa (oculta mientras se pasa la auditoría de TikTok; la ruta /tiktok sigue existiendo).
 ]
 const NAV_CUENTA = [
@@ -179,6 +181,7 @@ export default function App() {
             <Route path="/tiktok-borradores" element={<TikTokBorradores />} />
             <Route path="/youtube" element={<YouTube />} />
             <Route path="/paginas" element={<Paginas />} />
+          <Route path="/tiktok-manual" element={<TikTokManual />} />
             <Route path="/equipo" element={<Equipo />} />
           </Routes>
         </div>
