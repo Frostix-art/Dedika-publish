@@ -22,19 +22,32 @@ _lock = threading.Lock()
 _service = None
 
 
+def _raw_json():
+    """JSON de la cuenta de servicio desde variables: texto plano o en base64 (mas facil de pegar en Railway)."""
+    raw = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON")
+    if raw:
+        return raw
+    b64 = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON_B64")
+    if b64:
+        import base64
+        return base64.b64decode(b64.strip()).decode("utf-8")
+    return None
+
+
 def _credentials():
     from google.oauth2 import service_account
-    raw = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON")
+    raw = _raw_json()
     if raw:
         return service_account.Credentials.from_service_account_info(json.loads(raw), scopes=SCOPES)
     path = os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE")
     if path and Path(path).is_file():
         return service_account.Credentials.from_service_account_file(path, scopes=SCOPES)
-    raise RuntimeError("Falta GOOGLE_SERVICE_ACCOUNT_JSON o GOOGLE_SERVICE_ACCOUNT_FILE")
+    raise RuntimeError("Falta GOOGLE_SERVICE_ACCOUNT_JSON_B64, GOOGLE_SERVICE_ACCOUNT_JSON o GOOGLE_SERVICE_ACCOUNT_FILE")
 
 
 def configured():
-    return bool(os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON") or os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE"))
+    return bool(os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON") or os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON_B64")
+                or os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE"))
 
 
 def service():
