@@ -470,6 +470,11 @@ def registro_loop():
                 scan_library()
             sync_facebook_registro()
             registro_videos.promover_vencidos("youtube")
+            if registro_videos.modo_db():
+                import drive_sync
+                movidos = drive_sync.limpiar_terminados()
+                if movidos:
+                    print(f"[drive] {movidos} video(s) movido(s) a YA PUBLICADOS")
         except Exception as exc:
             print(f"[registro videos] error: {exc}")
         tick += 1
