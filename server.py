@@ -209,13 +209,16 @@ def spa_index(path):
 def read_env_vars():
     """Lee el .env y devuelve todas las variables como diccionario (se relee
     del disco cada vez, así que un cambio en el .env se ve sin reiniciar)."""
-    if not ENV_PATH.exists():
-        return {}
     vars_ = {}
-    for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"^\s*([A-Za-z0-9_]+)\s*=\s*(.*)\s*$", line)
-        if m:
-            vars_[m.group(1).strip()] = m.group(2).strip()
+    if ENV_PATH.exists():
+        for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
+            m = re.match(r"^\s*([A-Za-z0-9_]+)\s*=\s*(.*)\s*$", line)
+            if m:
+                vars_[m.group(1).strip()] = m.group(2).strip()
+    # Variables de entorno (Railway): tienen prioridad sobre el archivo .env.
+    for k, v in os.environ.items():
+        if re.match(r"^(PAGE_\d+_|FB_|GEMINI_|ANALYSIS_|STORY_|TIKTOK_|YOUTUBE_)", k, re.IGNORECASE) and v.strip():
+            vars_[k] = v.strip()
     return vars_
 
 

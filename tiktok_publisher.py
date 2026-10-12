@@ -1,3 +1,4 @@
+import os
 """Modulo TikTok para Eter Publisher.
 
 - Login Kit (OAuth): conecta una o varias cuentas de TikTok con la misma app.
@@ -97,6 +98,9 @@ def _cfg():
                 vals[m.group(1)] = m.group(2).strip().strip('"').strip("'")
     except OSError:
         pass
+    for k, v in os.environ.items():  # Railway: las variables de entorno mandan
+        if k.startswith('TIKTOK_') and v.strip():
+            vals[k] = v.strip().strip('"').strip("'")
     return {"key": vals.get("TIKTOK_CLIENT_KEY", ""),
             "secret": vals.get("TIKTOK_CLIENT_SECRET", ""),
             "redirect": vals.get("TIKTOK_REDIRECT_URI", ""),

@@ -1,3 +1,4 @@
+import os
 """Modulo YouTube para Eter Publisher.
 
 - OAuth de Google: conecta UN canal por conexion (si la cuenta de Google tiene muchos
@@ -117,6 +118,9 @@ def _cfg():
                 vals[m.group(1)] = m.group(2).strip().strip('"').strip("'")
     except OSError:
         pass
+    for k, v in os.environ.items():  # Railway: las variables de entorno mandan
+        if k.startswith('YOUTUBE_') and v.strip():
+            vals[k] = v.strip().strip('"').strip("'")
     return {"id": vals.get("YOUTUBE_CLIENT_ID", ""),
             "secret": vals.get("YOUTUBE_CLIENT_SECRET", ""),
             "redirect": vals.get("YOUTUBE_REDIRECT_URI", ""),
