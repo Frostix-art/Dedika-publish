@@ -822,6 +822,22 @@ def api_accounts():
     ])
 
 
+@app.get("/api/cache/status")
+def api_cache_status():
+    """Lee la carpeta YA PUBLICADOS de Drive: cuantos videos hay y cuanto ocupan.
+    El borrado lo hace el usuario en Drive (el enlace va en 'url')."""
+    import drive_storage
+    if not drive_storage.configured():
+        return jsonify({"configured": False, "found": False, "count": 0, "bytes": 0, "url": None})
+    try:
+        stats = drive_storage.published_stats()
+    except Exception as exc:
+        return jsonify({"error": f"No se pudo leer Drive: {exc}"}), 502
+    stats["configured"] = True
+    stats["folder_name"] = drive_storage.PUBLISHED_NAME
+    return jsonify(stats)
+
+
 @app.get("/api/tokens/status")
 def api_tokens_status():
     """Revisa si el token de cada página sigue vivo (sin exponer ningún token)."""

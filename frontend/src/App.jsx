@@ -1,8 +1,9 @@
 ﻿import { useEffect, useState } from 'react'
 import { NavLink, Routes, Route, useLocation } from 'react-router-dom'
-import { Radio, AlertTriangle, X, Sparkles, LibraryBig, CalendarDays, Send, ChartNoAxesCombined, GitCompareArrows, Brain, TrendingUp, Music2, CirclePlay as Youtube, ThumbsUp, Users, LogOut } from 'lucide-react'
+import { Radio, AlertTriangle, X, Sparkles, LibraryBig, CalendarDays, Send, ChartNoAxesCombined, GitCompareArrows, Brain, TrendingUp, Music2, CirclePlay as Youtube, ThumbsUp, Users, LogOut, Settings } from 'lucide-react'
 import { useAuth } from './auth.jsx'
 import Equipo from './pages/Equipo.jsx'
+import Configuracion from './pages/Configuracion.jsx'
 import { getTokensStatus, getGlobalEvaluation } from './api.js'
 import PublicarGlobal from './pages/PublicarGlobal.jsx'
 import CalendarioGlobal from './pages/CalendarioGlobal.jsx'
@@ -124,11 +125,14 @@ export default function App() {
               </div>
               <div className="min-w-0">
                 <p className="font-mono text-[9px] uppercase tracking-[0.15em] text-muted">Eter Music Publisher</p>
-                <p className="truncate font-grot text-lg font-bold tracking-tight">{isAssistant ? 'Super Gema' : NAV_ITEMS.find((item) => item.to === pathname)?.label || 'Eter Music'}</p>
+                <p className="truncate font-grot text-lg font-bold tracking-tight">{isAssistant ? 'Super Gema' : pathname === '/configuracion' ? 'Configuración' : NAV_ITEMS.find((item) => item.to === pathname)?.label || 'Eter Music'}</p>
               </div>
             </div>
             <div className="flex items-center gap-2">
               <NotificationBell />
+              <NavLink to="/configuracion" title="Configuración" aria-label="Configuración" className={({ isActive }) => `flex h-8 w-8 items-center justify-center rounded-full border border-panel-line hover:text-paper ${isActive ? 'bg-amber text-[#1A1500]' : 'text-muted'}`}>
+                <Settings size={14} />
+              </NavLink>
               <span title={user?.display_name} className="hidden h-8 w-8 items-center justify-center rounded-full bg-[#3453A4] font-mono text-[10px] text-paper sm:flex">{initials}</span>
               <button onClick={logout} title="Cerrar sesión" aria-label="Cerrar sesión" className="flex h-8 w-8 items-center justify-center rounded-full border border-panel-line text-muted hover:text-paper">
                 <LogOut size={14} />
@@ -160,6 +164,7 @@ export default function App() {
 
           <Routes>
             <Route path="/" element={<SuperGema />} />
+            <Route path="/configuracion" element={<Configuracion />} />
             <Route path="/biblioteca" element={<BibliotecaGlobal />} />
             <Route path="/facebook" element={<FacebookHub />} />
             <Route path="/calendario" element={<CalendarioGlobal />} />

@@ -1,0 +1,182 @@
+"""Almacenamiento de videos en Google Drive (cuenta de servicio).
+
+Estructura esperada en Drive:  <RAIZ>/<NOMBRE DE LA PAGINA>/<videos...>
+La carpeta raiz se identifica por nombre (DRIVE_ROOT_NAME, por defecto
+"DEDIKA APP") o por id (DRIVE_ROOT_ID).
+
+Credenciales (nunca en el repo), en este orden:
+  1. GOOGLE_SERVICE_ACCOUNT_JSON  -> contenido del JSON (Railway)
+  2. GOOGLE_SERVICE_ACCOUNT_FILE  -> ruta al archivo JSON (tu PC)
+"""
+import json
+import os
+import re
+import threading
+from pathlib import Path
+
+SCOPES = ["https://www.googleapis.com/auth/drive"]
+FOLDER_MIME = "application/vnd.google-apps.folder"
+VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"}
+
+_lock = threading.Lock()
+_service = None
+
+
+def _credentials():
+    from google.oauth2 import service_account
+    raw = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON")
+    if raw:
+        return service_account.Credentials.from_service_account_info(json.loads(raw), scopes=SCOPES)
+    path = os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE")
+    if path and Path(path).is_file():
+        return service_account.Credentials.from_service_account_file(path, scopes=SCOPES)
+    raise RuntimeError("Falta GOOGLE_SERVICE_ACCOUNT_JSON o GOOGLE_SERVICE_ACCOUNT_FILE")
+
+
+def configured():
+    return bool(os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON") or os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE"))
+
+
+def service():
+    global _service
+    with _lock:
+        if _service is None:
+            from googleapiclient.discovery import build
+            _service = build("drive", "v3", credentials=_credentials(), cache_discovery=False)
+        return _service
+
+
+def _q(s):
+    return s.replace("\\", "\\\\").replace("'", "\\'")
+
+
+def _list(query, fields="files(id,name,mimeType,size,md5Checksum,modifiedTime,videoMediaMetadata)"):
+    out, token = [], None
+    while True:
+        r = service().files().list(
+            q=query, pageSize=200, pageToken=token, supportsAllDrives=True,
+            includeItemsFromAllDrives=True, fields=f"nextPageToken,{fields}",
+        ).execute()
+        out += r.get("files", [])
+        token = r.get("nextPageToken")
+        if not token:
+            return out
+
+
+def root_id():
+    rid = os.environ.get("DRIVE_ROOT_ID")
+    if rid:
+        return rid
+    name = os.environ.get("DRIVE_ROOT_NAME", "DEDIKA APP")
+    hits = _list(f"name = '{_q(name)}' and mimeType = '{FOLDER_MIME}' and trashed = false")
+    if not hits:
+        raise RuntimeError(f"La carpeta raiz '{name}' no esta compartida con la cuenta de servicio")
+    return hits[0]["id"]
+
+
+def _norm(s):
+    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+
+
+def page_folder_id(page_name):
+    """Id de la subcarpeta de Drive cuyo nombre coincide con el de la pagina
+    (sin importar mayusculas, acentos de espacios o signos)."""
+    want = _norm(page_name)
+    for f in _list(f"'{root_id()}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"):
+        if _norm(f["name"]) == want:
+            return f["id"]
+    return None
+
+
+def list_videos(folder_id):
+    """Videos directos de una carpeta (sin subcarpetas)."""
+    files = _list(f"'{folder_id}' in parents and mimeType != '{FOLDER_MIME}' and trashed = false")
+    return [f for f in files if Path(f["name"]).suffix.lower() in VIDEO_EXTS]
+
+
+def download(file_id, dest, chunk=8 * 1024 * 1024):
+    """Descarga en streaming a `dest` (escribe a .part y renombra al final)."""
+    from googleapiclient.http import MediaIoBaseDownload
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_suffix(dest.suffix + ".part")
+    req = service().files().get_media(fileId=file_id, supportsAllDrives=True)
+    with open(part, "wb") as fh:
+        dl = MediaIoBaseDownload(fh, req, chunksize=chunk)
+        done = False
+        while not done:
+            _, done = dl.next_chunk(num_retries=3)
+    os.replace(part, dest)
+    return dest
+
+
+def trash(file_id):
+    """Manda el archivo a la papelera de Drive (recuperable ~30 dias).
+    Devuelve (True, None) o (False, mensaje)."""
+    try:
+        service().files().update(fileId=file_id, body={"trashed": True}, supportsAllDrives=True).execute()
+        return True, None
+    except Exception as exc:  # noqa: BLE001
+        return False, str(exc)
+
+
+def can_trash(file_id):
+    """Comprueba sin modificar nada si la cuenta puede mandar el archivo a la papelera."""
+    f = service().files().get(fileId=file_id, supportsAllDrives=True, fields="capabilities(canTrash,canDelete)").execute()
+    return bool(f.get("capabilities", {}).get("canTrash"))
+
+
+# ---------------------------------------------------------------------------
+# Carpeta "YA PUBLICADOS": los videos terminados se mueven aqui (el rol Editor
+# no puede mandarlos a la papelera). El usuario los borra desde Drive.
+# ---------------------------------------------------------------------------
+PUBLISHED_NAME = os.environ.get("DRIVE_PUBLISHED_NAME", "YA PUBLICADOS")
+
+
+def published_folder_id(create=True):
+    """Id de <RAIZ>/YA PUBLICADOS. Si no existe y create=True intenta crearla
+    (queda a nombre de la cuenta de servicio; lo ideal es crearla tu en Drive)."""
+    rid = root_id()
+    hits = _list(f"'{rid}' in parents and name = '{_q(PUBLISHED_NAME)}' and mimeType = '{FOLDER_MIME}' and trashed = false")
+    if hits:
+        return hits[0]["id"]
+    if not create:
+        return None
+    f = service().files().create(
+        body={"name": PUBLISHED_NAME, "mimeType": FOLDER_MIME, "parents": [rid]},
+        supportsAllDrives=True, fields="id",
+    ).execute()
+    return f["id"]
+
+
+def folder_url(folder_id):
+    return f"https://drive.google.com/drive/folders/{folder_id}"
+
+
+def move_to_published(file_id):
+    """Mueve el archivo de su carpeta de pagina a YA PUBLICADOS.
+    Devuelve (True, None) o (False, mensaje)."""
+    try:
+        dest = published_folder_id(create=True)
+        cur = service().files().get(fileId=file_id, supportsAllDrives=True, fields="parents").execute()
+        remove = ",".join(p for p in cur.get("parents", []) if p != dest)
+        service().files().update(
+            fileId=file_id, addParents=dest, removeParents=remove or None,
+            supportsAllDrives=True, fields="id,parents",
+        ).execute()
+        return True, None
+    except Exception as exc:  # noqa: BLE001
+        return False, str(exc)
+
+
+def published_stats():
+    """Lee YA PUBLICADOS: cuantos archivos hay y cuanto ocupan.
+    Devuelve dict con found, url, count, bytes."""
+    fid = published_folder_id(create=False)
+    if not fid:
+        return {"found": False, "url": folder_url(root_id()), "count": 0, "bytes": 0}
+    files = _list(f"'{fid}' in parents and mimeType != '{FOLDER_MIME}' and trashed = false", "files(id,size)")
+    return {
+        "found": True, "url": folder_url(fid), "count": len(files),
+        "bytes": sum(int(f.get("size") or 0) for f in files),
+    }
