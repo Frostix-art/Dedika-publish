@@ -16,6 +16,8 @@ from pathlib import Path
 import requests
 from flask import Flask, jsonify, request, send_from_directory, abort
 
+from textfix import arreglar
+
 BASE_DIR = Path(__file__).resolve().parent
 ENV_PATH = BASE_DIR / ".env"
 DB_PATH = Path(os.environ.get("DATABASE_PATH") or (BASE_DIR / "eter.db"))
@@ -215,11 +217,11 @@ def read_env_vars():
         for line in ENV_PATH.read_text(encoding="utf-8").splitlines():
             m = re.match(r"^\s*([A-Za-z0-9_]+)\s*=\s*(.*)\s*$", line)
             if m:
-                vars_[m.group(1).strip()] = m.group(2).strip()
+                vars_[m.group(1).strip()] = arreglar(m.group(2).strip())
     # Variables de entorno (Railway): tienen prioridad sobre el archivo .env.
     for k, v in os.environ.items():
         if re.match(r"^(PAGE_\d+_|FB_|GEMINI_|ANALYSIS_|STORY_|TIKTOK_|YOUTUBE_)", k, re.IGNORECASE) and v.strip():
-            vars_[k] = v.strip()
+            vars_[k] = arreglar(v.strip())
     return vars_
 
 
@@ -955,6 +957,19 @@ _rc.migrar(DB_PATH)
 ensure_library_folders()
 
 
+def _reparar_nombres(conn):
+    """Corrige nombres de página guardados con la codificación rota ("Ã‰TER" -> "ÉTER")."""
+    try:
+        for tabla in ("page_compare_meta", "pages_seen"):
+            for r in conn.execute(f"SELECT page_id, page_name FROM {tabla}").fetchall():
+                bueno = arreglar(r["page_name"])
+                if bueno != r["page_name"]:
+                    conn.execute(f"UPDATE {tabla} SET page_name = ? WHERE page_id = ?", (bueno, r["page_id"]))
+        conn.commit()
+    except Exception as exc:
+        print(f"[nombres] no se pudo reparar: {exc}")
+
+
 @app.get("/api/accounts")
 def api_accounts():
     accounts = load_accounts()
@@ -962,6 +977,7 @@ def api_accounts():
     # para avisarle a Gema cuáles son nuevas).
     conn = get_db()
     register_pages_seen(conn, accounts)
+    _reparar_nombres(conn)
     conn.close()
     if registro_videos.modo_db():
         # Pagina nueva: se registra y se crea su carpeta en Drive al momento (en segundo plano).
