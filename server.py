@@ -457,6 +457,10 @@ def sync_facebook_registro():
     return cambios
 
 
+import drive_sync
+drive_sync.proveedor_cuentas = load_accounts
+
+
 def registro_loop():
     """Hilo de fondo: al arrancar y luego cada 5 min crea el JSON de los videos nuevos y registra
     los archivos en la biblioteca de Facebook; cada minuto pasa el estado de Facebook al JSON."""
@@ -817,6 +821,14 @@ def api_accounts():
     conn = get_db()
     register_pages_seen(conn, accounts)
     conn.close()
+    if registro_videos.modo_db():
+        # Pagina nueva: se registra y se crea su carpeta en Drive al momento (en segundo plano).
+        def _asegurar():
+            try:
+                drive_sync.asegurar_paginas()
+            except Exception as exc:
+                print(f"[drive] no se pudo crear la carpeta: {exc}")
+        threading.Thread(target=_asegurar, daemon=True).start()
     return jsonify([
         {"index": i, "name": a["name"], "id": a["id"], "has_token": bool(a["token"])}
         for i, a in enumerate(accounts)

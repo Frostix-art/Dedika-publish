@@ -75,7 +75,28 @@ def root_id():
 
 
 def _norm(s):
-    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+    import unicodedata
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "", s.lower())
+
+
+def folder_name_for(nombre):
+    """Nombre de carpeta para una pagina nueva: MAYUSCULAS sin acentos (como las existentes)."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", nombre or "").encode("ascii", "ignore").decode()
+    return re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 ]+", " ", s)).strip().upper() or "PAGINA"
+
+
+def ensure_page_folder(nombre):
+    """Devuelve (id, creada). Si la carpeta de la pagina no existe la crea dentro de la raiz."""
+    fid = page_folder_id(nombre)
+    if fid:
+        return fid, False
+    f = service().files().create(
+        body={"name": folder_name_for(nombre), "mimeType": FOLDER_MIME, "parents": [root_id()]},
+        supportsAllDrives=True, fields="id",
+    ).execute()
+    return f["id"], True
 
 
 def page_folder_id(page_name):

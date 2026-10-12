@@ -40,11 +40,48 @@ def _carpeta_de(clave, cp):
     return None
 
 
+# El servidor pone aqui su load_accounts() (las paginas PAGE_n_* de las variables de entorno).
+proveedor_cuentas = None
+_ultimo_aseguro = 0.0
+
+
+def asegurar_paginas(forzar=False):
+    """Al aparecer una pagina nueva (PAGE_n_*) la registra y crea su carpeta en Drive.
+    Tambien crea la carpeta de cualquier pagina registrada que no la tenga.
+    Limitada a una vez por minuto salvo forzar=True. Devuelve lo que creo."""
+    global _ultimo_aseguro
+    res = {"paginas_nuevas": [], "carpetas_creadas": []}
+    if not drive_storage.configured():
+        return res
+    if not forzar and time.time() - _ultimo_aseguro < 60:
+        return res
+    _ultimo_aseguro = time.time()
+    with rv._lock:
+        if proveedor_cuentas:
+            for a in proveedor_cuentas():
+                nombre = (a.get("name") or "").strip()
+                if not nombre or not a.get("id") or rv._clave_pagina(rv.RAIZ, nombre):
+                    continue
+                clave = drive_storage.folder_name_for(nombre)
+                rv.guardar_paginas({clave: {"nombre": nombre, "facebook": "activa",
+                                            "youtube": "pendiente", "tiktok": "pendiente"}})
+                res["paginas_nuevas"].append(clave)
+        for clave, cp in rv.cargar_paginas().items():
+            if _carpeta_de(clave, cp):
+                continue
+            drive_storage.ensure_page_folder(clave)
+            res["carpetas_creadas"].append(clave)
+    if res["paginas_nuevas"] or res["carpetas_creadas"]:
+        print(f"[drive] paginas nuevas: {res['paginas_nuevas']}; carpetas creadas: {res['carpetas_creadas']}")
+    return res
+
+
 def sincronizar():
     """Devuelve {'nuevos': n, 'actualizados': n, 'sin_carpeta': [...]}."""
     res = {"nuevos": 0, "actualizados": 0, "sin_carpeta": []}
     if not drive_storage.configured():
         return res
+    asegurar_paginas(forzar=True)
     with rv._lock:
         cfg = rv.cargar_paginas()
         for clave, cp in cfg.items():
