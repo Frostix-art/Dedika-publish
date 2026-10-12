@@ -975,6 +975,26 @@ def _reparar_nombres(conn):
         print(f"[nombres] no se pudo limpiar paginas: {exc}")
 
 
+def _limpieza_inicial():
+    """Al arrancar: arregla paginas y textos con la codificacion rota en toda la base."""
+    try:
+        import db as _dbmod
+        from textfix import limpiar_base
+        conn = get_db()
+        try:
+            _reparar_nombres(conn)
+            n = limpiar_base(conn, _dbmod.IS_PG)
+            if n:
+                print(f"[limpieza] {n} valores reparados")
+        finally:
+            conn.close()
+    except Exception as exc:
+        print(f"[limpieza] no se pudo: {exc}")
+
+
+_limpieza_inicial()
+
+
 @app.get("/api/accounts")
 def api_accounts():
     accounts = load_accounts()
