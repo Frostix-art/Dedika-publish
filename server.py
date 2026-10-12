@@ -3589,12 +3589,12 @@ def save_page_compare(conn, result):
                    (page_id, day, followers, new_follows, lost_follows, reach, views, engagements, updated_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(page_id, day) DO UPDATE SET
-                     followers = COALESCE(excluded.followers, followers),
-                     new_follows = COALESCE(excluded.new_follows, new_follows),
-                     lost_follows = COALESCE(excluded.lost_follows, lost_follows),
-                     reach = COALESCE(excluded.reach, reach),
-                     views = COALESCE(excluded.views, views),
-                     engagements = COALESCE(excluded.engagements, engagements),
+                     followers = COALESCE(excluded.followers, page_stats_daily.followers),
+                     new_follows = COALESCE(excluded.new_follows, page_stats_daily.new_follows),
+                     lost_follows = COALESCE(excluded.lost_follows, page_stats_daily.lost_follows),
+                     reach = COALESCE(excluded.reach, page_stats_daily.reach),
+                     views = COALESCE(excluded.views, page_stats_daily.views),
+                     engagements = COALESCE(excluded.engagements, page_stats_daily.engagements),
                      updated_at = excluded.updated_at""",
                 (result["page_id"], day, vals.get("followers"), vals.get("new_follows"),
                  vals.get("lost_follows"), vals.get("reach"), vals.get("views"),
@@ -3606,10 +3606,10 @@ def save_page_compare(conn, result):
            VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT(page_id) DO UPDATE SET
              page_name = excluded.page_name,
-             followers_live = COALESCE(excluded.followers_live, followers_live),
-             refreshed_at = CASE WHEN ? THEN excluded.refreshed_at ELSE refreshed_at END,
+             followers_live = COALESCE(excluded.followers_live, page_compare_meta.followers_live),
+             refreshed_at = CASE WHEN ? THEN excluded.refreshed_at ELSE page_compare_meta.refreshed_at END,
              notes = excluded.notes,
-             audience = CASE WHEN ? THEN excluded.audience ELSE audience END""",
+             audience = CASE WHEN ? THEN excluded.audience ELSE page_compare_meta.audience END""",
         (result["page_id"], result["page_name"], result["followers_live"], now_iso,
          json.dumps(notes, ensure_ascii=False), json.dumps(result["audience"], ensure_ascii=False),
          1 if result["ok"] else 0, 1 if result["ok"] else 0),
