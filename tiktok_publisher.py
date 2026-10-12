@@ -285,6 +285,109 @@ def _natural(name):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", name)]
 
 
+def _cloud():
+    return bool(os.environ.get("DATABASE_URL", "").strip())
+
+
+class _DriveDir:
+    """Hace las veces de 'carpeta' cuando los videos estan en Drive (nube)."""
+    def __init__(self, label):
+        self.label = label
+
+    def is_dir(self):
+        return True
+
+    def __str__(self):
+        return self.label
+
+    def __bool__(self):
+        return True
+
+
+def _tokens(texto):
+    import registro_videos as rv
+    return {t for t in rv.slug(texto or "").split("-") if len(t) >= 3}
+
+
+def _claves_de_cuenta(open_id):
+    """Paginas del registro que corresponden a una cuenta de TikTok (por su nombre).
+    Si el nombre no apunta a una sola pagina, devuelve todas."""
+    import registro_videos as rv
+    cfg = rv.cargar_paginas()
+    if open_id:
+        conn = _ctx["get_db"]()
+        acc = conn.execute("SELECT display_name FROM tiktok_accounts WHERE open_id=?", (open_id,)).fetchone()
+        conn.close()
+        mios = _tokens(acc["display_name"]) if acc else set()
+        puntos = {}
+        for clave, cp in cfg.items():
+            puntos[clave] = len(mios & (_tokens(clave) | _tokens(cp.get("nombre"))))
+        mejor = max(puntos.values(), default=0)
+        ganadoras = [c for c, p in puntos.items() if p == mejor and p > 0]
+        if len(ganadoras) == 1:
+            return ganadoras, False
+    return list(cfg), True
+
+
+def _drive_pending(open_id=None):
+    """Nube: los pendientes de TikTok son los videos de Drive (registro) de la pagina de la cuenta."""
+    import registro_videos as rv
+    import drive_storage
+    claves, todas = _claves_de_cuenta(open_id)
+    conn = _ctx["get_db"]()
+    rows = conn.execute(
+        "SELECT file_name, COUNT(*) n FROM tiktok_drafts WHERE source IN ('carpeta','borrador') AND status='listo' GROUP BY file_name"
+    ).fetchall()
+    conn.close()
+    sent = {r["file_name"]: r["n"] for r in rows}
+    items = []
+    for clave in claves:
+        for j in rv.listar(clave):
+            if not j.get("drive_id") or not j.get("en_disco", True):
+                continue
+            name = j.get("archivo") or ""
+            estado = (j.get("tiktok") or {}).get("estado")
+            items.append({"file_name": name, "path": drive_storage.cached_path(j["drive_id"], name),
+                          "drive_id": j["drive_id"], "clave": clave,
+                          "size_mb": round((j.get("drive_size") or 0) / 1048576, 1),
+                          "sent_count": max(sent.get(name, 0), 1 if estado in ("publicado", "manual") else 0)})
+    items.sort(key=lambda i: (i["clave"], _natural(i["file_name"])))
+    return _DriveDir("Drive: " + (", ".join(claves) if not todas else "todas las paginas")), items
+
+
+def _drive_job(found):
+    """Datos para que el envio descargue el original de Drive y anote el estado al terminar."""
+    if found.get("drive_id"):
+        return {"id": found["drive_id"], "name": found["file_name"], "clave": found["clave"]}
+    return None
+
+
+def _ensure_local(job, path):
+    d = job.get("drive")
+    if d:
+        import drive_storage
+        job["message"] = "Descargando de Drive..."
+        return drive_storage.ensure_local(d["id"], d["name"])
+    return path
+
+
+def _drive_finish(job, estado):
+    """Si el envio vino de Drive y salio bien: anota el estado de TikTok y borra la copia temporal."""
+    d = job.get("drive")
+    if not d or job.get("status") != "listo":
+        return
+    try:
+        import registro_videos as rv
+        rv.marcar(d["clave"], "tiktok", estado, archivo=d["name"])
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import drive_storage
+        drive_storage.cached_path(d["id"], d["name"]).unlink()
+    except (OSError, ImportError):
+        pass
+
+
 def _folder_for(open_id):
     """Carpeta de videos de una cuenta (tiktok_folders.json: open_id -> ruta). Si no hay, la general."""
     default = Path(_cfg()["pending_dir"])
@@ -300,8 +403,10 @@ def _folder_for(open_id):
 
 def _pending_files(open_id=None):
     """Videos que hay ahora en la carpeta de la cuenta (o la general), marcando los que ya se enviaron."""
+    if _cloud():
+        return _drive_pending(open_id)
     d = _folder_for(open_id)
-    if str(d) in ("", ".") or not d.is_dir():  # sin carpeta configurada (nube): no hay lista local
+    if str(d) in ("", ".") or not d.is_dir():  # sin carpeta configurada: no hay lista local
         return d, []
     conn = _ctx["get_db"]()
     if open_id:
@@ -341,9 +446,13 @@ def tiktok_library():
     out = []
     for r in rows:
         item = dict(r)
-        p = _resolve_path(r["relative_path"])
-        item["exists"] = bool(p)
-        item["size_mb"] = round(p.stat().st_size / 1048576, 1) if p else None
+        if (r["relative_path"] or "").startswith("drive:"):
+            item["exists"] = True  # vive en Drive; se descarga al enviar
+            item["size_mb"] = None
+        else:
+            p = _resolve_path(r["relative_path"])
+            item["exists"] = bool(p)
+            item["size_mb"] = round(p.stat().st_size / 1048576, 1) if p else None
         item["sent_count"] = sent.get(r["id"], 0)
         out.append(item)
     return jsonify({"videos": out})
@@ -353,9 +462,13 @@ def tiktok_library():
 def tiktok_media(lib_id):
     from flask import send_file
     conn = _ctx["get_db"]()
-    row = conn.execute("SELECT relative_path FROM media_library WHERE id=?", (lib_id,)).fetchone()
+    row = conn.execute("SELECT relative_path, file_name FROM media_library WHERE id=?", (lib_id,)).fetchone()
     conn.close()
-    p = _resolve_path(row["relative_path"]) if row else None
+    if row and (row["relative_path"] or "").startswith("drive:"):
+        import drive_storage
+        p = drive_storage.ensure_local(row["relative_path"][len("drive:"):], row["file_name"])
+    else:
+        p = _resolve_path(row["relative_path"]) if row else None
     if not p:
         return jsonify({"error": "Archivo no encontrado"}), 404
     return send_file(p, mimetype=VIDEO_MIME.get(p.suffix.lower(), "video/mp4"), conditional=True)
@@ -382,6 +495,7 @@ def tiktok_history_delete(draft_id):
 def _worker(job_id, open_id, path, caption="", opts=None):
     _worker_inner(job_id, open_id, path, caption, opts)
     job = _jobs[job_id]
+    _drive_finish(job, "publicado")
     try:
         conn = _ctx["get_db"]()
         conn.execute(
@@ -427,6 +541,7 @@ def _worker_inner(job_id, open_id, path, caption="", opts=None):
     Sin opts (modo Gema) elige la visibilidad automaticamente."""
     job = _jobs[job_id]
     try:
+        path = _ensure_local(job, path)
         size = path.stat().st_size
         job["size_mb"] = round(size / 1048576, 1)
         if size < 1024:
@@ -556,6 +671,9 @@ def tiktok_pending_media(name):
     found = next((i for i in items if i["file_name"].lower() == wanted), None)
     if not found:
         return jsonify({"error": "Archivo no encontrado"}), 404
+    if found.get("drive_id"):
+        import drive_storage
+        found["path"] = drive_storage.ensure_local(found["drive_id"], found["file_name"])
     return send_file(found["path"], mimetype=VIDEO_MIME.get(found["path"].suffix.lower(), "video/mp4"), conditional=True)
 
 
@@ -586,6 +704,8 @@ def tiktok_upload_draft():
         job_id = secrets.token_hex(6)
         _jobs[job_id] = {"status": "iniciando", "progress": 0, "message": "Preparando...",
                          "file": found["file_name"], "publish_id": None, "draft_id": draft_id}
+        if _drive_job(found):
+            _jobs[job_id]["drive"] = _drive_job(found)
         threading.Thread(target=_worker, args=(job_id, open_id, found["path"], body.get("caption") or "", opts), daemon=True).start()
         return jsonify({"job_id": job_id, "draft_id": draft_id})
     lib_id = body.get("library_id")
@@ -597,7 +717,16 @@ def tiktok_upload_draft():
     if not row:
         conn.close()
         return jsonify({"error": "No encontre ese video en la biblioteca"}), 404
-    path = _resolve_path(row["relative_path"])
+    drive_ref = None
+    rel = row["relative_path"] or ""
+    if rel.startswith("drive:"):  # video en Drive: se descarga en el envio
+        import drive_storage
+        import registro_videos as rv
+        path = drive_storage.cached_path(rel[len("drive:"):], row["file_name"])
+        drive_ref = {"id": rel[len("drive:"):], "name": row["file_name"],
+                     "clave": rv._clave_pagina(rv.RAIZ, row["page_name"])}
+    else:
+        path = _resolve_path(rel)
     if not path:
         conn.close()
         return jsonify({"error": "El archivo no existe en disco: %s" % row["relative_path"]}), 404
@@ -612,6 +741,8 @@ def tiktok_upload_draft():
     job_id = secrets.token_hex(6)
     _jobs[job_id] = {"status": "iniciando", "progress": 0, "message": "Preparando...",
                      "file": row["file_name"], "publish_id": None, "draft_id": draft_id}
+    if drive_ref:
+        _jobs[job_id]["drive"] = drive_ref
     threading.Thread(target=_worker, args=(job_id, open_id, path, body.get("caption") or "", opts), daemon=True).start()
     return jsonify({"job_id": job_id, "draft_id": draft_id})
 
@@ -651,6 +782,7 @@ def _inbox_inner(job_id, open_id, path):
     el usuario lo abre en el celular, elige visibilidad y publica."""
     job = _jobs[job_id]
     try:
+        path = _ensure_local(job, path)
         size = path.stat().st_size
         job["size_mb"] = round(size / 1048576, 1)
         if size < 1024:
@@ -702,9 +834,13 @@ def _inbox_inner(job_id, open_id, path):
                 break
             if st == "FAILED":
                 raise RuntimeError("TikTok no pudo recibir el video (%s)" % sdata.get("fail_reason"))
-        moved = _move_sent(path)
-        where = ("Movido a la subcarpeta '%s'." % SENT_DIR_NAME) if moved else \
-                "No pude moverlo de la carpeta (revisa que no este abierto en otro programa)."
+        if job.get("drive"):
+            moved = None
+            where = "Anotado en el registro de videos (el original sigue en Drive)."
+        else:
+            moved = _move_sent(path)
+            where = ("Movido a la subcarpeta '%s'." % SENT_DIR_NAME) if moved else \
+                    "No pude moverlo de la carpeta (revisa que no este abierto en otro programa)."
         if confirmed:
             job.update(status="listo", moved=bool(moved),
                        message="Borrador en tu bandeja de TikTok: abre la app en el celular y publicalo. " + where)
@@ -718,6 +854,7 @@ def _inbox_inner(job_id, open_id, path):
 def _inbox_worker(job_id, open_id, path):
     _inbox_inner(job_id, open_id, path)
     job = _jobs[job_id]
+    _drive_finish(job, "manual")  # el borrador queda en la bandeja; la persona lo publica desde el celular
     try:
         conn = _ctx["get_db"]()
         conn.execute(
@@ -755,6 +892,8 @@ def tiktok_inbox_send():
     job_id = secrets.token_hex(6)
     _jobs[job_id] = {"status": "iniciando", "progress": 0, "message": "Preparando...",
                      "file": found["file_name"], "publish_id": None, "draft_id": draft_id}
+    if _drive_job(found):
+        _jobs[job_id]["drive"] = _drive_job(found)
     threading.Thread(target=_inbox_worker, args=(job_id, open_id, found["path"]), daemon=True).start()
     return jsonify({"job_id": job_id, "draft_id": draft_id})
 

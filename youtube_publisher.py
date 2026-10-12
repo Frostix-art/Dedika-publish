@@ -379,13 +379,63 @@ def _reg_estados(d):
     return out
 
 
-def _registrar_subida(path, video_id, privacidad, publish_local=None):
+def _cloud():
+    return bool(os.environ.get("DATABASE_URL", "").strip())
+
+
+class _DriveDir:
+    """Hace las veces de 'carpeta' cuando los videos estan en Drive (nube)."""
+    def __init__(self, label):
+        self.label = label
+
+    def is_dir(self):
+        return True
+
+    def __str__(self):
+        return self.label
+
+    def __bool__(self):
+        return True
+
+
+def _drive_pending(channel_id):
+    """Nube: los videos del canal son los de su pagina que estan en Drive (registro)."""
+    if not _reg:
+        return None, []
+    import drive_storage
+    conn = _ctx["get_db"]()
+    ch = conn.execute("SELECT title FROM youtube_channels WHERE channel_id=?", (channel_id,)).fetchone()
+    rows = conn.execute(
+        "SELECT file_name, COUNT(*) n FROM youtube_uploads WHERE status='listo' AND channel_id=? GROUP BY file_name",
+        (channel_id,)).fetchall()
+    conn.close()
+    clave = _clave_canal(ch["title"]) if ch else None
+    if not clave:
+        return None, []
+    sent = {r["file_name"]: r["n"] for r in rows}
+    items = []
+    for j in _reg.listar(clave):
+        if not j.get("drive_id") or not j.get("en_disco", True):
+            continue
+        name = j.get("archivo") or ""
+        estado = (j.get("youtube") or {}).get("estado")
+        items.append({"file_name": name, "path": drive_storage.cached_path(j["drive_id"], name),
+                      "drive_id": j["drive_id"], "clave": clave,
+                      "size_mb": round((j.get("drive_size") or 0) / 1048576, 1),
+                      "sent_count": max(sent.get(name, 0), 1 if estado in ("publicado", "programado") else 0)})
+    items.sort(key=lambda i: _natural(i["file_name"]))
+    return _DriveDir("Drive: " + clave), items
+
+
+def _registrar_subida(path, video_id, privacidad, publish_local=None, clave=None, archivo=None):
+    clave = clave or path.parent.name
+    archivo = archivo or path.name
     try:
         if publish_local:
-            _reg.marcar(path.parent.name, "youtube", "programado", archivo=path.name,
+            _reg.marcar(clave, "youtube", "programado", archivo=archivo,
                         fecha=publish_local[:16], video_id=video_id, privacidad="publico (programado)")
             return
-        _reg.marcar(path.parent.name, "youtube", "publicado", archivo=path.name,
+        _reg.marcar(clave, "youtube", "publicado", archivo=archivo,
                     video_id=video_id, privacidad=privacidad)
     except Exception:  # noqa: BLE001
         pass
@@ -416,6 +466,8 @@ def _folder_for(channel_id):
 
 def _pending_files(channel_id):
     """Videos que hay ahora en la carpeta del canal, marcando los que ya se subieron."""
+    if _cloud():
+        return _drive_pending(channel_id)
     d = _folder_for(channel_id)
     if not d or not d.is_dir():
         return d, []
@@ -575,6 +627,10 @@ def _resume_state(loc, size):
 def _upload_inner(job_id, channel_id, path, meta):
     job = _jobs[job_id]
     try:
+        if meta.get("drive_id"):
+            import drive_storage
+            job["message"] = "Descargando de Drive..."
+            path = drive_storage.ensure_local(meta["drive_id"], meta["archivo"])
         size = path.stat().st_size
         job["size_mb"] = round(size / 1048576, 1)
         if size < 1024:
@@ -636,7 +692,16 @@ def _upload_inner(job_id, channel_id, path, meta):
         job["progress"] = 100
         vid = (result or {}).get("id")
         real = ((result or {}).get("status") or {}).get("privacyStatus") or meta["privacy"]
-        if _reg and path.parent.parent.name == _reg.VIDEOS:
+        if meta.get("drive_id"):
+            moved = None
+            where = "Anotado en el registro de videos (el original sigue en Drive)."
+            _registrar_subida(path, vid, real, meta.get("publish_local"),
+                              clave=meta.get("clave"), archivo=meta.get("archivo"))
+            try:
+                path.unlink()  # la copia temporal ya no hace falta
+            except OSError:
+                pass
+        elif _reg and path.parent.parent.name == _reg.VIDEOS:
             moved = None
             where = "Anotado en el registro de videos (el archivo no se mueve)."
             _registrar_subida(path, vid, real, meta.get("publish_local"))
@@ -727,6 +792,8 @@ def _start_upload(channel_id, file_name, title, description, privacy, tags, publ
                      "file": found["file_name"], "history_id": hid}
     meta = {"title": title, "description": description, "privacy": privacy, "tags": _clean_tags(tags),
             "publish_at": publish_utc, "publish_local": publish_local}
+    if found.get("drive_id"):
+        meta.update(drive_id=found["drive_id"], clave=found["clave"], archivo=found["file_name"])
     threading.Thread(target=_upload_worker, args=(job_id, channel_id, found["path"], meta), daemon=True).start()
     return job_id, hid, None, 200
 

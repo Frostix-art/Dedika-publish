@@ -115,6 +115,23 @@ def list_videos(folder_id):
     return [f for f in files if Path(f["name"]).suffix.lower() in VIDEO_EXTS]
 
 
+# Banco de historias reutilizables: subcarpeta <RAIZ>/<PAGINA>/BANCO DE HISTORIAS.
+# La crea el usuario en Drive (asi queda a su nombre y la cuenta de servicio solo lee).
+STORY_NAME = os.environ.get("DRIVE_STORY_NAME", "BANCO DE HISTORIAS")
+
+
+def story_folder_id(page_name):
+    """Id de la subcarpeta del banco de historias de una pagina, o None si no existe."""
+    pid = page_folder_id(page_name)
+    if not pid:
+        return None
+    want = _norm(STORY_NAME)
+    for f in _list(f"'{pid}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"):
+        if _norm(f["name"]) == want:
+            return f["id"]
+    return None
+
+
 def download(file_id, dest, chunk=8 * 1024 * 1024):
     """Descarga en streaming a `dest` (escribe a .part y renombra al final)."""
     from googleapiclient.http import MediaIoBaseDownload
@@ -128,6 +145,25 @@ def download(file_id, dest, chunk=8 * 1024 * 1024):
         while not done:
             _, done = dl.next_chunk(num_retries=3)
     os.replace(part, dest)
+    return dest
+
+
+def cache_dir():
+    """Carpeta de copias temporales de videos de Drive (solo mientras se publican)."""
+    return Path(os.environ.get("MEDIA_CACHE_DIR") or (Path(__file__).resolve().parent / "media" / "cache"))
+
+
+def cached_path(file_id, name):
+    """Donde quedaria la copia local de un archivo de Drive (puede no existir todavia)."""
+    return cache_dir() / f"{file_id}{Path(name or '').suffix}"
+
+
+def ensure_local(file_id, name):
+    """Ruta local del archivo de Drive, descargandolo (original, sin recomprimir) si aun no esta."""
+    dest = cached_path(file_id, name)
+    if not dest.is_file():
+        download(file_id, dest)
+    dest.touch()
     return dest
 
 

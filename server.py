@@ -310,7 +310,7 @@ def cloud_mode():
 
 
 # Copias temporales de los videos de Drive, solo mientras se publican.
-CACHE_DIR = Path(os.environ.get("MEDIA_CACHE_DIR") or (BASE_DIR / "media" / "cache"))
+CACHE_DIR = Path(os.environ.get("MEDIA_CACHE_DIR") or (BASE_DIR / "media" / "cache"))  # igual que drive_storage.cache_dir()
 CACHE_MAX_AGE_SECONDS = 6 * 3600
 DRIVE_PREFIX = "drive:"
 
@@ -321,11 +321,7 @@ def media_path(entry):
     rel = entry["relative_path"] or ""
     if rel.startswith(DRIVE_PREFIX):
         import drive_storage
-        dest = CACHE_DIR / f"{rel[len(DRIVE_PREFIX):]}{Path(entry['file_name'] or '').suffix}"
-        if not dest.is_file():
-            drive_storage.download(rel[len(DRIVE_PREFIX):], dest)
-        dest.touch()
-        return dest
+        return drive_storage.ensure_local(rel[len(DRIVE_PREFIX):], entry["file_name"])
     return LIBRARY_DIR / rel
 
 
@@ -656,10 +652,71 @@ def ensure_story_pool_table(conn):
     )
 
 
+_pool_drive_last = 0.0
+POOL_DRIVE_EVERY = 60  # segundos entre lecturas de Drive
+
+
+def scan_story_pool_drive(conn, force=False):
+    """Nube: el banco de cada pagina es <DEDIKA APP>/<PAGINA>/BANCO DE HISTORIAS en Drive.
+    Registra sus videos como 'drive:<id>' (no se copian ni se mueven nunca) y marca como
+    faltantes los que ya no estan. Si Drive falla no toca nada, para no vaciar el banco."""
+    global _pool_drive_last
+    import time as _time
+    import drive_storage
+    if not drive_storage.configured():
+        return
+    if not force and _time.time() - _pool_drive_last < POOL_DRIVE_EVERY:
+        return
+    _pool_drive_last = _time.time()
+    ensure_story_pool_table(conn)
+    for account in load_accounts():
+        try:
+            fid = drive_storage.story_folder_id(account["name"])
+            files = drive_storage.list_videos(fid) if fid else []
+        except Exception as exc:  # noqa: BLE001
+            print(f"[banco] no pude leer Drive para {account['name']}: {exc}")
+            continue
+        seen = set()
+        for f in files:
+            if not f.get("size") or (_time.time() - _parse_drive_time(f.get("modifiedTime"))) < 20:
+                continue  # todavia se esta subiendo
+            path = f"{DRIVE_PREFIX}{f['id']}"
+            seen.add(path)
+            conn.execute(
+                "INSERT OR IGNORE INTO story_pool (page_id, path, file_name, size, added_at) VALUES (?, ?, ?, ?, ?)",
+                (account["id"], path, f["name"], int(f["size"]), datetime.now(timezone.utc).isoformat()),
+            )
+            conn.execute("UPDATE story_pool SET missing = 0, file_name = ? WHERE page_id = ? AND path = ?",
+                         (f["name"], account["id"], path))
+        for row in conn.execute("SELECT id, path FROM story_pool WHERE page_id = ?", (account["id"],)).fetchall():
+            if row["path"] not in seen:
+                conn.execute("UPDATE story_pool SET missing = 1 WHERE id = ?", (row["id"],))
+    conn.commit()
+
+
+def _parse_drive_time(value):
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def story_pool_page_ids(conn):
+    """Paginas que tienen banco de historias: carpeta local (.env) o, en la nube,
+    las que tienen clips registrados desde Drive."""
+    if not cloud_mode():
+        return set(story_pool_dirs())
+    ensure_story_pool_table(conn)
+    return {r["page_id"] for r in conn.execute(
+        "SELECT DISTINCT page_id FROM story_pool WHERE missing = 0").fetchall()}
+
+
 def scan_story_pool(conn):
     """Lee la carpeta-banco de cada pagina que tenga una y registra sus videos
     (sin copiarlos ni moverlos). Los que desaparecen de la carpeta quedan
     marcados como faltantes y no se usan."""
+    if cloud_mode():
+        return scan_story_pool_drive(conn)
     ensure_story_pool_table(conn)
     page_ids = {a["id"] for a in load_accounts()}
     for page_id, folder in story_pool_dirs().items():
@@ -698,7 +755,7 @@ def instantiate_story_pool_clip(conn, pool_id):
     """Crea el registro de biblioteca para UN uso de un clip del banco y
     devuelve (entry_id, error). El archivo original no se toca."""
     row = conn.execute("SELECT * FROM story_pool WHERE id = ?", (pool_id,)).fetchone()
-    if not row or row["missing"] or not Path(row["path"]).is_file():
+    if not row or row["missing"] or (not str(row["path"]).startswith(DRIVE_PREFIX) and not Path(row["path"]).is_file()):
         return None, "Ese clip ya no esta en la carpeta del banco de historias."
     account = next((a for a in load_accounts() if a["id"] == row["page_id"]), None)
     if not account:
@@ -2872,7 +2929,7 @@ def build_library_context():
     conn = get_db()
     accounts = load_accounts()
     scan_story_pool(conn)
-    pool_page_ids = set(story_pool_dirs())
+    pool_page_ids = story_pool_page_ids(conn)
     lines = []
     health_by_id = {h["page_id"]: h for h in compute_pages_health()}
     lines.append(f"Fecha de hoy: {datetime.now().strftime('%Y-%m-%d')} (hora local).")
@@ -3115,7 +3172,7 @@ def check_and_enrich_plan(plan, message):
     banco_assign = {}
     if banco_idx:
         scan_story_pool(conn)
-        pool_ids = set(story_pool_dirs())
+        pool_ids = story_pool_page_ids(conn)
         by_page = {}
         for i in banco_idx:
             acc = next((a for a in accounts if _norm_text(a["name"]) == _norm_text(plan[i].get("pagina"))), None)
