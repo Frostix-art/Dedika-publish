@@ -65,6 +65,11 @@ def _videos(clave):
 
 
 def _canal_de(clave):
+    enlazado = (reg.cargar_paginas().get(clave) or {}).get("youtube_channel_id")
+    if enlazado:
+        for ch in yt._channels():
+            if ch["channel_id"] == enlazado:
+                return ch
     for ch in yt._channels():
         if yt._clave_canal(ch["title"]) == clave:
             return ch

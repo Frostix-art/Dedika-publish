@@ -968,6 +968,11 @@ def _reparar_nombres(conn):
         conn.commit()
     except Exception as exc:
         print(f"[nombres] no se pudo reparar: {exc}")
+    try:
+        for rota, buena in registro_videos.reparar_paginas():
+            print(f"[nombres] pagina rota '{rota}' -> '{buena}'")
+    except Exception as exc:
+        print(f"[nombres] no se pudo limpiar paginas: {exc}")
 
 
 @app.get("/api/accounts")
@@ -4146,6 +4151,8 @@ super_gema.init(app, get_db, call_gemini, load_accounts, compute_pages_health, h
                 schedule_library_item, scan_library, sync_facebook_registro, bulk_delay=BULK_PUBLISH_DELAY_SECONDS)
 import global_stats
 global_stats.init(app, get_db, load_accounts)
+import paginas
+paginas.init(app, get_db, load_accounts)
 _background_started = False
 
 

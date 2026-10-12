@@ -459,3 +459,25 @@ export const getSuperLibrary = () => ytJson('/api/super/library', undefined, 'No
 export const buildSuperPlan = (items) => ytPost('/api/super/plan', { items }, 'No se pudo armar el plan.')
 export const getGlobalCalendar = () => ytJson('/api/global/calendar', undefined, 'No se pudo leer el calendario global.')
 export const cancelSuperYoutube = (id) => ytPost('/api/super/yt-queue/cancel', { id }, 'No se pudo cancelar la subida.')
+
+// ---- Páginas: Facebook (principal) + su YouTube y su TikTok enlazados
+export async function getPaginas() {
+  const r = await fetch(`${BASE}/api/paginas`)
+  if (!r.ok) throw new Error('No se pudieron leer las páginas.')
+  return r.json()
+}
+export async function enlazarPagina(clave, red, id) {
+  const r = await fetch(`${BASE}/api/paginas/enlace`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clave, red, id: id || null }),
+  })
+  const resp = await r.json().catch(() => null)
+  if (!r.ok || !resp?.ok) throw new Error(resp?.message || 'No se pudo guardar el enlace.')
+  return resp
+}
+// Devuelve la dirección de inicio de sesión de YouTube/TikTok; al volver, la cuenta queda enlazada a esa página.
+export async function loginRedParaPagina(red, clave) {
+  const r = await fetch(`${BASE}/api/${red}/login?page=${encodeURIComponent(clave)}`)
+  const resp = await r.json().catch(() => null)
+  if (!r.ok || !resp?.url) throw new Error(resp?.error || 'No se pudo iniciar la conexión.')
+  return resp.url
+}

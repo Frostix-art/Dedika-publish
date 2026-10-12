@@ -1,6 +1,6 @@
 ﻿import { useEffect, useState } from 'react'
 import { NavLink, Routes, Route, useLocation } from 'react-router-dom'
-import { Radio, AlertTriangle, X, Sparkles, LibraryBig, CalendarDays, Send, ChartNoAxesCombined, GitCompareArrows, Brain, TrendingUp, Music2, CirclePlay as Youtube, ThumbsUp, Users, LogOut, Settings } from 'lucide-react'
+import { Radio, AlertTriangle, X, Sparkles, LibraryBig, CalendarDays, Send, ChartNoAxesCombined, GitCompareArrows, Brain, TrendingUp, Music2, CirclePlay as Youtube, ThumbsUp, Users, LogOut, Settings , Link2 } from 'lucide-react'
 import { useAuth } from './auth.jsx'
 import Equipo from './pages/Equipo.jsx'
 import Configuracion from './pages/Configuracion.jsx'
@@ -17,12 +17,14 @@ import TikTok from './pages/TikTok.jsx'
 import TikTokBorradores from './pages/TikTokBorradores.jsx'
 import TikTokHub from './pages/TikTokHub.jsx'
 import YouTube from './pages/YouTube.jsx'
+import Paginas from './pages/Paginas.jsx'
 import NotificationBell from './NotificationBell.jsx'
 import HistoriasVencidas from './HistoriasVencidas.jsx'
 
 // GLOBAL: leen los datos de las tres redes a la vez (las marcadas "por ahora solo Facebook"
 // todavía están en construcción). REDES: cada una lee y publica solo en su propia red.
 const NAV_GLOBAL = [
+  { to: '/paginas', label: 'Páginas', icon: Link2, note: 'Facebook + su YouTube y TikTok' },
   { to: '/', label: 'Super Gema', icon: Sparkles, end: true, note: 'Facebook · YouTube · TikTok manual' },
   { to: '/biblioteca', label: 'Biblioteca', icon: LibraryBig, note: 'Facebook · YouTube · TikTok' },
   { to: '/calendario', label: 'Calendario', icon: CalendarDays, note: 'Facebook · YouTube · TikTok' },
@@ -176,6 +178,7 @@ export default function App() {
             <Route path="/tiktok-analisis" element={<TikTokHub />} />
             <Route path="/tiktok-borradores" element={<TikTokBorradores />} />
             <Route path="/youtube" element={<YouTube />} />
+            <Route path="/paginas" element={<Paginas />} />
             <Route path="/equipo" element={<Equipo />} />
           </Routes>
         </div>

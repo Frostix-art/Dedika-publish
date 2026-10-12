@@ -45,6 +45,7 @@ SENT_DIR_NAME = "subidos"        # subcarpeta a donde se mueve cada video ya sub
 
 _ctx = {}
 _states = {}
+_state_page = {}  # state -> clave de la pagina a la que se enlazara el canal
 _jobs = {}
 
 
@@ -180,7 +181,7 @@ def _valid_token(channel_id):
 
 
 # ---------------------------------------------------------------- login
-def _login_url():
+def _login_url(page=None):
     """(url, error). Direccion de inicio de sesion de Google con un state nuevo."""
     c = _cfg()
     if not c["id"] or not c["secret"] or not c["redirect"]:
@@ -190,6 +191,8 @@ def _login_url():
         _states.pop(s, None)
     state = secrets.token_urlsafe(16)
     _states[state] = now
+    if page:
+        _state_page[state] = page
     return AUTH_URL + "?" + urlencode({
         "client_id": c["id"], "redirect_uri": c["redirect"], "response_type": "code",
         "scope": SCOPES, "access_type": "offline", "prompt": "consent select_account",
@@ -198,7 +201,7 @@ def _login_url():
 
 @bp.get("/api/youtube/login")
 def youtube_login():
-    url, err = _login_url()
+    url, err = _login_url(request.args.get("page"))
     if err:
         return jsonify({"error": err}), 400
     return jsonify({"url": url})
@@ -240,7 +243,7 @@ def _msg_page(title, text, ok=True):
     return ("<!doctype html><html lang='es'><head><meta charset='utf-8'><title>YouTube</title>"
             "<style>body{font-family:system-ui,sans-serif;max-width:520px;margin:12vh auto;padding:0 20px;text-align:center}"
             "h2{color:%s}a{display:inline-block;margin-top:18px;padding:10px 18px;background:#111;color:#fff;border-radius:8px;text-decoration:none}</style>"
-            "</head><body><h2>%s</h2><p>%s</p><a href='/youtube'>Volver a YouTube en Eter Publisher</a></body></html>"
+            "</head><body><h2>%s</h2><p>%s</p><a href='/paginas'>Volver a Páginas</a></body></html>"
             % (color, html.escape(title), html.escape(text)))
 
 
@@ -294,6 +297,7 @@ def youtube_callback():
     if state not in _states or not code:
         return _msg_page("Solicitud no valida", "El enlace de conexion vencio o es incorrecto. Intenta conectar de nuevo.", False), 400
     _states.pop(state, None)
+    page = _state_page.pop(state, None)
     try:
         j = _token_call({"grant_type": "authorization_code", "code": code,
                          "redirect_uri": _cfg()["redirect"]})
@@ -316,7 +320,9 @@ def youtube_callback():
              refresh, now + int(j.get("expires_in", 3600)), j.get("scope"), time.strftime("%Y-%m-%dT%H:%M:%S")))
         conn.commit()
         conn.close()
-        return _msg_page("Canal conectado", "Ya puedes subir videos a «%s» desde Eter Publisher." % ch["title"])
+        if page and _reg:
+            _reg.enlazar_pagina(page, "youtube_channel_id", ch["channel_id"])
+        return _msg_page("Canal conectado", "Ya puedes subir videos a «%s» desde Dedika Studio Publisher." % ch["title"])
     except Exception as e:  # noqa: BLE001
         return _msg_page("No se pudo conectar", str(e), False), 500
 

@@ -214,6 +214,75 @@ def guardar_paginas(cfg, raiz=RAIZ):
         _guardar(Path(raiz) / "paginas.json", cfg)
 
 
+def enlazar_pagina(clave, campo, valor):
+    """Guarda en la pagina el enlace a su cuenta de otra red.
+    campo: 'youtube_channel_id' o 'tiktok_open_id'. valor=None lo quita."""
+    if campo not in ("youtube_channel_id", "tiktok_open_id"):
+        raise ValueError("campo no valido")
+    with _lock:
+        cfg = cargar_paginas()
+        if clave not in cfg:
+            return False
+        # Una cuenta solo puede estar enlazada a una pagina.
+        if valor:
+            for k, v in cfg.items():
+                if k != clave and v.get(campo) == valor:
+                    v.pop(campo, None)
+        if valor:
+            cfg[clave][campo] = valor
+            cfg[clave]["youtube" if campo.startswith("youtube") else "tiktok"] = "activa"
+        else:
+            cfg[clave].pop(campo, None)
+            cfg[clave]["youtube" if campo.startswith("youtube") else "tiktok"] = "pendiente"
+        guardar_paginas(cfg)
+        return True
+
+
+def reparar_paginas():
+    """Quita de la base las paginas con el nombre roto ("AsÃ­ Se Hace"): sus videos pasan a la
+    pagina buena (o la pagina se renombra si no existe una buena). Solo en modo base de datos."""
+    if not modo_db():
+        return []
+    from textfix import arreglar
+    hechas = []
+    with _lock:
+        conn = _conn()
+        try:
+            cfg = {r["clave"]: json.loads(r["data"]) for r in conn.execute("SELECT clave, data FROM reg_paginas").fetchall()}
+            for clave in list(cfg):
+                v = cfg[clave]
+                buena = arreglar(clave)
+                nombre_bueno = arreglar(v.get("nombre", ""))
+                if buena == clave and nombre_bueno == v.get("nombre", ""):
+                    continue
+                gemela = None
+                for k, kv in cfg.items():
+                    if k != clave and arreglar(k) == k and slug(kv.get("nombre", k)) in (slug(nombre_bueno), slug(buena)):
+                        gemela = k
+                        break
+                if gemela is None and buena not in cfg:
+                    v["nombre"] = nombre_bueno
+                    conn.execute("INSERT OR REPLACE INTO reg_paginas (clave, data) VALUES (?, ?)",
+                                 (buena, json.dumps(v, ensure_ascii=False)))
+                    destino = buena
+                else:
+                    destino = gemela or buena
+                    for campo in ("youtube_channel_id", "tiktok_open_id"):  # no perder enlaces ya hechos
+                        if v.get(campo) and not cfg[destino].get(campo):
+                            cfg[destino][campo] = v[campo]
+                            conn.execute("INSERT OR REPLACE INTO reg_paginas (clave, data) VALUES (?, ?)",
+                                         (destino, json.dumps(cfg[destino], ensure_ascii=False)))
+                conn.execute("UPDATE reg_videos SET clave = ? WHERE clave = ? AND vid NOT IN "
+                             "(SELECT vid FROM reg_videos WHERE clave = ?)", (destino, clave, destino))
+                conn.execute("DELETE FROM reg_videos WHERE clave = ?", (clave,))
+                conn.execute("DELETE FROM reg_paginas WHERE clave = ?", (clave,))
+                hechas.append((clave, destino))
+            conn.commit()
+        finally:
+            conn.close()
+    return hechas
+
+
 def asegurar_estructura(raiz=RAIZ):
     """Crea las carpetas de cada pagina. En modo archivos: videos e info; en modo base de datos
     solo la carpeta temporal de videos (el registro vive en la base)."""
