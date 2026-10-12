@@ -1,0 +1,43 @@
+# Secretos y datos propios: NUNCA al repo (van en las variables de Railway)
+.env
+.env.*
+.secret_key
+*.key
+*.pem
+
+# Bases de datos locales y respaldos
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+*.bak_*
+*.bak
+
+# Videos e imágenes de trabajo (en la nube van al almacenamiento externo)
+media/
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+
+# Datos que solo tienen sentido en la PC
+registro_compartido/
+tiktok_folders.json
+.stfolder/
+.stignore
+*.lnk
+*.bat
+
+# Temporales y dependencias
+__pycache__/
+*.pyc
+node_modules/
+static_dist.bak_*/
+_*.ps1
+_*.py
+_*.txt
+_tmp_*
+test_*
+*.log
+!tools/test_auth.py

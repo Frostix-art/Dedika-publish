@@ -1,0 +1,63 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0b1020;
+  --color-panel: #121a2b;
+  --color-panel-line: #26334d;
+  --color-paper: #f4f7ff;
+  --color-muted: #9cabc4;
+  --color-amber: #8ee59a;
+  --color-amber-dim: #4fae86;
+  --color-rec: #ff7191;
+  --color-ok: #63d8bc;
+  --color-sched: #7ea6ff;
+  --font-mono: 'DM Mono', 'Courier New', monospace;
+  --font-grot: 'Space Grotesk', Arial, sans-serif;
+  --font-chat: 'Manrope', ui-sans-serif, system-ui, sans-serif;
+  --color-aqua: #66d9e8;
+  --color-aqua-ink: #082228;
+  --color-blue-strong: #5d7cff;
+}
+
+html, body, #root { min-height: 100%; }
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(900px 550px at 85% -10%, rgba(93, 124, 255, 0.13), transparent 62%),
+    radial-gradient(700px 500px at -10% 30%, rgba(102, 217, 232, 0.08), transparent 68%),
+    var(--color-bg);
+  color: var(--color-paper);
+  font-family: var(--font-chat);
+}
+
+* { scrollbar-color: #52617d transparent; }
+::selection { background: rgba(102, 217, 232, 0.28); color: var(--color-paper); }
+
+/* Sistema visual compartido: una familia de superficies, campos y acciones. */
+.bg-panel {
+  background-color: rgba(18, 26, 43, 0.88) !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.13);
+}
+.bg-bg { background-color: rgba(11, 16, 32, 0.78) !important; }
+/* Desplegables flotantes (campanita): fondo 100% opaco para que no se transparente el contenido de abajo. */
+.bg-bg-solid { background-color: rgb(11, 16, 32) !important; }
+.border-panel-line { border-color: rgba(74, 94, 130, 0.56) !important; }
+
+input, textarea, select {
+  border-radius: 10px;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+input:focus, textarea:focus, select:focus {
+  border-color: var(--color-aqua) !important;
+  box-shadow: 0 0 0 3px rgba(102, 217, 232, 0.10);
+}
+button, a { transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, transform 160ms ease; }
+button:active:not(:disabled) { transform: translateY(1px); }
+
+/* Distingue las tarjetas de primer nivel de las filas internas. */
+.bg-panel.border { border-radius: 16px; }
+.bg-bg.border { border-radius: 11px; }
+
+@media (max-width: 1023px) { .bg-panel.border { border-radius: 13px; } }
