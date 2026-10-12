@@ -313,6 +313,8 @@ export async function loginTiktokChrome() {
   const r = await fetch(`${BASE}/api/tiktok/login-chrome`, { method: 'POST' })
   const resp = await r.json().catch(() => null)
   if (!r.ok) throw new Error(resp?.error || 'No se pudo abrir el inicio de sesion de TikTok.')
+  // En la nube el servidor no puede abrir Chrome: devuelve la URL y se abre aqui, en tu navegador.
+  if (resp?.url) window.open(resp.url, '_blank', 'noopener')
   return resp
 }
 
@@ -395,7 +397,12 @@ export const removeYoutubeChannel = (id) => ytJson(`/api/youtube/channels/${enco
 export const getYoutubePending = (channelId) => ytJson(`/api/youtube/pending?channel_id=${encodeURIComponent(channelId)}`, undefined, 'No se pudo leer la carpeta.')
 export const setYoutubeFolder = (channelId, path) => ytPost('/api/youtube/folders', { channel_id: channelId, path }, 'No se pudo guardar la carpeta.')
 export const pickYoutubeFolder = () => ytPost('/api/youtube/pick-folder', {}, 'No se pudo abrir el selector de carpetas.')
-export const loginYoutubeChrome = () => ytPost('/api/youtube/login-chrome', {}, 'No se pudo abrir el inicio de sesion de Google.')
+export const loginYoutubeChrome = async () => {
+  const resp = await ytPost('/api/youtube/login-chrome', {}, 'No se pudo abrir el inicio de sesion de Google.')
+  // En la nube el servidor no puede abrir Chrome: devuelve la URL y se abre aqui, en tu navegador.
+  if (resp?.url) window.open(resp.url, '_blank', 'noopener')
+  return resp
+}
 export const getYoutubeLoginUrl = async () => (await ytJson('/api/youtube/login', undefined, 'No se pudo iniciar la conexion con YouTube.')).url
 export const uploadYoutube = (item) =>
   ytPost('/api/youtube/upload', {

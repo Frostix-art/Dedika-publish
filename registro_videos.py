@@ -27,13 +27,17 @@ import json
 import os
 import re
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-RAIZ = Path(os.environ.get("ETER_VIDEOS_RAIZ", r"F:\ETER PUBLISARE"))
+# En la nube no existe F:\ : la raiz es solo una carpeta temporal (el registro vive en la base).
+RAIZ = Path(os.environ.get("ETER_VIDEOS_RAIZ")
+            or (os.path.join(tempfile.gettempdir(), "dedika-registro")
+                if os.environ.get("DATABASE_URL", "").strip() else r"F:\ETER PUBLISARE"))
 VIDEOS = "VIDEOS DATA BASE"
 INFO = "DATA BASE INFO VIDEO"
 EXTS = {".mp4", ".mov", ".mkv", ".webm", ".m4v"}

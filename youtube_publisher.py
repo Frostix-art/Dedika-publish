@@ -222,6 +222,8 @@ def youtube_login_chrome():
     url, err = _login_url()
     if err:
         return jsonify({"error": err}), 400
+    if os.environ.get("DATABASE_URL", "").strip():  # nube: el navegador de la persona abre la URL
+        return jsonify({"ok": True, "browser": "tab", "url": url})
     chrome = _find_chrome()
     try:
         if chrome:
@@ -501,6 +503,8 @@ def youtube_set_folder():
 @bp.post("/api/youtube/pick-folder")
 def youtube_pick_folder():
     """Abre el selector de carpetas de Windows (la app corre en tu propia PC) y devuelve la ruta elegida."""
+    if os.environ.get("DATABASE_URL", "").strip():
+        return jsonify({"error": "En la nube no hay carpetas de tu PC: los videos se toman de Drive."}), 501
     import subprocess
     import sys
     code = ("import tkinter as tk\nfrom tkinter import filedialog\n"

@@ -33,7 +33,7 @@ _jobs = {}
 
 # Carpeta donde el usuario deja los videos pendientes de subir a TikTok.
 # Se puede cambiar con TIKTOK_PENDING_DIR en el .env.
-PENDING_DIR_DEFAULT = r"C:\Users\la_co\Desktop\REALS CANCIONES\videos para subir a eter"
+PENDING_DIR_DEFAULT = ""  # sin ruta fija: en la nube los videos vienen de Drive
 PENDING_LABEL = "Carpeta de pendientes"
 
 
@@ -189,6 +189,8 @@ def tiktok_login_chrome():
     url, err = _login_url()
     if err:
         return jsonify({"error": err}), 400
+    if os.environ.get("DATABASE_URL", "").strip():  # nube: el navegador de la persona abre la URL
+        return jsonify({"ok": True, "browser": "tab", "url": url})
     chrome = _find_chrome()
     try:
         if chrome:
@@ -299,7 +301,7 @@ def _folder_for(open_id):
 def _pending_files(open_id=None):
     """Videos que hay ahora en la carpeta de la cuenta (o la general), marcando los que ya se enviaron."""
     d = _folder_for(open_id)
-    if not d.is_dir():
+    if str(d) in ("", ".") or not d.is_dir():  # sin carpeta configurada (nube): no hay lista local
         return d, []
     conn = _ctx["get_db"]()
     if open_id:
@@ -780,6 +782,8 @@ def tiktok_set_folder():
 @bp.post("/api/tiktok/pick-folder")
 def tiktok_pick_folder():
     """Abre el selector de carpetas de Windows (la app corre en tu propia PC) y devuelve la ruta elegida."""
+    if os.environ.get("DATABASE_URL", "").strip():
+        return jsonify({"error": "En la nube no hay carpetas de tu PC: los videos se toman de Drive."}), 501
     import subprocess
     import sys
     code = ("import tkinter as tk\nfrom tkinter import filedialog\n"
@@ -1306,7 +1310,8 @@ def tiktok_evaluation_get():
 @bp.post("/api/tiktok/evaluation")
 def tiktok_evaluation_save():
     """Guarda una evaluacion (solo desde esta misma computadora)."""
-    if request.remote_addr not in ("127.0.0.1", "::1"):
+    # En la nube el acceso ya lo controla el inicio de sesion (auth.py).
+    if not os.environ.get("DATABASE_URL", "").strip() and request.remote_addr not in ("127.0.0.1", "::1"):
         return jsonify({"error": "Solo desde esta computadora"}), 403
     body = request.get_json(silent=True) or {}
     payload = body.get("payload")

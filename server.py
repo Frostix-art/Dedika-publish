@@ -304,6 +304,44 @@ def _rel_lib(path):
         return str(path)
 
 
+def cloud_mode():
+    """True en la nube (Railway): los videos viven en Drive y no hay carpetas de la PC."""
+    return registro_videos.modo_db()
+
+
+# Copias temporales de los videos de Drive, solo mientras se publican.
+CACHE_DIR = Path(os.environ.get("MEDIA_CACHE_DIR") or (BASE_DIR / "media" / "cache"))
+CACHE_MAX_AGE_SECONDS = 6 * 3600
+DRIVE_PREFIX = "drive:"
+
+
+def media_path(entry):
+    """Ruta local del archivo de un item de la biblioteca. Si vive en Drive ('drive:<id>')
+    lo descarga a un archivo temporal la primera vez (original, sin recomprimir)."""
+    rel = entry["relative_path"] or ""
+    if rel.startswith(DRIVE_PREFIX):
+        import drive_storage
+        dest = CACHE_DIR / f"{rel[len(DRIVE_PREFIX):]}{Path(entry['file_name'] or '').suffix}"
+        if not dest.is_file():
+            drive_storage.download(rel[len(DRIVE_PREFIX):], dest)
+        dest.touch()
+        return dest
+    return LIBRARY_DIR / rel
+
+
+def sweep_media_cache():
+    """Borra copias temporales viejas para no llenar el disco."""
+    if not CACHE_DIR.is_dir():
+        return
+    limite = time.time() - CACHE_MAX_AGE_SECONDS
+    for f in CACHE_DIR.iterdir():
+        try:
+            if f.is_file() and f.stat().st_mtime < limite:
+                f.unlink()
+        except OSError:
+            pass
+
+
 def library_paths(account):
     """Las 4 subcarpetas de la biblioteca de una página: lo que espera turno,
     lo ya programado, lo publicado (archivo histórico) y lo que falló."""
@@ -325,6 +363,8 @@ def ensure_library_folders():
     """Crea las carpetas de biblioteca de cada página configurada en el .env,
     si todavía no existen. Aquí es donde el usuario debe ir dejando los
     archivos que quiere que se publiquen en cada página."""
+    if cloud_mode():
+        return  # en la nube los videos vienen de Drive, no hay carpetas locales
     for account in load_accounts():
         for path in library_paths(account).values():
             path.mkdir(parents=True, exist_ok=True)
@@ -345,6 +385,8 @@ def scan_library():
     de datos cualquier archivo que todavía no conozcamos (por su huella),
     para poder llevar control de qué ya está pendiente, programado o
     publicado y no repetir publicaciones por accidente."""
+    if cloud_mode():
+        return scan_library_drive()
     ensure_library_folders()
     accounts = load_accounts()
     conn = get_db()
@@ -420,6 +462,43 @@ def scan_library():
     conn.close()
 
 
+def scan_library_drive():
+    """Nube: registra en media_library los videos que el sincronizador de Drive encontro
+    (registro_videos con drive_id). La ruta guardada es 'drive:<id>'; el archivo se
+    descarga solo al publicar (media_path)."""
+    conn = get_db()
+    for account in load_accounts():
+        clave = registro_videos._clave_pagina(registro_videos.RAIZ, account["name"])
+        if not clave:
+            continue
+        known = {r["relative_path"] for r in conn.execute(
+            "SELECT relative_path FROM media_library WHERE page_id = ?", (account["id"],)).fetchall()}
+        for d in registro_videos.listar(clave):
+            fid = d.get("drive_id")
+            if not fid or not d.get("en_disco", True):
+                continue
+            rel = DRIVE_PREFIX + fid
+            if rel in known:
+                continue
+            fingerprint = DRIVE_PREFIX + (d.get("drive_md5") or fid)
+            existing = conn.execute(
+                "SELECT id FROM media_library WHERE file_hash = ? AND page_id = ?",
+                (fingerprint, account["id"])).fetchone()
+            if existing:
+                conn.execute("UPDATE media_library SET relative_path = ?, file_name = ? WHERE id = ?",
+                             (rel, d.get("archivo"), existing["id"]))
+                continue
+            conn.execute(
+                """INSERT INTO media_library
+                   (page_id, page_name, file_hash, file_name, relative_path, media_type,
+                    added_at, status, content_type)
+                   VALUES (?, ?, ?, ?, ?, 'video', ?, 'pendiente', 'video')""",
+                (account["id"], account["name"], fingerprint, d.get("archivo"), rel,
+                 datetime.now(timezone.utc).isoformat()))
+    conn.commit()
+    conn.close()
+
+
 def _fecha_local(iso):
     """ISO (con o sin zona) -> 'YYYY-MM-DDTHH:MM' en la hora de esta PC."""
     if not iso:
@@ -440,7 +519,7 @@ def sync_facebook_registro():
     rows = conn.execute(
         """SELECT page_name, file_name, status, published_at, scheduled_at, fb_post_id
            FROM media_library WHERE relative_path LIKE ?""",
-        (str(registro_videos.RAIZ / registro_videos.VIDEOS) + "%",),
+        ((DRIVE_PREFIX if cloud_mode() else str(registro_videos.RAIZ / registro_videos.VIDEOS)) + "%",),
     ).fetchall()
     conn.close()
     cambios = 0
@@ -474,6 +553,7 @@ def registro_loop():
                 scan_library()
             sync_facebook_registro()
             registro_videos.promover_vencidos("youtube")
+            sweep_media_cache()
             if registro_videos.modo_db():
                 import drive_sync
                 movidos = drive_sync.limpiar_terminados()
@@ -514,6 +594,8 @@ def move_library_entry(conn, entry, dest_key):
     account = next((a for a in load_accounts() if a["id"] == entry["page_id"]), None)
     if not account:
         return entry["relative_path"]
+    if (entry["relative_path"] or "").startswith(DRIVE_PREFIX):
+        return entry["relative_path"]  # el video vive en Drive: el estado va en la base, no se mueve nada
     current_path = LIBRARY_DIR / entry["relative_path"]
     # Clips del banco de historias: viven en su carpeta original y se reutilizan,
     # asi que NUNCA se mueven (solo se mueven los archivos de la biblioteca).
@@ -544,7 +626,10 @@ def move_library_entry(conn, entry, dest_key):
 # para llevar el historial; el clip del banco sigue disponible.
 # ---------------------------------------------------------------------------
 def story_pool_dirs():
-    """{page_id: Path} de las carpetas-banco configuradas en el .env."""
+    """{page_id: Path} de las carpetas-banco configuradas en el .env.
+    En la nube no hay carpetas locales: el banco de historias de Drive se conectara aparte."""
+    if cloud_mode():
+        return {}
     vars_ = read_env_vars()
     out = {}
     for key, value in vars_.items():
@@ -1340,7 +1425,7 @@ def run_library_publish(conn, entry, account):
     Reutiliza las mismas funciones de publicación del flujo manual, y deja
     huella tanto en 'publications' (para el calendario) como en el propio
     registro de 'media_library'."""
-    path = LIBRARY_DIR / entry["relative_path"]
+    path = media_path(entry)
     content_type = entry["content_type"] or entry["media_type"]
     description = entry["description"] or ""
     story_media_type = entry["story_media_type"]
@@ -1475,7 +1560,7 @@ def schedule_library_item(entry_id, content_type, story_media_type, description,
     can_schedule_native = content_type in ("video", "imagen")
 
     if can_schedule_native:
-        path = LIBRARY_DIR / entry["relative_path"]
+        path = media_path(entry)
         publisher_fn = publish_feed_video if content_type == "video" else publish_feed_photo
         collab_result = {}
         if content_type == "video":
@@ -1918,6 +2003,8 @@ def archivo_local_existe(row):
         rel = row["relative_path"]
     except (KeyError, IndexError):
         return False
+    if rel and rel.startswith(DRIVE_PREFIX):
+        return True  # vive en Drive; se descarga al publicar
     return bool(rel) and (LIBRARY_DIR / rel).is_file()
 
 
@@ -3986,12 +4073,28 @@ super_gema.init(app, get_db, call_gemini, load_accounts, compute_pages_health, h
                 schedule_library_item, scan_library, sync_facebook_registro, bulk_delay=BULK_PUBLISH_DELAY_SECONDS)
 import global_stats
 global_stats.init(app, get_db, load_accounts)
-if __name__ == "__main__":
-    scheduler_thread = threading.Thread(target=local_scheduler_loop, daemon=True)
-    scheduler_thread.start()
+_background_started = False
+
+
+def start_background():
+    """Arranca los programadores de fondo (historias, publicaciones, registro, Drive).
+    Solo lo llama el punto de entrada de produccion (wsgi.py); una sola vez por proceso.
+    Importar este modulo (pruebas, scripts) NO arranca ni publica nada."""
+    global _background_started
+    if _background_started:
+        return
+    _background_started = True
+    threading.Thread(target=local_scheduler_loop, daemon=True).start()
     threading.Thread(target=compare_refresh_loop, daemon=True).start()
     threading.Thread(target=registro_loop, daemon=True).start()
     if not dbmod.IS_PG:  # la sincronizacion entre PCs por carpetas no aplica en la nube
         threading.Thread(target=_rc.bucle, args=(DB_PATH, REGISTRO_DIR), daemon=True).start()
-    print("Eter Music Publisher — servidor local en http://localhost:8000")
-    app.run(host="127.0.0.1", port=8000, debug=False)
+
+
+if __name__ == "__main__":
+    # Modo local (python server.py). En la nube se usa gunicorn wsgi:app (ver Procfile).
+    start_background()
+    port = int(os.environ.get("PORT", "8000"))
+    host = os.environ.get("HOST", "127.0.0.1")
+    print(f"Dedika Studio Publisher - servidor en http://{host}:{port}")
+    app.run(host=host, port=port, debug=False)
