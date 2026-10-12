@@ -250,11 +250,7 @@ def global_calendar():
         pend = {n: 0 for n in NETS}
         sin_cuenta = {n: cp.get(n) != "activa" for n in NETS}
         total = 0
-        for p in (reg.RAIZ / reg.INFO / clave).glob("*__*.json"):
-            try:
-                d = json.loads(p.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
+        for d in reg.listar(clave):
             if not d.get("en_disco", True):
                 continue
             total += 1

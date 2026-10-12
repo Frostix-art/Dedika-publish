@@ -1,13 +1,19 @@
 """Registro unificado de videos (Eter Publisher).
 
-Estructura en F:\\ETER PUBLISARE (se puede cambiar con la variable ETER_VIDEOS_RAIZ):
+Dos modos de almacenamiento, con la MISMA interfaz:
 
-  paginas.json                         <- paginas y estado de la cuenta en cada red
-  VIDEOS DATA BASE\\<PAGINA>\\video.mp4  <- los videos (NUNCA se mueven)
-  DATA BASE INFO VIDEO\\<PAGINA>\\<titulo>__<id>.json  <- un JSON por video
+  ARCHIVOS (por defecto, tu PC): F:\\ETER PUBLISARE (cambia con ETER_VIDEOS_RAIZ)
+      paginas.json                              <- paginas y estado de la cuenta en cada red
+      VIDEOS DATA BASE\\<PAGINA>\\video.mp4       <- los videos (NUNCA se mueven)
+      DATA BASE INFO VIDEO\\<PAGINA>\\<titulo>__<id>.json  <- un JSON por video
+
+  BASE DE DATOS (Railway): se activa con DATABASE_URL o REGISTRO_BACKEND=db.
+      Tablas reg_paginas y reg_videos. Los videos viven en Google Drive y se bajan
+      a una carpeta temporal (RAIZ/VIDEOS DATA BASE/<PAGINA>) solo mientras hacen falta
+      (ver drive_sync.py).
 
 El ID es una huella del contenido del archivo (tamano + 3 bloques de 1 MB), asi
-que renombrar el video no pierde el historial. Cada JSON lleva un bloque por red
+que renombrar el video no pierde el historial. Cada registro lleva un bloque por red
 (facebook / youtube / tiktok) con su estado: pendiente | programado | publicado |
 manual | fallido | sin_cuenta (la pagina aun no tiene cuenta activa en esa red).
 
@@ -55,14 +61,22 @@ def slug(texto):
     return t[:60] or "video"
 
 
+def huella_desde(size, leer):
+    """Huella a partir del tamano y una funcion leer(pos, n) -> bytes.
+    Sirve igual para un archivo en disco que para lecturas por rango en Drive."""
+    h = hashlib.sha1(str(size).encode())
+    for pos in (0, max(size // 2 - 524288, 0), max(size - 1048576, 0)):
+        h.update(leer(pos, 1048576))
+    return h.hexdigest()[:16]
+
+
 def huella(ruta):
     size = os.path.getsize(ruta)
-    h = hashlib.sha1(str(size).encode())
     with open(ruta, "rb") as f:
-        for pos in (0, max(size // 2 - 524288, 0), max(size - 1048576, 0)):
+        def leer(pos, n):
             f.seek(pos)
-            h.update(f.read(1048576))
-    return h.hexdigest()[:16]
+            return f.read(n)
+        return huella_desde(size, leer)
 
 
 def _leer(ruta):
@@ -77,8 +91,96 @@ def _guardar(ruta, datos):
     os.replace(tmp, ruta)
 
 
+# ---------------------------------------------------------------------------
+# Almacenamiento: archivos JSON (PC) o base de datos (Railway)
+# ---------------------------------------------------------------------------
+def modo_db():
+    return bool(os.environ.get("DATABASE_URL", "").strip()) or os.environ.get("REGISTRO_BACKEND", "").lower() == "db"
+
+
+_tablas_ok = set()
+
+
+def _conn():
+    """Conexion a la base (misma capa db.py que usa el servidor). Crea las tablas si faltan."""
+    import db as dbmod
+    ruta = os.environ.get("DATABASE_PATH") or str(Path(__file__).resolve().parent / "eter.db")
+    conn = dbmod.connect(ruta)
+    clave = (os.environ.get("DATABASE_URL") or ruta)
+    if clave not in _tablas_ok:
+        conn.execute("CREATE TABLE IF NOT EXISTS reg_paginas (clave TEXT PRIMARY KEY, data TEXT NOT NULL)")
+        conn.execute("CREATE TABLE IF NOT EXISTS reg_videos (clave TEXT NOT NULL, vid TEXT NOT NULL, "
+                     "data TEXT NOT NULL, PRIMARY KEY (clave, vid))")
+        conn.commit()
+        _tablas_ok.add(clave)
+    return conn
+
+
+def _items(clave, raiz=RAIZ):
+    """[(vid, datos, ref)] de todos los videos de una pagina. ref = ruta del JSON (archivos) o None (base)."""
+    out = []
+    if modo_db():
+        conn = _conn()
+        try:
+            for r in conn.execute("SELECT vid, data FROM reg_videos WHERE clave = ?", (clave,)).fetchall():
+                out.append((r["vid"], json.loads(r["data"]), None))
+        finally:
+            conn.close()
+        return out
+    for p in (Path(raiz) / INFO / clave).glob("*__*.json"):
+        try:
+            out.append((p.stem.rsplit("__", 1)[1], _leer(p), p))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def _poner(clave, vid, datos, ref=None, raiz=RAIZ):
+    """Guarda (crea o reemplaza) el registro de un video."""
+    if modo_db():
+        conn = _conn()
+        try:
+            conn.execute("INSERT OR REPLACE INTO reg_videos (clave, vid, data) VALUES (?, ?, ?)",
+                         (clave, vid, json.dumps(datos, ensure_ascii=False)))
+            conn.commit()
+        finally:
+            conn.close()
+        return None
+    destino = Path(raiz) / INFO / clave / f"{slug(Path(datos.get('archivo', 'video')).stem)}__{vid}.json"
+    _guardar(destino, datos)
+    if ref is not None and Path(ref) != destino and Path(ref).exists():
+        Path(ref).unlink()
+    return destino
+
+
+def listar(clave, raiz=RAIZ):
+    """Lista de dicts (uno por video) de una pagina, cada uno con su 'id'. Funciona en ambos modos."""
+    out = []
+    for vid, d, _ref in _items(clave, raiz):
+        d = dict(d)
+        d.setdefault("id", vid)
+        out.append(d)
+    return out
+
+
 def cargar_paginas(raiz=RAIZ):
-    """Lee paginas.json (lo crea la primera vez y agrega las paginas iniciales que falten)."""
+    """Lee la configuracion de paginas (paginas.json o tabla reg_paginas) y agrega las iniciales que falten."""
+    if modo_db():
+        conn = _conn()
+        try:
+            cfg = {r["clave"]: json.loads(r["data"]) for r in conn.execute("SELECT clave, data FROM reg_paginas").fetchall()}
+            cambio = False
+            for clave, valores in PAGINAS_INICIALES.items():
+                if clave not in cfg:
+                    cfg[clave] = dict(valores)
+                    conn.execute("INSERT OR REPLACE INTO reg_paginas (clave, data) VALUES (?, ?)",
+                                 (clave, json.dumps(valores, ensure_ascii=False)))
+                    cambio = True
+            if cambio:
+                conn.commit()
+        finally:
+            conn.close()
+        return cfg
     raiz = Path(raiz)
     raiz.mkdir(parents=True, exist_ok=True)
     ruta = raiz / "paginas.json"
@@ -93,23 +195,31 @@ def cargar_paginas(raiz=RAIZ):
     return cfg
 
 
+def guardar_paginas(cfg, raiz=RAIZ):
+    """Guarda la configuracion completa de paginas (usado por la migracion)."""
+    if modo_db():
+        conn = _conn()
+        try:
+            for clave, valores in cfg.items():
+                conn.execute("INSERT OR REPLACE INTO reg_paginas (clave, data) VALUES (?, ?)",
+                             (clave, json.dumps(valores, ensure_ascii=False)))
+            conn.commit()
+        finally:
+            conn.close()
+    else:
+        _guardar(Path(raiz) / "paginas.json", cfg)
+
+
 def asegurar_estructura(raiz=RAIZ):
-    """Crea las carpetas de cada pagina (videos e info). Una pagina nueva en paginas.json
-    obtiene sus carpetas aqui, sin tocar codigo."""
+    """Crea las carpetas de cada pagina. En modo archivos: videos e info; en modo base de datos
+    solo la carpeta temporal de videos (el registro vive en la base)."""
     raiz = Path(raiz)
     cfg = cargar_paginas(raiz)
     for clave in cfg:
         (raiz / VIDEOS / clave).mkdir(parents=True, exist_ok=True)
-        (raiz / INFO / clave).mkdir(parents=True, exist_ok=True)
+        if not modo_db():
+            (raiz / INFO / clave).mkdir(parents=True, exist_ok=True)
     return cfg
-
-
-def _indice(info_dir):
-    """{id: ruta del json} de una carpeta info."""
-    out = {}
-    for p in Path(info_dir).glob("*__*.json"):
-        out[p.stem.rsplit("__", 1)[1]] = p
-    return out
 
 
 def _nuevo(clave, cfg_pagina, ruta):
@@ -126,16 +236,49 @@ def _nuevo(clave, cfg_pagina, ruta):
     return d
 
 
+def registro_nuevo(clave, cfg_pagina, archivo, vid):
+    """Registro vacio para un video que aun no esta en disco (lo usa la sincronizacion con Drive)."""
+    d = {
+        "id": vid,
+        "titulo": Path(archivo).stem,
+        "archivo": archivo,
+        "pagina": cfg_pagina.get("nombre", clave),
+        "agregado": _ahora(),
+        "en_disco": True,
+    }
+    for red in REDES:
+        d[red] = {"estado": "pendiente" if cfg_pagina.get(red) == "activa" else "sin_cuenta"}
+    return d
+
+
+def ajustar_cuentas(d, cfg_pagina):
+    """Pasa 'pendiente' <-> 'sin_cuenta' segun las cuentas activas de la pagina. True si cambio algo."""
+    cambio = False
+    for red in REDES:
+        bloque = d.setdefault(red, {"estado": "pendiente"})
+        activa = cfg_pagina.get(red) == "activa"
+        if bloque.get("estado") == "sin_cuenta" and activa:
+            bloque["estado"] = "pendiente"
+            cambio = True
+        elif bloque.get("estado") == "pendiente" and not activa:
+            bloque["estado"] = "sin_cuenta"
+            cambio = True
+    return cambio
+
+
 def escanear(raiz=RAIZ):
-    """Crea el JSON de cada video nuevo, sigue renombrados y ajusta 'sin_cuenta'/'pendiente'
-    segun paginas.json. Devuelve {'nuevos': n, 'actualizados': n}."""
+    """Modo archivos: crea el JSON de cada video nuevo, sigue renombrados y ajusta 'sin_cuenta'/'pendiente'.
+    Modo base de datos: sincroniza con Drive (drive_sync). Devuelve {'nuevos': n, 'actualizados': n}."""
+    if modo_db():
+        import drive_sync
+        return drive_sync.sincronizar()
     raiz = Path(raiz)
-    resumen = {"nuevos": 0, "actualizados": 0}
+    resumen_ = {"nuevos": 0, "actualizados": 0}
     with _lock:
         cfg = asegurar_estructura(raiz)
         for clave, cp in cfg.items():
             vdir, idir = raiz / VIDEOS / clave, raiz / INFO / clave
-            indice = _indice(idir)
+            indice = {v: (d, ref) for v, d, ref in _items(clave, raiz)}
             vistos = set()
             for f in sorted(vdir.iterdir()):
                 if not f.is_file() or f.suffix.lower() not in EXTS:
@@ -147,40 +290,29 @@ def escanear(raiz=RAIZ):
                 except OSError:
                     continue
                 vistos.add(vid)
-                destino = idir / f"{slug(f.stem)}__{vid}.json"
                 if vid not in indice:
-                    _guardar(destino, _nuevo(clave, cp, f))
-                    indice[vid] = destino
-                    resumen["nuevos"] += 1
+                    nuevo = _nuevo(clave, cp, f)
+                    ref = _poner(clave, vid, nuevo, None, raiz)
+                    indice[vid] = (nuevo, ref)
+                    resumen_["nuevos"] += 1
                     continue
-                p = indice[vid]
-                d = _leer(p)
+                d, ref = indice[vid]
                 if d.get("archivo") != f.name or not d.get("en_disco", True):
                     d.update({"archivo": f.name, "titulo": f.stem, "en_disco": True})
-                    _guardar(destino, d)
-                    if p != destino:
-                        p.unlink()
-                        indice[vid] = destino
-                    resumen["actualizados"] += 1
-            for vid, p in indice.items():
-                d = _leer(p)
+                    ref = _poner(clave, vid, d, ref, raiz)
+                    indice[vid] = (d, ref)
+                    resumen_["actualizados"] += 1
+            for vid, (d, ref) in list(indice.items()):
                 cambio = False
                 if vid not in vistos and d.get("en_disco", True):
                     d["en_disco"] = False
                     cambio = True
-                for red in REDES:
-                    bloque = d.setdefault(red, {"estado": "pendiente"})
-                    activa = cp.get(red) == "activa"
-                    if bloque.get("estado") == "sin_cuenta" and activa:
-                        bloque["estado"] = "pendiente"
-                        cambio = True
-                    elif bloque.get("estado") == "pendiente" and not activa:
-                        bloque["estado"] = "sin_cuenta"
-                        cambio = True
+                if ajustar_cuentas(d, cp):
+                    cambio = True
                 if cambio:
-                    _guardar(p, d)
-                    resumen["actualizados"] += 1
-    return resumen
+                    _poner(clave, vid, d, ref, raiz)
+                    resumen_["actualizados"] += 1
+    return resumen_
 
 
 def _clave_pagina(raiz, pagina):
@@ -197,7 +329,7 @@ def _clave_pagina(raiz, pagina):
 
 def marcar(pagina, red, estado, archivo=None, vid=None, fecha=None, raiz=RAIZ, **extra):
     """Registra que un video se publico/programo/fallo en una red.
-    Localiza el JSON por id (vid) o por nombre de archivo. Devuelve la ruta o None.
+    Localiza el registro por id (vid) o por nombre de archivo. Devuelve la ruta (o 'db:pagina/id') o None.
     Ej.: marcar('Así Se Hace', 'facebook', 'publicado', archivo='Asi se hace Sofa.mp4',
                 fecha='2026-10-11T15:00', post_id='123')"""
     if red not in REDES or estado not in ESTADOS:
@@ -207,18 +339,14 @@ def marcar(pagina, red, estado, archivo=None, vid=None, fecha=None, raiz=RAIZ, *
         clave = _clave_pagina(raiz, pagina)
         if not clave:
             return None
-        idir = raiz / INFO / clave
-        ruta = None
-        if vid:
-            ruta = _indice(idir).get(vid)
-        elif archivo:
-            for p in idir.glob("*__*.json"):
-                if _leer(p).get("archivo") == archivo:
-                    ruta = p
-                    break
-        if ruta is None:
+        hallado = None
+        for v, d, ref in _items(clave, raiz):
+            if (vid and v == vid) or (not vid and archivo and d.get("archivo") == archivo):
+                hallado = (v, d, ref)
+                break
+        if hallado is None:
             return None
-        d = _leer(ruta)
+        v, d, ref = hallado
         bloque = d.setdefault(red, {})
         hist = bloque.get("historial", [])
         hist.append({"estado": estado, "fecha": fecha or _ahora(), "registrado": _ahora()})
@@ -226,8 +354,7 @@ def marcar(pagina, red, estado, archivo=None, vid=None, fecha=None, raiz=RAIZ, *
         if estado in ("pendiente", "sin_cuenta"):
             bloque.pop("fecha", None)  # sin publicacion no hay fecha que mostrar
         bloque.update(extra)
-        _guardar(ruta, d)
-        return ruta
+        return _poner(clave, v, d, ref, raiz) or f"db:{clave}/{v}"
 
 
 def marcar_si_cambia(pagina, red, estado, archivo=None, vid=None, fecha=None, raiz=RAIZ, **extra):
@@ -238,12 +365,11 @@ def marcar_si_cambia(pagina, red, estado, archivo=None, vid=None, fecha=None, ra
         clave = _clave_pagina(raiz, pagina)
         if not clave:
             return None
-        for p in (raiz / INFO / clave).glob("*__*.json"):
-            d = _leer(p)
-            if (vid and p.stem.endswith("__" + vid)) or (archivo and d.get("archivo") == archivo):
+        for v, d, _ref in _items(clave, raiz):
+            if (vid and v == vid) or (archivo and d.get("archivo") == archivo):
                 b = d.get(red) or {}
                 igual = (b.get("estado") == estado and (fecha is None or b.get("fecha") == fecha)
-                         and all(b.get(k) == v for k, v in extra.items()))
+                         and all(b.get(k) == val for k, val in extra.items()))
                 if igual:
                     return None
                 return marcar(clave, red, estado, archivo=d.get("archivo"), fecha=fecha, raiz=raiz, **extra)
@@ -258,12 +384,11 @@ def promover_vencidos(red="youtube", raiz=RAIZ):
     n = 0
     with _lock:
         for clave in cargar_paginas(raiz):
-            for p in (raiz / INFO / clave).glob("*__*.json"):
-                d = _leer(p)
+            for v, d, _ref in _items(clave, raiz):
                 b = d.get(red) or {}
                 fecha = str(b.get("fecha") or "")
                 if b.get("estado") == "programado" and fecha and fecha[:16] <= ahora:
-                    marcar(clave, red, "publicado", archivo=d.get("archivo"), fecha=fecha, raiz=raiz)
+                    marcar(clave, red, "publicado", vid=v, fecha=fecha, raiz=raiz)
                     n += 1
     return n
 
@@ -274,8 +399,7 @@ def resumen(raiz=RAIZ):
     out = {}
     for clave in cargar_paginas(raiz):
         por_red = {r: {} for r in REDES}
-        for p in (raiz / INFO / clave).glob("*__*.json"):
-            d = _leer(p)
+        for _v, d, _ref in _items(clave, raiz):
             for r in REDES:
                 e = d.get(r, {}).get("estado", "pendiente")
                 por_red[r][e] = por_red[r].get(e, 0) + 1

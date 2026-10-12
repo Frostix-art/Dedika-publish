@@ -370,8 +370,7 @@ def _reg_estados(d):
         d = Path(d)
         if not _reg or d.parent.name != _reg.VIDEOS:
             return out
-        for p in (_reg.RAIZ / _reg.INFO / d.name).glob("*__*.json"):
-            j = json.loads(p.read_text(encoding="utf-8"))
+        for j in _reg.listar(d.name):
             out[j.get("archivo")] = (j.get("youtube") or {}).get("estado")
     except Exception:  # noqa: BLE001
         pass

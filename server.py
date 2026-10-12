@@ -484,11 +484,7 @@ def api_registro_videos():
     for clave, cp in cfg.items():
         paginas.append({"clave": clave, "nombre": cp.get("nombre", clave),
                         **{r: cp.get(r, "pendiente") for r in registro_videos.REDES}})
-        for ruta in (registro_videos.RAIZ / registro_videos.INFO / clave).glob("*__*.json"):
-            try:
-                d = json.loads(ruta.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
+        for d in registro_videos.listar(clave):
             if not d.get("en_disco", True):
                 continue
             item = {"id": d.get("id"), "clave": clave, "pagina": cp.get("nombre", clave),

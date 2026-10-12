@@ -57,11 +57,7 @@ def _paginas():
 
 def _videos(clave):
     out = []
-    for p in (reg.RAIZ / reg.INFO / clave).glob("*__*.json"):
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
+    for d in reg.listar(clave):
         if d.get("en_disco", True):
             out.append(d)
     out.sort(key=lambda d: yt._natural(d.get("archivo") or ""))
