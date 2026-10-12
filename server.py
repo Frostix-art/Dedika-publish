@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import sqlite3
+import db as dbmod
 import subprocess
 import threading
 import time
@@ -17,7 +18,7 @@ from flask import Flask, jsonify, request, send_from_directory, abort
 
 BASE_DIR = Path(__file__).resolve().parent
 ENV_PATH = BASE_DIR / ".env"
-DB_PATH = BASE_DIR / "eter.db"
+DB_PATH = Path(os.environ.get("DATABASE_PATH") or (BASE_DIR / "eter.db"))
 THUMBS_DIR = BASE_DIR / "media" / "thumbnails"
 UPLOADS_DIR = BASE_DIR / "media" / "uploads"
 LIBRARY_DIR = BASE_DIR / "media" / "library"
@@ -638,9 +639,7 @@ def get_db():
     # mismo tiempo que puede haber una petición HTTP haciendo lo mismo. Sin
     # margen de espera, sqlite tira "database is locked" casi de inmediato
     # en cuanto dos conexiones intentan escribir a la vez.
-    conn = sqlite3.connect(DB_PATH, timeout=30)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return dbmod.connect(DB_PATH)
 
 
 def init_db():
@@ -3963,6 +3962,7 @@ if __name__ == "__main__":
     scheduler_thread.start()
     threading.Thread(target=compare_refresh_loop, daemon=True).start()
     threading.Thread(target=registro_loop, daemon=True).start()
-    threading.Thread(target=_rc.bucle, args=(DB_PATH, REGISTRO_DIR), daemon=True).start()
+    if not dbmod.IS_PG:  # la sincronizacion entre PCs por carpetas no aplica en la nube
+        threading.Thread(target=_rc.bucle, args=(DB_PATH, REGISTRO_DIR), daemon=True).start()
     print("Eter Music Publisher — servidor local en http://localhost:8000")
     app.run(host="127.0.0.1", port=8000, debug=False)

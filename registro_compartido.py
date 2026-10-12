@@ -16,8 +16,8 @@ import json
 import os
 import re
 import socket
-import sqlite3
 import threading
+import db as _db
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,9 +34,7 @@ def pc_id():
 
 
 def _conectar(db_path):
-    conn = sqlite3.connect(db_path, timeout=30)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return _db.connect(db_path)
 
 
 def _columnas(conn, tabla):

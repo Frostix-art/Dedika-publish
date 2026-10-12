@@ -186,7 +186,7 @@ def _start_session(row):
 
 def _register_routes(app):
     import hmac
-    import sqlite3
+    import db as dbmod
 
     @app.get("/api/auth/me")
     def auth_me():
@@ -318,7 +318,7 @@ def _register_routes(app):
                 (username, display_name[:80], generate_password_hash(body["password"]), role, _now()),
             )
             conn.commit()
-        except sqlite3.IntegrityError:
+        except dbmod.IntegrityError:
             return jsonify({"error": "Ese usuario ya existe."}), 409
         finally:
             conn.close()

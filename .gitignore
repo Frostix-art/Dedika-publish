@@ -46,3 +46,7 @@ test_*
 .secrets/
 dedika-publisher-*.json
 *service*account*.json
+
+# Scripts y resultados temporales de prueba
+_*.py
+_r_*.json
