@@ -116,20 +116,34 @@ def list_videos(folder_id):
 
 
 # Banco de historias reutilizables: subcarpeta <RAIZ>/<PAGINA>/BANCO DE HISTORIAS.
-# La crea el usuario en Drive (asi queda a su nombre y la cuenta de servicio solo lee).
+# La crea la app sola al aparecer una pagina (igual que la carpeta de la pagina).
 STORY_NAME = os.environ.get("DRIVE_STORY_NAME", "BANCO DE HISTORIAS")
 
 
 def story_folder_id(page_name):
     """Id de la subcarpeta del banco de historias de una pagina, o None si no existe."""
     pid = page_folder_id(page_name)
-    if not pid:
-        return None
+    return story_folder_in(pid) if pid else None
+
+
+def story_folder_in(page_folder):
     want = _norm(STORY_NAME)
-    for f in _list(f"'{pid}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"):
+    for f in _list(f"'{page_folder}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"):
         if _norm(f["name"]) == want:
             return f["id"]
     return None
+
+
+def ensure_story_folder(page_folder):
+    """Devuelve (id, creada). Crea BANCO DE HISTORIAS dentro de la carpeta de la pagina si falta."""
+    fid = story_folder_in(page_folder)
+    if fid:
+        return fid, False
+    f = service().files().create(
+        body={"name": STORY_NAME, "mimeType": FOLDER_MIME, "parents": [page_folder]},
+        supportsAllDrives=True, fields="id",
+    ).execute()
+    return f["id"], True
 
 
 def download(file_id, dest, chunk=8 * 1024 * 1024):

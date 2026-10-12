@@ -67,10 +67,13 @@ def asegurar_paginas(forzar=False):
                                             "youtube": "pendiente", "tiktok": "pendiente"}})
                 res["paginas_nuevas"].append(clave)
         for clave, cp in rv.cargar_paginas().items():
-            if _carpeta_de(clave, cp):
-                continue
-            drive_storage.ensure_page_folder(clave)
-            res["carpetas_creadas"].append(clave)
+            fid = _carpeta_de(clave, cp)
+            if not fid:
+                fid, _ = drive_storage.ensure_page_folder(clave)
+                res["carpetas_creadas"].append(clave)
+            _sid, creada = drive_storage.ensure_story_folder(fid)
+            if creada:
+                res["carpetas_creadas"].append(f"{clave}/{drive_storage.STORY_NAME}")
     if res["paginas_nuevas"] or res["carpetas_creadas"]:
         print(f"[drive] paginas nuevas: {res['paginas_nuevas']}; carpetas creadas: {res['carpetas_creadas']}")
     return res
