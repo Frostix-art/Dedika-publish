@@ -4,7 +4,7 @@ import { createContext, useContext } from 'react'
 // la pantalla solo conserva sus botones de acción.
 export const EmbeddedContext = createContext(false)
 
-export default function PageHeader({ eyebrow = 'Eter Music Publisher', title, description, action }) {
+export default function PageHeader({ eyebrow = 'Dedika Studio Publisher', title, description, action }) {
   const embedded = useContext(EmbeddedContext)
   if (embedded) return action ? <div className="mb-4 flex justify-end">{action}</div> : null
   return (

@@ -276,7 +276,7 @@ export default function TikTok() {
   return (
     <div>
       <PageHeader
-        eyebrow="Eter Music Publisher · TikTok"
+        eyebrow="Dedika Studio Publisher · TikTok"
         title="Publicar en TikTok"
         description={SHOW_GEMA
           ? 'Pídele a Gema qué videos publicar y en qué cuenta. Ella reconoce tus cuentas, tus páginas y tu carpeta de pendientes; tú confirmas y se publican de verdad en TikTok.'

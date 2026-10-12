@@ -316,7 +316,7 @@ export default function YouTubeEstadisticas() {
         <>
           {data.channels.every((c) => !c.series.length && !c.videos.length) && (
             <p className="mb-5 rounded-xl border border-panel-line bg-panel px-4 py-3 text-sm text-muted">
-              Todavía no hay datos guardados. Toca <b>Actualizar desde YouTube</b>: cada vez que lo haces se guarda una foto del día, y con los días se arma la curva de crecimiento. Además se guarda sola una vez al día mientras el publicador esté abierto.
+              Todavía no hay datos guardados. Toca <b>Actualizar desde YouTube</b>: cada vez que lo haces se guarda una foto del día, y con los días se arma la curva de crecimiento. Además se guarda sola una vez al día.
             </p>
           )}
           {data.channels.map((c) => <ChannelBlock key={c.channel_id} ch={c} onViewAll={openAll} />)}

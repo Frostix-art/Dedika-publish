@@ -265,7 +265,7 @@ export default function YouTube() {
   return (
     <div>
       <PageHeader
-        eyebrow="Eter Music Publisher · YouTube"
+        eyebrow="Dedika Studio Publisher · YouTube"
         title="YouTube"
         description="Sube videos y consulta las estadísticas de tus canales. Conecta solo los canales que quieras, asigna una carpeta de videos a cada uno y pídele a Gema qué subir: tú revisas título, descripción y visibilidad, y confirmas."
         action={

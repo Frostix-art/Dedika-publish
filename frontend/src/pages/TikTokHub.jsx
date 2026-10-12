@@ -29,9 +29,9 @@ export default function TikTokHub() {
   return (
     <div>
       <PageHeader
-        eyebrow="Eter Music Publisher · TikTok"
+        eyebrow="Dedika Studio Publisher · TikTok"
         title="Análisis de TikTok"
-        description="Seguidores, videos y comparativa de tus cuentas de TikTok. La app guarda una foto diaria, así que el historial crece solo mientras el publicador esté abierto."
+        description="Seguidores, videos y comparativa de tus cuentas de TikTok. La app guarda una foto diaria, así el historial crece cada día."
         action={
           <button onClick={login}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-panel-line px-3.5 py-2 font-grot text-sm font-bold text-paper hover:border-aqua hover:text-aqua">

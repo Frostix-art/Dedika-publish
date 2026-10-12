@@ -67,7 +67,7 @@ export default function BibliotecaGlobal() {
   return (
     <div>
       <PageHeader
-        eyebrow="Eter Music Publisher · Global"
+        eyebrow="Dedika Studio Publisher · Global"
         title="Biblioteca"
         description="Todos tus videos con su estado en Facebook, YouTube y TikTok. Sale del registro de F:\ETER PUBLISARE: cada video tiene un solo archivo y un solo JSON, sin importar dónde se publicó."
         action={

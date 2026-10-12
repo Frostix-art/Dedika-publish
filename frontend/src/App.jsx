@@ -88,7 +88,7 @@ export default function App() {
             <Radio size={15} strokeWidth={2.8} />
           </span>
           <div>
-            <h1 className="font-grot text-xl font-bold leading-none tracking-tight">Eter Music</h1>
+            <h1 className="font-grot text-xl font-bold leading-none tracking-tight">Dedika Studio</h1>
             <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.18em] text-amber-dim">Publisher</p>
           </div>
         </div>
@@ -124,8 +124,8 @@ export default function App() {
                 <Radio size={15} strokeWidth={2.8} />
               </div>
               <div className="min-w-0">
-                <p className="font-mono text-[9px] uppercase tracking-[0.15em] text-muted">Eter Music Publisher</p>
-                <p className="truncate font-grot text-lg font-bold tracking-tight">{isAssistant ? 'Super Gema' : pathname === '/configuracion' ? 'Configuración' : NAV_ITEMS.find((item) => item.to === pathname)?.label || 'Eter Music'}</p>
+                <p className="font-mono text-[9px] uppercase tracking-[0.15em] text-muted">Dedika Studio Publisher</p>
+                <p className="truncate font-grot text-lg font-bold tracking-tight">{isAssistant ? 'Super Gema' : pathname === '/configuracion' ? 'Configuración' : NAV_ITEMS.find((item) => item.to === pathname)?.label || 'Dedika Studio'}</p>
               </div>
             </div>
             <div className="flex items-center gap-2">

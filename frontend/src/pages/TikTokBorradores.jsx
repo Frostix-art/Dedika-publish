@@ -160,7 +160,7 @@ export default function TikTokBorradores() {
   return (
     <div>
       <PageHeader
-        eyebrow="Eter Music Publisher · TikTok"
+        eyebrow="Dedika Studio Publisher · TikTok"
         title="Borradores de TikTok"
         description="Cada cuenta tiene su carpeta. Envía los videos como borrador a la bandeja de TikTok y publícalos tú desde el celular. Al cargarse, cada video se mueve a la subcarpeta «subidos»."
         action={

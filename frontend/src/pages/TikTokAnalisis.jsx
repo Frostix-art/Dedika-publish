@@ -217,7 +217,7 @@ export default function TikTokAnalisis() {
         <>
           {data.accounts.every((a) => !a.series.length && !a.videos.length) && (
             <p className="mb-5 rounded-xl border border-panel-line bg-panel px-4 py-3 text-sm text-muted">
-              Todavía no hay datos guardados. Toca <b>Actualizar desde TikTok</b>: cada vez que lo haces se guarda una foto del día, y con los días se arma la curva de crecimiento. Además se guarda sola una vez al día mientras el publicador esté abierto.
+              Todavía no hay datos guardados. Toca <b>Actualizar desde TikTok</b>: cada vez que lo haces se guarda una foto del día, y con los días se arma la curva de crecimiento. Además se guarda sola una vez al día.
             </p>
           )}
           {data.accounts.map((a) => <AccountBlock key={a.open_id} acc={a} />)}

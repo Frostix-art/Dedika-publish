@@ -27,7 +27,7 @@ export default function FacebookHub() {
   return (
     <div>
       <PageHeader
-        eyebrow="Eter Music Publisher · Facebook"
+        eyebrow="Dedika Studio Publisher · Facebook"
         title="Facebook"
         description="Gema, biblioteca, calendario, publicación y análisis de tus páginas de Facebook. Aquí todo se limita a Facebook: la Gema de esta pantalla solo publica en Facebook."
       />
