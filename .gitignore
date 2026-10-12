@@ -41,3 +41,8 @@ _tmp_*
 test_*
 *.log
 !tools/test_auth.py
+
+# Llaves de Google (cuenta de servicio): nunca al repo
+.secrets/
+dedika-publisher-*.json
+*service*account*.json
