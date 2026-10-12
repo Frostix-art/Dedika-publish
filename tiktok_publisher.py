@@ -155,7 +155,9 @@ def _login_url():
     now = time.time()
     for s in [s for s, t in _states.items() if now - t > 600]:
         _states.pop(s, None)
-    state = secrets.token_urlsafe(16)
+    # El prefijo le dice a la pagina callback.html (GitHub Pages) a donde reenviar:
+    # "cloud." -> Railway, "local." -> la PC (127.0.0.1:8000).
+    state = ("cloud." if os.environ.get("DATABASE_URL", "").strip() else "local.") + secrets.token_urlsafe(16)
     _states[state] = now
     from urllib.parse import urlencode
     return AUTH_URL + "?" + urlencode({
