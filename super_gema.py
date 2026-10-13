@@ -56,6 +56,11 @@ def _paginas():
     return [(k, v) for k, v in reg.cargar_paginas().items() if v.get("biblioteca") != "propia"]
 
 
+def _nombre_arch(s):
+    """Nombre de archivo para comparar: sin mayusculas ni espacios repetidos (en Drive hay nombres como "video  (1).mp4" con dos espacios)."""
+    return " ".join(str(s or "").lower().split())
+
+
 def _videos(clave):
     out = []
     for d in reg.listar(clave):
@@ -281,10 +286,10 @@ def _check_plan(raw):
             problems.append("no reconocí la página «%s»" % (item.get("pagina") or ""))
             continue
         archivo = str(item.get("archivo") or "").replace("\\", "/").split("/")[-1]
-        vid = next((v for v in _videos(clave) if (v.get("archivo") or "").lower() == archivo.lower()), None)
+        vid = next((v for v in _videos(clave) if _nombre_arch(v.get("archivo")) == _nombre_arch(archivo)), None)
         if not vid:
             otras = [cp2.get("nombre", c2) for c2, cp2 in _paginas() if c2 != clave and any(
-                (v.get("archivo") or "").lower() == archivo.lower() for v in _videos(c2))]
+                _nombre_arch(v.get("archivo")) == _nombre_arch(archivo) for v in _videos(c2))]
             if otras:
                 problems.append("«%s» está en la carpeta de %s, no en la de %s" % (archivo, ", ".join(otras), cp.get("nombre", clave)))
             else:
@@ -434,12 +439,12 @@ def _check_cancel(raw):
     if desde and hasta and desde > hasta:
         return None, "⚠ La fecha «desde» es posterior a «hasta». No cancelé nada."
     redes = [r for r in (raw.get("redes") or []) if r in ("facebook", "youtube")] or ["facebook", "youtube"]
-    archivos = {str(a).replace("\\", "/").split("/")[-1].lower() for a in (raw.get("archivos") or []) if a}
+    archivos = {_nombre_arch(str(a).replace("\\", "/").split("/")[-1]) for a in (raw.get("archivos") or []) if a}
 
     def pasa(clave, archivo, cuando):
         if clave_f and clave != clave_f:
             return False
-        if archivos and (archivo or "").lower() not in archivos:
+        if archivos and _nombre_arch(archivo) not in archivos:
             return False
         if desde or hasta:
             d = _a_local(cuando)
