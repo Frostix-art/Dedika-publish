@@ -499,7 +499,32 @@ def _check_cancel(raw):
         notas.append("⚠ %d video(s) ya están en YouTube con hora de publicación (%s) y eso no se quita desde aquí: "
                      "bórralos en YouTube Studio." % (len(fuera), ", ".join(fuera[:5]) + ("…" if len(fuera) > 5 else "")))
     if not items:
-        return None, " ".join(["No encontré nada programado que coincida con eso."] + notas)
+        # Diagnostico: el registro (calendario) puede decir 'programado' aunque la base no lo tenga.
+        try:
+            conn = _ctx["get_db"]()
+            filas = conn.execute("SELECT page_id, status, schedule_kind, COUNT(*) AS n FROM media_library "
+                                 "GROUP BY page_id, status, schedule_kind").fetchall()
+            conn.close()
+            base_txt = []
+            for r in filas:
+                pk = clave_de_cuenta.get(r["page_id"])
+                if r["status"] in ("programado", "publicado") and pk and (not clave_f or pk[0] == clave_f):
+                    base_txt.append("%s: %d %s%s" % (pk[1], r["n"], r["status"],
+                                                      " (%s)" % r["schedule_kind"] if r["schedule_kind"] else ""))
+            reg_txt = []
+            for k, cp in paginas:
+                if clave_f and k != clave_f:
+                    continue
+                prog = [v for v in _videos(k) if (v.get("facebook") or {}).get("estado") == "programado"]
+                if prog:
+                    con_id = sum(1 for v in prog if (v.get("facebook") or {}).get("post_id"))
+                    reg_txt.append("%s: %d programado(s) en el calendario, %d con id de Facebook"
+                                   % (cp.get("nombre", k), len(prog), con_id))
+            diag = ("Diagnóstico -> base de datos: %s | calendario/registro: %s."
+                    % ("; ".join(base_txt) or "ningún programado", "; ".join(reg_txt) or "ningún programado"))
+        except Exception as exc:  # noqa: BLE001
+            diag = "Diagnóstico no disponible (%s)." % exc
+        return None, " ".join(["No encontré nada programado que coincida con eso."] + notas + [diag])
     return items, (" ".join(notas) or None)
 
 
