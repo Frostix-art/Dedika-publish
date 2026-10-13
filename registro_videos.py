@@ -339,6 +339,61 @@ def ajustar_cuentas(d, cfg_pagina):
     return cambio
 
 
+def _natural_key(s):
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", (s or "").lower())]
+
+
+def _prefijo_de(nombre, usados):
+    """Iniciales del nombre de la pagina (Cine Express -> CE). Si ya las usa otra pagina, agrega un numero."""
+    ascii_ = unicodedata.normalize("NFKD", nombre or "").encode("ascii", "ignore").decode()
+    palabras = [p for p in re.split(r"[^A-Za-z0-9]+", ascii_) if p]
+    base = "".join(p[0] for p in palabras).upper()[:4] or "VID"
+    pref, n = base, 2
+    while pref in usados:
+        pref = f"{base}{n}"
+        n += 1
+    return pref
+
+
+def asignar_codigos(raiz=RAIZ):
+    """Da un codigo fijo (ej. CE-014) a cada video que aun no lo tiene. El codigo no cambia aunque se renombre
+    el archivo y nunca se reutiliza: el contador de cada pagina solo sube. La primera vez se numera en orden
+    natural por nombre; los videos que lleguen despues, por fecha de alta. Devuelve cuantos codigos asigno."""
+    asignados = 0
+    with _lock:
+        cfg = cargar_paginas(raiz)
+        cambio_cfg = False
+        usados = {cp["prefijo_codigo"] for cp in cfg.values() if cp.get("prefijo_codigo")}
+        for clave, cp in cfg.items():
+            if not cp.get("prefijo_codigo"):
+                cp["prefijo_codigo"] = _prefijo_de(cp.get("nombre", clave), usados)
+                usados.add(cp["prefijo_codigo"])
+                cambio_cfg = True
+            items = _items(clave, raiz)
+            sin = [t for t in items if not t[1].get("codigo")]
+            if not sin:
+                continue
+            ultimo = int(cp.get("ultimo_codigo") or 0)
+            for _v, d, _r in items:  # por si el contador se perdio: nunca bajar del mayor ya usado
+                m = re.search(r"(\d+)$", str(d.get("codigo") or ""))
+                if m:
+                    ultimo = max(ultimo, int(m.group(1)))
+            if ultimo == 0 and len(sin) == len(items):
+                sin.sort(key=lambda t: _natural_key(t[1].get("archivo")))
+            else:
+                sin.sort(key=lambda t: (str(t[1].get("agregado") or ""), _natural_key(t[1].get("archivo"))))
+            for v, d, ref in sin:
+                ultimo += 1
+                d["codigo"] = f"{cp['prefijo_codigo']}-{ultimo:03d}"
+                _poner(clave, v, d, ref, raiz)
+                asignados += 1
+            cp["ultimo_codigo"] = ultimo
+            cambio_cfg = True
+        if cambio_cfg:
+            guardar_paginas(cfg, raiz)
+    return asignados
+
+
 def escanear(raiz=RAIZ):
     """Modo archivos: crea el JSON de cada video nuevo, sigue renombrados y ajusta 'sin_cuenta'/'pendiente'.
     Modo base de datos: sincroniza con Drive (drive_sync). Devuelve {'nuevos': n, 'actualizados': n}."""

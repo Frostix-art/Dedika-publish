@@ -61,6 +61,32 @@ def _nombre_arch(s):
     return " ".join(str(s or "").lower().split())
 
 
+def _cod_norm(c):
+    """Forma comparable de un codigo: 'CE-014', 'ce 14' y 'CE014' son el mismo."""
+    s = re.sub(r"[^a-z0-9]", "", str(c or "").lower())
+    m = re.match(r"^(.*?)(\d+)$", s)
+    return (m.group(1) + str(int(m.group(2)))) if m else s
+
+
+def _asegurar_codigos():
+    try:
+        reg.asignar_codigos()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[super gema] no se pudieron asignar codigos: {exc}")
+
+
+def _por_codigo(codigo):
+    """(clave, video) del video con ese codigo (ej. CE-014), o (None, None)."""
+    want = _cod_norm(codigo)
+    if not want:
+        return None, None
+    for clave, _cp in _paginas():
+        for v in _videos(clave):
+            if v.get("codigo") and _cod_norm(v["codigo"]) == want:
+                return clave, v
+    return None, None
+
+
 def _videos(clave):
     out = []
     for d in reg.listar(clave):
@@ -97,6 +123,7 @@ def _estado_txt(b):
 
 
 def _context():
+    _asegurar_codigos()
     conn = _ctx["get_db"]()
     used = yt._uploads_today(conn)
     conn.close()
@@ -122,8 +149,8 @@ def _context():
             sum(1 for v in vids if (v.get("facebook") or {}).get("estado") == "programado"),
             sum(1 for v in vids if (v.get("youtube") or {}).get("estado") == "programado")))
         for v in vids[:80]:
-            lines.append("  archivo=%s | FB: %s | YT: %s | TT: %s" % (
-                v.get("archivo"), _estado_txt(v.get("facebook")), _estado_txt(v.get("youtube")), _estado_txt(v.get("tiktok"))))
+            lines.append("  codigo=%s | archivo=%s | FB: %s | YT: %s | TT: %s" % (
+                v.get("codigo") or "-", v.get("archivo"), _estado_txt(v.get("facebook")), _estado_txt(v.get("youtube")), _estado_txt(v.get("tiktok"))))
         if len(vids) > 80:
             lines.append("  (y %d más sin listar)" % (len(vids) - 80))
     return "\n".join(lines) + "\n" + _plan_section()
@@ -148,7 +175,9 @@ Reglas:
 publiqué"; di que dejaste la propuesta lista.
 - TikTok es MANUAL: no tiene API todavía. Si el usuario quiere un video también en TikTok, inclúyelo en "redes" \
 solo para dejar el recordatorio; la app no lo sube. Nunca prometas publicar en TikTok.
-- Usa SOLO archivos de la lista, con el nombre exacto, y la página exacta bajo la que aparecen. No propongas una \
+- Usa SOLO videos de la lista y la página exacta bajo la que aparecen. Cada video tiene un "codigo" fijo (por ejemplo \
+CE-014): identifícalo SIEMPRE por su código, cópialo tal cual de la lista, y pon también el nombre de archivo. Si el \
+usuario dice "el video 14 de Cine Express" o "CE-014", busca ese código en la lista de esa página. No propongas una \
 red donde el video ya está publicado o programado, salvo que el usuario lo pida expresamente. Si una red no tiene \
 cuenta ("pendiente") o el canal necesita reconectarse, no la incluyas y dilo.
 - Si el usuario no aclara página o red y hay varias posibles, pregunta antes de armar el plan.
@@ -157,7 +186,7 @@ cuenta ("pendiente") o el canal necesita reconectarse, no la incluyas y dilo.
 redes, y al final agrega, en su propio bloque (sin texto extra dentro):
 
 <SUPER_PLAN>
-[{"archivo": "nombre.mp4", "pagina": "Nombre exacto de la página", "redes": ["facebook", "youtube", "tiktok"], \
+[{"codigo": "CE-014", "archivo": "nombre.mp4", "pagina": "Nombre exacto de la página", "redes": ["facebook", "youtube", "tiktok"], \
 "facebook": {"mode": "later", "scheduled_at": "2026-10-12T17:07:00", "description": "texto"}, \
 "youtube": {"titulo": "Título", "description": "Descripción", "privacidad": "public", "tags": ["tag1"], "scheduled_at": null}}]
 </SUPER_PLAN>
@@ -181,12 +210,12 @@ y SIN <SUPER_PLAN> en la misma respuesta:
 
 <SUPER_CANCEL>
 {"pagina": "Nombre exacto de la página o null", "desde": "2026-10-14 o null", "hasta": "2026-10-16 o null", \
-"redes": ["facebook", "youtube"], "archivos": ["nombre.mp4"]}
+"redes": ["facebook", "youtube"], "archivos": ["CE-014"]}
 </SUPER_CANCEL>
 
   - Todos los campos son filtros opcionales y se combinan: "pagina" limita a una página (null = todas); "desde" y "hasta" \
 (YYYY-MM-DD, ambos incluidos) limitan por la fecha en que estaban programados; "redes" por defecto son facebook y youtube; \
-"archivos" solo si el usuario nombra videos concretos (usa el nombre exacto de la lista).
+"archivos" solo si el usuario nombra videos concretos (usa su "codigo" de la lista, por ejemplo CE-014).
   - "Cancela todo lo programado" = todos los filtros en null y "archivos" vacío. Si el usuario dice "las de mañana" o \
 "hasta el viernes", conviértelo a fechas reales con la fecha de hoy de arriba.
   - Si no queda claro qué quiere cancelar (por ejemplo, solo dijo "cancela eso"), pregunta antes de poner el bloque.
@@ -272,6 +301,7 @@ def _check_plan(raw):
     if not isinstance(raw, list) or not raw:
         return None, None
     _ctx["scan_library"]()
+    _asegurar_codigos()
     accounts = _ctx["load_accounts"]()
     conn = _ctx["get_db"]()
     left = max(0, yt.DAILY_UPLOADS - yt._uploads_today(conn))
@@ -281,12 +311,19 @@ def _check_plan(raw):
         if not isinstance(item, dict):
             problems.append("un elemento del plan no es válido")
             continue
-        clave, cp = _clave_de_pagina(item.get("pagina"))
+        ck, vc = _por_codigo(item.get("codigo"))
+        if vc:
+            clave, cp = ck, dict(_paginas()).get(ck)  # el codigo manda sobre el nombre de pagina
+        else:
+            clave, cp = _clave_de_pagina(item.get("pagina"))
         if not clave:
             problems.append("no reconocí la página «%s»" % (item.get("pagina") or ""))
             continue
         archivo = str(item.get("archivo") or "").replace("\\", "/").split("/")[-1]
-        vid = next((v for v in _videos(clave) if _nombre_arch(v.get("archivo")) == _nombre_arch(archivo)), None)
+        if item.get("codigo") and not vc and not archivo:
+            problems.append("no existe el código «%s»" % item.get("codigo"))
+            continue
+        vid = vc or next((v for v in _videos(clave) if _nombre_arch(v.get("archivo")) == _nombre_arch(archivo)), None)
         if not vid:
             otras = [cp2.get("nombre", c2) for c2, cp2 in _paginas() if c2 != clave and any(
                 _nombre_arch(v.get("archivo")) == _nombre_arch(archivo) for v in _videos(c2))]
@@ -439,12 +476,24 @@ def _check_cancel(raw):
     if desde and hasta and desde > hasta:
         return None, "⚠ La fecha «desde» es posterior a «hasta». No cancelé nada."
     redes = [r for r in (raw.get("redes") or []) if r in ("facebook", "youtube")] or ["facebook", "youtube"]
-    archivos = {_nombre_arch(str(a).replace("\\", "/").split("/")[-1]) for a in (raw.get("archivos") or []) if a}
+    archivos, solo_en = set(), {}
+    for a in (raw.get("archivos") or []):
+        if not a:
+            continue
+        ck, vc = _por_codigo(a)  # un codigo (CE-014) manda sobre el nombre
+        if vc:
+            n = _nombre_arch(vc.get("archivo"))
+            archivos.add(n)
+            solo_en[n] = ck
+        else:
+            archivos.add(_nombre_arch(str(a).replace("\\", "/").split("/")[-1]))
 
     def pasa(clave, archivo, cuando):
         if clave_f and clave != clave_f:
             return False
         if archivos and _nombre_arch(archivo) not in archivos:
+            return False
+        if solo_en.get(_nombre_arch(archivo), clave) != clave:
             return False
         if desde or hasta:
             d = _a_local(cuando)

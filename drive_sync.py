@@ -123,6 +123,7 @@ def sincronizar():
                 if cambio:
                     rv._poner(clave, vid, d)
                     res["actualizados"] += 1
+        rv.asignar_codigos()  # codigo fijo (CE-014) para cada video nuevo; sirve para enlazar a Gema
     return res
 
 
