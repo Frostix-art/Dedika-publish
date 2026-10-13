@@ -42,6 +42,7 @@ def _carpeta_de(clave, cp):
 
 # El servidor pone aqui su load_accounts() (las paginas PAGE_n_* de las variables de entorno).
 proveedor_cuentas = None
+bloqueados = None  # () -> set de drive_id con programacion propia pendiente
 _ultimo_aseguro = 0.0
 
 
@@ -142,11 +143,18 @@ def limpiar_terminados():
     if not drive_storage.configured():
         return 0
     movidos = 0
+    try:
+        bloq = bloqueados() if bloqueados else set()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[drive] no se pudo leer lo programado; no se mueve nada esta vuelta: {exc}")
+        return 0
     with rv._lock:
         for clave, cp in rv.cargar_paginas().items():
             for vid, d, _ref in rv._items(clave):
                 if not d.get("en_disco", True) or not d.get("drive_id") or not _terminado(d, cp):
                     continue
+                if d.get("drive_id") in bloq:
+                    continue  # programado en nuestro sistema: solo se mueve cuando de verdad se publique
                 ok, error = drive_storage.move_to_published(d["drive_id"])
                 if ok:
                     d["en_disco"] = False

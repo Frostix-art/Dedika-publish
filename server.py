@@ -538,6 +538,23 @@ import drive_sync
 drive_sync.proveedor_cuentas = load_accounts
 
 
+def _drive_ids_programados():
+    """ids de Drive de los videos con una programacion propia pendiente (status 'programado').
+    Segundo candado: aunque el registro diga otra cosa, esos NO se mueven a YA PUBLICADOS."""
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT relative_path FROM media_library WHERE status = 'programado' AND relative_path LIKE ?",
+            (DRIVE_PREFIX + "%",),
+        ).fetchall()
+    finally:
+        conn.close()
+    return {r["relative_path"][len(DRIVE_PREFIX):] for r in rows}
+
+
+drive_sync.bloqueados = _drive_ids_programados
+
+
 def registro_loop():
     """Hilo de fondo: al arrancar y luego cada 5 min crea el JSON de los videos nuevos y registra
     los archivos en la biblioteca de Facebook; cada minuto pasa el estado de Facebook al JSON."""
@@ -1555,18 +1572,36 @@ def run_library_publish(conn, entry, account):
         fb_post_id, status, error_message = None, "failed", "Tipo de contenido no reconocido."
 
     now_iso = datetime.now(timezone.utc).isoformat()
-    cur = conn.execute(
-        """INSERT INTO publications
-           (page_name, page_id, description, thumbnail_path, created_at,
-            scheduled_at, published_at, fb_post_id, status, mode, publisher,
-            error_message, content_type)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (account["name"], account["id"], description, thumb_name, now_iso,
-         entry["scheduled_at"], now_iso if status == "published" else None,
-         fb_post_id, status, "auto" if entry["schedule_kind"] == "local" else "now",
-         "Biblioteca", error_message, resolved_content_type),
-    )
-    publication_id = cur.lastrowid
+    # Programacion propia: al programar ya se creo su fila en 'publications' (status
+    # 'scheduled', sin fb_post_id) para el calendario y el semaforo. Aqui se ACTUALIZA esa
+    # misma fila (publicada o fallida) en vez de crear otra.
+    previa = None
+    if entry["publication_id"]:
+        previa = conn.execute(
+            "SELECT id FROM publications WHERE id = ? AND status = 'scheduled' AND fb_post_id IS NULL",
+            (entry["publication_id"],),
+        ).fetchone()
+    if previa:
+        conn.execute(
+            """UPDATE publications SET thumbnail_path=?, published_at=?, fb_post_id=?, status=?,
+               mode='auto', error_message=?, content_type=? WHERE id=?""",
+            (thumb_name, now_iso if status == "published" else None, fb_post_id, status,
+             error_message, resolved_content_type, previa["id"]),
+        )
+        publication_id = previa["id"]
+    else:
+        cur = conn.execute(
+            """INSERT INTO publications
+               (page_name, page_id, description, thumbnail_path, created_at,
+                scheduled_at, published_at, fb_post_id, status, mode, publisher,
+                error_message, content_type)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (account["name"], account["id"], description, thumb_name, now_iso,
+             entry["scheduled_at"], now_iso if status == "published" else None,
+             fb_post_id, status, "auto" if entry["schedule_kind"] == "local" else "now",
+             "Biblioteca", error_message, resolved_content_type),
+        )
+        publication_id = cur.lastrowid
     save_collab_result(conn, publication_id, collab_account, collab_result)
 
     if status == "published":
@@ -1710,10 +1745,34 @@ def schedule_library_item(entry_id, content_type, story_media_type, description,
         return {"ok": True, "status": "programado", "schedule_kind": "nativo"}, 200
 
     # Programacion propia: queda para el scheduler de fondo, que la publica a su hora.
+    publication_id = None
+    if content_type in ("video", "imagen"):
+        # Fila en 'publications' para que salga en el calendario y cuente en el semaforo.
+        # Sin fb_post_id: nada la confunde con algo que Facebook ya tenga (sync_scheduled_publications
+        # solo mira las que traen fb_post_id), y solo run_library_publish la pasa a 'published'.
+        # Sin miniatura si el archivo vive en Drive (no se descarga hasta que toque publicarlo).
+        thumb_name = None
+        if not (entry["relative_path"] or "").startswith(DRIVE_PREFIX):
+            try:
+                path = media_path(entry)
+                thumb_name = make_thumbnail(path) if content_type == "video" else copy_image_thumbnail(path)
+            except Exception:
+                thumb_name = None
+        cur = conn.execute(
+            """INSERT INTO publications
+               (page_name, page_id, description, thumbnail_path, created_at,
+                scheduled_at, published_at, fb_post_id, status, mode, publisher,
+                error_message, content_type)
+               VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'scheduled', 'later', 'Biblioteca', NULL, ?)""",
+            (account["name"], account["id"], description, thumb_name,
+             datetime.now(timezone.utc).isoformat(), scheduled_dt.isoformat(), content_type),
+        )
+        publication_id = cur.lastrowid
+        save_collab_result(conn, publication_id, collab_account, {})
     conn.execute(
         """UPDATE media_library SET status='programado', schedule_kind='local',
-           scheduled_at=?, error_message=NULL WHERE id=?""",
-        (scheduled_dt.isoformat(), entry_id),
+           scheduled_at=?, publication_id=?, error_message=NULL WHERE id=?""",
+        (scheduled_dt.isoformat(), publication_id, entry_id),
     )
     move_library_entry(conn, entry, "programados")
     conn.commit()
@@ -1893,9 +1952,15 @@ def api_stories_overdue_discard():
                     conn.execute("DELETE FROM media_library WHERE id = ?", (entry["id"],))
                     deleted += 1
                 else:
+                    if entry["publication_id"]:
+                        conn.execute(
+                            "UPDATE publications SET status='eliminada' "
+                            "WHERE id=? AND status='scheduled' AND fb_post_id IS NULL",
+                            (entry["publication_id"],),
+                        )
                     conn.execute(
                         """UPDATE media_library SET status='pendiente', schedule_kind=NULL,
-                           scheduled_at=NULL, error_message=NULL WHERE id=?""",
+                           scheduled_at=NULL, publication_id=NULL, error_message=NULL WHERE id=?""",
                         (entry["id"],),
                     )
                     move_library_entry(conn, entry, "pendientes")
