@@ -1780,6 +1780,54 @@ def schedule_library_item(entry_id, content_type, story_media_type, description,
     return {"ok": True, "status": "programado", "schedule_kind": "local"}, 200
 
 
+def cancel_library_item(entry_id):
+    """Cancela un item 'programado' y lo devuelve a 'pendiente'.
+    - Programacion propia (schedule_kind='local'): solo se quita de nuestro sistema.
+    - Programada dentro de Facebook (schedule_kind='nativo'): se borra PRIMERO en Facebook y solo si
+      eso sale bien se quita del sistema; si Facebook falla, no se toca nada (sigue programada).
+    - Clip del banco de historias ('banco:...'): se borra el registro de uso (el clip original no se toca).
+    Devuelve ({ok, message}, codigo)."""
+    conn = get_db()
+    try:
+        entry = conn.execute("SELECT * FROM media_library WHERE id = ?", (entry_id,)).fetchone()
+        if not entry or entry["status"] != "programado":
+            return {"ok": False, "message": "Ese archivo ya no está programado."}, 404
+        es_banco = str(entry["file_hash"] or "").startswith("banco:")
+        if entry["schedule_kind"] == "nativo" and entry["fb_post_id"]:
+            account = next((a for a in load_accounts() if a["id"] == entry["page_id"]), None)
+            if not account or not account["token"]:
+                return {"ok": False, "message": "No hay token de esa página para borrarla en Facebook."}, 400
+            try:
+                r = requests.delete(f"https://graph.facebook.com/{GRAPH_VERSION}/{entry['fb_post_id']}",
+                                    params={"access_token": account["token"]}, timeout=60)
+                body = r.json() if r.content else {}
+            except (requests.RequestException, ValueError) as exc:
+                return {"ok": False, "message": f"No pude hablar con Facebook: {exc}"}, 502
+            if r.status_code != 200 or body.get("success") is False:
+                msg = (body.get("error") or {}).get("message") or f"Facebook respondió {r.status_code}."
+                return {"ok": False, "message": "Facebook no dejó borrarla: " + msg}, 502
+        # Candado: solo si sigue 'programado' (el scheduler pudo publicarla justo ahora).
+        if es_banco:
+            cur = conn.execute("DELETE FROM media_library WHERE id = ? AND status = 'programado'", (entry["id"],))
+        else:
+            cur = conn.execute(
+                """UPDATE media_library SET status='pendiente', schedule_kind=NULL, scheduled_at=NULL,
+                   publication_id=NULL, fb_post_id=NULL, error_message=NULL WHERE id=? AND status='programado'""",
+                (entry["id"],))
+        if not cur.rowcount:
+            conn.rollback()
+            return {"ok": False, "message": "Cambió de estado mientras la cancelaba (quizá ya se publicó)."}, 409
+        if entry["publication_id"]:
+            conn.execute("UPDATE publications SET status='eliminada' WHERE id=? AND status='scheduled'",
+                         (entry["publication_id"],))
+        if not es_banco:
+            move_library_entry(conn, entry, "pendientes")
+        conn.commit()
+        return {"ok": True, "archivo": entry["file_name"], "pagina": entry["page_name"]}, 200
+    finally:
+        conn.close()
+
+
 def mark_library_item_published(entry_id):
     """Marca un ítem 'pendiente' (o 'fallido') como YA publicado por fuera
     de la app -manualmente, en algún momento anterior-, sin tocar Facebook
@@ -4241,7 +4289,8 @@ import youtube_publisher
 youtube_publisher.init(app, get_db, BASE_DIR, gemini=call_gemini)
 import super_gema
 super_gema.init(app, get_db, call_gemini, load_accounts, compute_pages_health, health_context_text,
-                schedule_library_item, scan_library, sync_facebook_registro, bulk_delay=BULK_PUBLISH_DELAY_SECONDS)
+                schedule_library_item, scan_library, sync_facebook_registro, bulk_delay=BULK_PUBLISH_DELAY_SECONDS,
+                cancel_library_item=cancel_library_item)
 import global_stats
 global_stats.init(app, get_db, load_accounts)
 import tiktok_manual

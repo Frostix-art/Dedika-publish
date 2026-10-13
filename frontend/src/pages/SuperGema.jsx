@@ -1,7 +1,7 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Send, Bot, User, Eraser, CalendarClock, CheckCircle2, XCircle, Loader2, Clock3, Hand, ExternalLink, ThumbsUp, Music2, CirclePlay as Youtube } from 'lucide-react'
-import { chatSuperGema, getSuperHistory, clearSuperChat, applySuperPlan, getSuperJob, superTiktokDone } from '../api.js'
+import { chatSuperGema, getSuperHistory, clearSuperChat, applySuperPlan, applySuperCancel, getSuperJob, superTiktokDone } from '../api.js'
 
 const GREETING = {
   role: 'assistant',
@@ -41,6 +41,71 @@ function StepState({ step, onTiktokDone, tiktokDone }) {
   if (step.state === 'error') return <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#E8A0A0]"><XCircle size={12} /> Error</span>
   if (step.state === 'enviando') return <span className="inline-flex items-center gap-1 font-mono text-[10px] text-amber"><Loader2 size={12} className="animate-spin motion-reduce:animate-none" /> {step.progress ? `${step.progress}%` : 'Enviando'}</span>
   return <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted"><Clock3 size={12} /> En espera</span>
+}
+
+export function CancelCard({ items, cancelId }) {
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+
+  async function confirm() {
+    setBusy(true)
+    setError('')
+    try {
+      setResult(await applySuperCancel(cancelId))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const resFor = (it) => (result?.resultados || []).find((r) => r.archivo === it.archivo && r.red === it.red && r.pagina === it.pagina)
+
+  return (
+    <div className="bg-bg border border-panel-line p-4 mt-2 w-full">
+      <p className="font-mono text-[11px] uppercase tracking-wider text-[#E8A0A0] mb-3 flex items-center gap-1.5">
+        <XCircle size={13} /> Cancelar programados ({items.length})
+      </p>
+      {items.map((it) => {
+        const meta = RED[it.red]
+        const Icon = meta.icon
+        const r = resFor(it)
+        return (
+          <div key={`${it.red}|${it.clave}|${it.archivo}|${it.cuando}`} className="py-2 border-t border-panel-line/60 first:border-t-0 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="font-mono text-xs text-paper break-all">{it.archivo}</p>
+              <p className="font-mono text-[11px] text-amber">{it.pagina}</p>
+              <p className="font-mono text-[11px] text-muted flex items-center gap-1.5"><Icon size={12} className="text-amber" /> {meta.label} · {fmt(it.cuando)}</p>
+              {r && !r.ok && <p className="font-mono text-[10px] text-[#E8A0A0] mt-1">{r.message}</p>}
+            </div>
+            {r && (
+              <div className="shrink-0">
+                {r.ok
+                  ? <span className="inline-flex items-center gap-1 font-mono text-[10px] text-ok"><CheckCircle2 size={12} /> Cancelado</span>
+                  : <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#E8A0A0]"><XCircle size={12} /> No se pudo</span>}
+              </div>
+            )}
+          </div>
+        )
+      })}
+      {!result && (
+        <>
+          <p className="font-mono text-[11px] text-muted mt-3">Los videos vuelven a pendiente. Lo programado dentro de Facebook se borra allá primero.</p>
+          <button onClick={confirm} disabled={busy}
+            className="mt-3 inline-flex items-center gap-1.5 border border-[#E8A0A0] px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider text-[#E8A0A0] hover:bg-[#E8A0A0]/10 disabled:opacity-50 transition-colors">
+            {busy ? <Loader2 size={12} className="animate-spin motion-reduce:animate-none" /> : <XCircle size={12} />} Confirmar cancelación
+          </button>
+        </>
+      )}
+      {result && (
+        <p className="font-mono text-[11px] text-muted mt-3">
+          {result.cancelados} cancelado{result.cancelados === 1 ? '' : 's'}{result.fallidos ? ` · ${result.fallidos} no se pudo` : ''}.
+        </p>
+      )}
+      {error && <p className="font-mono text-[11px] text-[#E8A0A0] mt-2">{error}</p>}
+    </div>
+  )
 }
 
 export function PlanCard({ plan, planId }) {
@@ -204,7 +269,7 @@ export default function SuperGema() {
     setBusy(true)
     try {
       const resp = await chatSuperGema(message)
-      setMessages((m) => [...m, { role: 'assistant', text: resp.reply, plan: resp.plan, planId: resp.plan_id }])
+      setMessages((m) => [...m, { role: 'assistant', text: resp.reply, plan: resp.plan, planId: resp.plan_id, cancel: resp.cancel, cancelId: resp.cancel_id }])
     } catch (err) {
       setMessages((m) => [...m, { role: 'assistant', text: `Error: ${err.message}`, isError: true }])
     } finally {
@@ -264,6 +329,7 @@ export default function SuperGema() {
                   {m.text}
                 </div>
                 {m.plan && m.plan.length > 0 && m.planId && <PlanCard plan={m.plan} planId={m.planId} />}
+                {m.cancel && m.cancel.length > 0 && m.cancelId && <CancelCard items={m.cancel} cancelId={m.cancelId} />}
               </div>
             </motion.div>
           ))}

@@ -432,6 +432,7 @@ export const getSuperHistory = () => ytJson('/api/super/history', undefined, 'No
 export const clearSuperChat = () => ytPost('/api/super/clear', {}, 'No se pudo borrar el chat.')
 export const chatSuperGema = (message) => ytPost('/api/super/chat', { message }, 'Super Gema no pudo responder.')
 export const applySuperPlan = (planId) => ytPost('/api/super/apply', { plan_id: planId }, 'No se pudo ejecutar el plan.')
+export const applySuperCancel = (cancelId) => ytPost('/api/super/cancel-apply', { cancel_id: cancelId }, 'No se pudo cancelar.')
 export const getSuperJob = (jobId) => ytJson(`/api/super/jobs/${jobId}`, undefined, 'No se pudo leer el avance del plan.')
 export const superTiktokDone = (clave, archivo) => ytPost('/api/super/tiktok-done', { clave, archivo }, 'No se pudo anotar el video en TikTok.')
 

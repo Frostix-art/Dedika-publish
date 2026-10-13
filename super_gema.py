@@ -27,11 +27,12 @@ MAX_ITEMS = 12
 
 
 def init(app, get_db, gemini, load_accounts, compute_pages_health, health_text, schedule_library_item,
-         scan_library, sync_facebook_registro, bulk_delay=30):
+         scan_library, sync_facebook_registro, bulk_delay=30, cancel_library_item=None):
     _ctx.update(get_db=get_db, gemini=gemini, load_accounts=load_accounts,
                 compute_pages_health=compute_pages_health, health_text=health_text,
                 schedule_library_item=schedule_library_item, scan_library=scan_library,
-                sync_facebook_registro=sync_facebook_registro, bulk_delay=bulk_delay)
+                sync_facebook_registro=sync_facebook_registro, bulk_delay=bulk_delay,
+                cancel_library_item=cancel_library_item)
     conn = get_db()
     conn.execute("CREATE TABLE IF NOT EXISTS super_chat (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                  "role TEXT, content TEXT, created_at TEXT)")
@@ -111,8 +112,10 @@ def _context():
         vids = _videos(clave)
         pend = {r: sum(1 for v in vids if (v.get(r) or {}).get("estado") in ("pendiente", "fallido"))
                 for r in ("facebook", "youtube", "tiktok")}
-        lines.append("Videos: %d | sin publicar -> Facebook %d, YouTube %d, TikTok %d" % (
-            len(vids), pend["facebook"], pend["youtube"], pend["tiktok"]))
+        lines.append("Videos: %d | sin publicar -> Facebook %d, YouTube %d, TikTok %d | programados -> Facebook %d, YouTube %d" % (
+            len(vids), pend["facebook"], pend["youtube"], pend["tiktok"],
+            sum(1 for v in vids if (v.get("facebook") or {}).get("estado") == "programado"),
+            sum(1 for v in vids if (v.get("youtube") or {}).get("estado") == "programado")))
         for v in vids[:80]:
             lines.append("  archivo=%s | FB: %s | YT: %s | TT: %s" % (
                 v.get("archivo"), _estado_txt(v.get("facebook")), _estado_txt(v.get("youtube")), _estado_txt(v.get("tiktok"))))
@@ -164,6 +167,27 @@ defecto (el usuario publica todo en público; "unlisted" o "private" solo si lo 
   - Si el usuario no da título ni descripción, redáctalos tú siguiendo la GUÍA DE TEXTOS (al final) y el tema del \
 título. El usuario los revisa en la tarjeta del plan antes de confirmar; no le pidas que los escriba él.
   - Máximo 12 videos por plan. Si no pidió publicar ni programar nada, NO incluyas el bloque <SUPER_PLAN>.
+
+CANCELAR PROGRAMADOS (solo si el usuario lo pide con claridad: "cancela", "quita lo programado", "borra las programadas"):
+- TÚ NO CANCELAS NADA. La app calcula qué se cancela y lo hace solo cuando el usuario confirma con un botón. \
+Nunca digas "ya cancelé"; di que dejaste la cancelación lista para confirmar.
+- Responde con 1-2 líneas diciendo qué vas a cancelar (página, fechas, redes) y al final agrega, en su propio bloque \
+y SIN <SUPER_PLAN> en la misma respuesta:
+
+<SUPER_CANCEL>
+{"pagina": "Nombre exacto de la página o null", "desde": "2026-10-14 o null", "hasta": "2026-10-16 o null", \
+"redes": ["facebook", "youtube"], "archivos": ["nombre.mp4"]}
+</SUPER_CANCEL>
+
+  - Todos los campos son filtros opcionales y se combinan: "pagina" limita a una página (null = todas); "desde" y "hasta" \
+(YYYY-MM-DD, ambos incluidos) limitan por la fecha en que estaban programados; "redes" por defecto son facebook y youtube; \
+"archivos" solo si el usuario nombra videos concretos (usa el nombre exacto de la lista).
+  - "Cancela todo lo programado" = todos los filtros en null y "archivos" vacío. Si el usuario dice "las de mañana" o \
+"hasta el viernes", conviértelo a fechas reales con la fecha de hoy de arriba.
+  - Si no queda claro qué quiere cancelar (por ejemplo, solo dijo "cancela eso"), pregunta antes de poner el bloque.
+  - Solo se cancela lo que está programado en esta app (Facebook y subidas de YouTube que aún no se han hecho). Lo que \
+YouTube ya recibió con hora de publicación no se puede quitar desde aquí: dilo si hay videos así.
+  - Las historias no se cancelan desde aquí. Un video cancelado vuelve a pendiente y se puede programar otra vez.
 """
 
 
@@ -364,6 +388,148 @@ def _display(plan):
     return out
 
 
+# ---------------------------------------------------------------- cancelar programados
+MAX_CANCEL = 100
+_cancels = {}
+
+
+def _a_local(s):
+    try:
+        d = datetime.fromisoformat(str(s).strip())
+    except (TypeError, ValueError):
+        return None
+    if d.tzinfo:
+        d = d.astimezone().replace(tzinfo=None)
+    return d
+
+
+def _dia(v):
+    """YYYY-MM-DD -> date. None si viene vacio; ValueError si esta mal escrito."""
+    if not v or str(v).strip().lower() in ("null", "none"):
+        return None
+    return datetime.strptime(str(v).strip()[:10], "%Y-%m-%d").date()
+
+
+def _check_cancel(raw):
+    """Calcula, desde la base (no desde lo que diga Gema), que programados entran en la cancelacion.
+    Devuelve (items, aviso). NO cancela nada: eso solo pasa cuando el usuario confirma."""
+    if not isinstance(raw, dict):
+        return None, "⚠ No entendí qué cancelar. No cancelé nada; dime qué página, fechas o videos."
+    if not _ctx.get("cancel_library_item"):
+        return None, "⚠ Cancelar programados no está disponible en este servidor."
+    clave_f = None
+    if raw.get("pagina") and str(raw["pagina"]).strip().lower() not in ("null", "none"):
+        clave_f, _cp = _clave_de_pagina(raw["pagina"])
+        if not clave_f:
+            return None, "⚠ No reconocí la página «%s». No cancelé nada." % raw["pagina"]
+    try:
+        desde, hasta = _dia(raw.get("desde")), _dia(raw.get("hasta"))
+    except ValueError:
+        return None, "⚠ No entendí las fechas. No cancelé nada; dímelas de nuevo (por ejemplo, del 14 al 16 de octubre)."
+    if desde and hasta and desde > hasta:
+        return None, "⚠ La fecha «desde» es posterior a «hasta». No cancelé nada."
+    redes = [r for r in (raw.get("redes") or []) if r in ("facebook", "youtube")] or ["facebook", "youtube"]
+    archivos = {str(a).replace("\\", "/").split("/")[-1].lower() for a in (raw.get("archivos") or []) if a}
+
+    def pasa(clave, archivo, cuando):
+        if clave_f and clave != clave_f:
+            return False
+        if archivos and (archivo or "").lower() not in archivos:
+            return False
+        if desde or hasta:
+            d = _a_local(cuando)
+            if not d or (desde and d.date() < desde) or (hasta and d.date() > hasta):
+                return False
+        return True
+
+    def cuando_txt(c):
+        d = _a_local(c)
+        return d.strftime("%Y-%m-%dT%H:%M") if d else ""
+
+    paginas = _paginas()
+    clave_de_cuenta = {}
+    for a in _ctx["load_accounts"]():
+        for k, cp in paginas:
+            if _norm(a["name"]) in (_norm(k), _norm(cp.get("nombre", ""))):
+                clave_de_cuenta[a["id"]] = (k, cp.get("nombre", k))
+                break
+    items = []
+    if "facebook" in redes:
+        conn = _ctx["get_db"]()
+        rows = conn.execute("SELECT id, page_id, file_name, scheduled_at FROM media_library "
+                            "WHERE status='programado' AND content_type IN ('video','imagen') "
+                            "ORDER BY scheduled_at").fetchall()
+        conn.close()
+        for r in rows:
+            pk = clave_de_cuenta.get(r["page_id"])
+            if pk and pasa(pk[0], r["file_name"], r["scheduled_at"]):
+                items.append({"red": "facebook", "media_id": r["id"], "clave": pk[0], "pagina": pk[1],
+                              "archivo": r["file_name"], "cuando": cuando_txt(r["scheduled_at"])})
+    en_cola = set()
+    if "youtube" in redes:
+        conn = _ctx["get_db"]()
+        rows = conn.execute("SELECT id, due, payload FROM super_yt_queue WHERE status='programado' ORDER BY due").fetchall()
+        conn.close()
+        for r in rows:
+            try:
+                p = json.loads(r["payload"])
+            except ValueError:
+                continue
+            en_cola.add((p.get("clave"), (p.get("archivo") or "").lower()))
+            if pasa(p.get("clave"), p.get("archivo"), r["due"]):
+                items.append({"red": "youtube", "queue_id": r["id"], "clave": p.get("clave"),
+                              "pagina": p.get("pagina") or p.get("clave"), "archivo": p.get("archivo"),
+                              "cuando": cuando_txt(r["due"])})
+    # Videos que YouTube ya recibio con hora de publicacion: no hay forma de quitarlos desde la app.
+    fuera = []
+    if "youtube" in redes:
+        for k, _cp in paginas:
+            if clave_f and k != clave_f:
+                continue
+            for v in _videos(k):
+                y = v.get("youtube") or {}
+                if (y.get("estado") == "programado" and (k, (v.get("archivo") or "").lower()) not in en_cola
+                        and pasa(k, v.get("archivo"), y.get("fecha"))):
+                    fuera.append(v.get("archivo"))
+    notas = []
+    if len(items) > MAX_CANCEL:
+        items = items[:MAX_CANCEL]
+        notas.append("Solo cancelo %d a la vez; cuando termine, pídeme el resto." % MAX_CANCEL)
+    if fuera:
+        notas.append("⚠ %d video(s) ya están en YouTube con hora de publicación (%s) y eso no se quita desde aquí: "
+                     "bórralos en YouTube Studio." % (len(fuera), ", ".join(fuera[:5]) + ("…" if len(fuera) > 5 else "")))
+    if not items:
+        return None, " ".join(["No encontré nada programado que coincida con eso."] + notas)
+    return items, (" ".join(notas) or None)
+
+
+def _display_cancel(items):
+    return [{"archivo": i["archivo"], "pagina": i["pagina"], "clave": i["clave"], "red": i["red"],
+             "cuando": i["cuando"]} for i in items]
+
+
+def _cancel_yt_row(rid):
+    """Cancela una subida de YouTube todavia 'programado' en nuestra cola. Devuelve (ok, mensaje)."""
+    conn = _ctx["get_db"]()
+    try:
+        row = conn.execute("SELECT * FROM super_yt_queue WHERE id=? AND status='programado'", (rid,)).fetchone()
+        if not row:
+            return False, "Esa subida ya no está programada (se subió, falló o se canceló)."
+        cur = conn.execute("UPDATE super_yt_queue SET status='cancelado', message='Cancelado por el usuario.' "
+                           "WHERE id=? AND status='programado'", (rid,))
+        conn.commit()
+        if not cur.rowcount:
+            return False, "Cambió de estado mientras la cancelaba (quizá ya empezó a subirse)."
+    finally:
+        conn.close()
+    p = json.loads(row["payload"])
+    try:
+        reg.marcar(p["clave"], "youtube", "pendiente", archivo=p["archivo"])
+    except Exception:  # noqa: BLE001
+        pass
+    return True, "Cancelado; el video vuelve a pendiente."
+
+
 # ---------------------------------------------------------------- chat
 def _history(limit=20):
     conn = _ctx["get_db"]()
@@ -410,13 +576,56 @@ def super_chat():
         _plans[plan_id] = plan
         if len(_plans) > 20:
             _plans.pop(next(iter(_plans)))
+    cancel, cancel_id = None, None
+    mc = re.search(r"<SUPER_CANCEL>(.*?)</SUPER_CANCEL>", reply, re.DOTALL)
+    if mc and not plan:
+        reply = (reply[:mc.start()] + reply[mc.end():]).strip()
+        try:
+            cancel, warning = _check_cancel(json.loads(mc.group(1).strip()))
+        except json.JSONDecodeError:
+            cancel, warning = None, "⚠ No entendí qué cancelar. No cancelé nada."
+        if warning:
+            reply = (reply + "\n\n" + warning).strip()
+        if cancel:
+            cancel_id = secrets.token_hex(6)
+            _cancels[cancel_id] = cancel
+            if len(_cancels) > 20:
+                _cancels.pop(next(iter(_cancels)))
+    elif mc:
+        reply = (reply[:mc.start()] + reply[mc.end():]).strip()
     conn = _ctx["get_db"]()
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
     conn.execute("INSERT INTO super_chat (role, content, created_at) VALUES ('user', ?, ?)", (message, now))
     conn.execute("INSERT INTO super_chat (role, content, created_at) VALUES ('model', ?, ?)", (reply, now))
     conn.commit()
     conn.close()
-    return jsonify({"ok": True, "reply": reply, "plan_id": plan_id, "plan": _display(plan) if plan else None})
+    return jsonify({"ok": True, "reply": reply, "plan_id": plan_id, "plan": _display(plan) if plan else None,
+                    "cancel_id": cancel_id, "cancel": _display_cancel(cancel) if cancel else None})
+
+
+@bp.post("/api/super/cancel-apply")
+def super_cancel_apply():
+    """Ejecuta una cancelacion que el usuario confirmo con el boton. Lo que se cancela es la lista calculada
+    por la app en _check_cancel (no lo que diga Gema); aqui solo se re-valida cada item al momento de cancelar."""
+    cid = (request.get_json(force=True, silent=True) or {}).get("cancel_id")
+    items = _cancels.pop(cid, None)
+    if not items:
+        return jsonify({"error": "Esa cancelación ya no está disponible (se reinició la app o ya se ejecutó). "
+                                 "Pídesela otra vez a Gema."}), 404
+    cancel_fn = _ctx.get("cancel_library_item")
+    resultados, ok_n = [], 0
+    for it in items:
+        try:
+            if it["red"] == "facebook":
+                data, code = cancel_fn(it["media_id"])
+                ok, msg = bool(data.get("ok")) and code == 200, data.get("message") or ""
+            else:
+                ok, msg = _cancel_yt_row(it["queue_id"])
+        except Exception as exc:  # noqa: BLE001
+            ok, msg = False, str(exc)
+        ok_n += 1 if ok else 0
+        resultados.append({"archivo": it["archivo"], "pagina": it["pagina"], "red": it["red"], "ok": ok, "message": msg})
+    return jsonify({"ok": True, "cancelados": ok_n, "fallidos": len(items) - ok_n, "resultados": resultados})
 
 
 # ---------------------------------------------------------------- pantalla Publicar (formulario, sin chat)
