@@ -220,7 +220,7 @@ def read_env_vars():
                 vars_[m.group(1).strip()] = arreglar(m.group(2).strip())
     # Variables de entorno (Railway): tienen prioridad sobre el archivo .env.
     for k, v in os.environ.items():
-        if re.match(r"^(PAGE_\d+_|FB_|GEMINI_|ANALYSIS_|STORY_|TIKTOK_|YOUTUBE_)", k, re.IGNORECASE) and v.strip():
+        if re.match(r"^(PAGE_\d+_|FB_|GEMINI_|ANALYSIS_|STORY_|SCHEDULE_|TIKTOK_|YOUTUBE_)", k, re.IGNORECASE) and v.strip():
             vars_[k] = arreglar(v.strip())
     return vars_
 
@@ -1586,15 +1586,23 @@ def run_library_publish(conn, entry, account):
     return status, error_message
 
 
+def schedule_native_enabled():
+    """True solo si SCHEDULE_NATIVE=1: videos/fotos se programan DENTRO de Facebook
+    (scheduled_publish_time). Por defecto es False: todo se programa en nuestro sistema
+    y se publica a su hora, como una publicacion normal (evita el castigo de alcance
+    que se nota al programar muchos videos de golpe en Facebook)."""
+    return str(read_env_vars().get("SCHEDULE_NATIVE") or "").strip().lower() in ("1", "true", "si", "yes")
+
+
 def schedule_library_item(entry_id, content_type, story_media_type, description, mode, scheduled_at_str,
                           collab_page_name=None):
     """Programa o publica ya un ítem de la biblioteca.
-    - Video / Imagen 'later' -> Facebook lo programa nativamente (nosotros no
-      tenemos que hacer nada más; Facebook lo publica solo a esa hora).
-    - Historia 'later' -> Facebook NO permite programar historias, así que
-      queda marcada como 'programado' con schedule_kind='local' y el
-      scheduler local (run_local_scheduler) la publica de verdad cuando
-      llega la hora."""
+    - Todo 'later' (video, Reel, foto e historia) queda marcado como 'programado'
+      con schedule_kind='local' y el scheduler de fondo (local_scheduler_loop) lo
+      publica de verdad cuando llega la hora. Facebook lo ve como una publicacion
+      normal hecha en ese momento.
+    - Solo si SCHEDULE_NATIVE=1, Video / Imagen 'later' se programan dentro de
+      Facebook (scheduled_publish_time), como antes."""
     conn = get_db()
     entry = conn.execute("SELECT * FROM media_library WHERE id = ?", (entry_id,)).fetchone()
     if not entry:
@@ -1655,7 +1663,7 @@ def schedule_library_item(entry_id, content_type, story_media_type, description,
         return {"ok": False, "message": "Fecha/hora inválida."}, 400
 
     entry = conn.execute("SELECT * FROM media_library WHERE id = ?", (entry_id,)).fetchone()
-    can_schedule_native = content_type in ("video", "imagen")
+    can_schedule_native = content_type in ("video", "imagen") and schedule_native_enabled()
 
     if can_schedule_native:
         path = media_path(entry)
@@ -1701,7 +1709,7 @@ def schedule_library_item(entry_id, content_type, story_media_type, description,
         conn.close()
         return {"ok": True, "status": "programado", "schedule_kind": "nativo"}, 200
 
-    # Historia: Facebook no la programa, queda para el scheduler local.
+    # Programacion propia: queda para el scheduler de fondo, que la publica a su hora.
     conn.execute(
         """UPDATE media_library SET status='programado', schedule_kind='local',
            scheduled_at=?, error_message=NULL WHERE id=?""",
