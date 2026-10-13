@@ -283,7 +283,12 @@ def _check_plan(raw):
         archivo = str(item.get("archivo") or "").replace("\\", "/").split("/")[-1]
         vid = next((v for v in _videos(clave) if (v.get("archivo") or "").lower() == archivo.lower()), None)
         if not vid:
-            problems.append("«%s» no está en %s" % (archivo, cp.get("nombre", clave)))
+            otras = [cp2.get("nombre", c2) for c2, cp2 in _paginas() if c2 != clave and any(
+                (v.get("archivo") or "").lower() == archivo.lower() for v in _videos(c2))]
+            if otras:
+                problems.append("«%s» está en la carpeta de %s, no en la de %s" % (archivo, ", ".join(otras), cp.get("nombre", clave)))
+            else:
+                problems.append("«%s» no está en la carpeta de %s en Drive (puede que ya se haya movido a YA PUBLICADOS o que el nombre no coincida)" % (archivo, cp.get("nombre", clave)))
             continue
         archivo = vid["archivo"]
         if (clave, archivo) in seen:

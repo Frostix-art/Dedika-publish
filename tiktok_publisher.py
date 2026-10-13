@@ -324,6 +324,10 @@ def _claves_de_cuenta(open_id):
     import registro_videos as rv
     cfg = rv.cargar_paginas()
     if open_id:
+        # Primero el enlace guardado en Paginas (tiktok_open_id): esa cuenta es de esa pagina.
+        enlazadas = [c for c, cp in cfg.items() if cp.get("tiktok_open_id") == open_id]
+        if len(enlazadas) == 1:
+            return enlazadas, False
         conn = _ctx["get_db"]()
         acc = conn.execute("SELECT display_name FROM tiktok_accounts WHERE open_id=?", (open_id,)).fetchone()
         conn.close()

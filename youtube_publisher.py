@@ -371,6 +371,19 @@ def _clave_canal(title):
     return None
 
 
+def _clave_de_canal(channel_id, title=None):
+    """Pagina a la que pertenece un canal de YouTube. Manda el enlace guardado en Paginas
+    (youtube_channel_id); solo si no hay enlace se adivina por el nombre del canal."""
+    if _reg and channel_id:
+        try:
+            for clave, cp in _reg.cargar_paginas().items():
+                if cp.get("youtube_channel_id") == channel_id:
+                    return clave
+        except Exception:  # noqa: BLE001
+            pass
+    return _clave_canal(title)
+
+
 def _reg_estados(d):
     """{archivo: estado en YouTube} segun los JSON del registro, si la carpeta es del registro."""
     out = {}
@@ -415,7 +428,7 @@ def _drive_pending(channel_id):
         "SELECT file_name, COUNT(*) n FROM youtube_uploads WHERE status='listo' AND channel_id=? GROUP BY file_name",
         (channel_id,)).fetchall()
     conn.close()
-    clave = _clave_canal(ch["title"]) if ch else None
+    clave = _clave_de_canal(channel_id, ch["title"] if ch else None)
     if not clave:
         return None, []
     sent = {r["file_name"]: r["n"] for r in rows}
@@ -458,7 +471,7 @@ def _folder_for(channel_id):
             conn = _ctx["get_db"]()
             r = conn.execute("SELECT title FROM youtube_channels WHERE channel_id=?", (channel_id,)).fetchone()
             conn.close()
-            clave = _clave_canal(r["title"]) if r else None
+            clave = _clave_de_canal(channel_id, r["title"] if r else None)
             if clave:
                 return _reg.RAIZ / _reg.VIDEOS / clave
         except Exception:  # noqa: BLE001
