@@ -100,26 +100,61 @@ def folder_name_for(nombre):
     return re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 ]+", " ", s)).strip().upper() or "PAGINA"
 
 
+_crear_lock = threading.Lock()
+
+
+def _carpetas_hijas(padre):
+    return _list(f"'{padre}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false",
+                 "files(id,name,createdTime)")
+
+
+def _mas_antigua(carpetas):
+    return min(carpetas, key=lambda f: (f.get("createdTime") or "", f["id"])) if carpetas else None
+
+
+def _buscar_carpeta(padre, nombre):
+    """La carpeta MAS ANTIGUA de `padre` cuyo nombre coincide (sin importar mayusculas, acentos o signos).
+    Si hay duplicados siempre devuelve la misma, para que todas las instancias coincidan."""
+    want = _norm(nombre)
+    return _mas_antigua([f for f in _carpetas_hijas(padre) if _norm(f["name"]) == want])
+
+
+def _asegurar_carpeta(padre, nombre):
+    """(id, creada). Crea la carpeta solo si no existe. Si otra instancia la crea al mismo tiempo
+    (Drive tarda unos segundos en mostrar lo recien creado), se queda la mas antigua y la propia va a la papelera."""
+    with _crear_lock:
+        hit = _buscar_carpeta(padre, nombre)
+        if hit:
+            return hit["id"], False
+        f = service().files().create(
+            body={"name": nombre, "mimeType": FOLDER_MIME, "parents": [padre]},
+            supportsAllDrives=True, fields="id,createdTime",
+        ).execute()
+        import time as _t
+        _t.sleep(float(os.environ.get("DRIVE_RECHEQUEO_SEG", "2")))
+        ganadora = _buscar_carpeta(padre, nombre)
+        if ganadora and ganadora["id"] != f["id"]:
+            try:
+                service().files().update(fileId=f["id"], body={"trashed": True}, supportsAllDrives=True, fields="id").execute()
+            except Exception as exc:  # noqa: BLE001
+                print(f"[drive] no se pudo quitar la carpeta duplicada {nombre}: {exc}")
+            return ganadora["id"], False
+        return f["id"], True
+
+
 def ensure_page_folder(nombre):
     """Devuelve (id, creada). Si la carpeta de la pagina no existe la crea dentro de la raiz."""
     fid = page_folder_id(nombre)
     if fid:
         return fid, False
-    f = service().files().create(
-        body={"name": folder_name_for(nombre), "mimeType": FOLDER_MIME, "parents": [root_id()]},
-        supportsAllDrives=True, fields="id",
-    ).execute()
-    return f["id"], True
+    return _asegurar_carpeta(root_id(), folder_name_for(nombre))
 
 
 def page_folder_id(page_name):
     """Id de la subcarpeta de Drive cuyo nombre coincide con el de la pagina
-    (sin importar mayusculas, acentos de espacios o signos)."""
-    want = _norm(page_name)
-    for f in _list(f"'{root_id()}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"):
-        if _norm(f["name"]) == want:
-            return f["id"]
-    return None
+    (sin importar mayusculas, acentos de espacios o signos). Con duplicados, la mas antigua."""
+    hit = _buscar_carpeta(root_id(), page_name)
+    return hit["id"] if hit else None
 
 
 def list_videos(folder_id):
@@ -140,23 +175,13 @@ def story_folder_id(page_name):
 
 
 def story_folder_in(page_folder):
-    want = _norm(STORY_NAME)
-    for f in _list(f"'{page_folder}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"):
-        if _norm(f["name"]) == want:
-            return f["id"]
-    return None
+    hit = _buscar_carpeta(page_folder, STORY_NAME)
+    return hit["id"] if hit else None
 
 
 def ensure_story_folder(page_folder):
     """Devuelve (id, creada). Crea BANCO DE HISTORIAS dentro de la carpeta de la pagina si falta."""
-    fid = story_folder_in(page_folder)
-    if fid:
-        return fid, False
-    f = service().files().create(
-        body={"name": STORY_NAME, "mimeType": FOLDER_MIME, "parents": [page_folder]},
-        supportsAllDrives=True, fields="id",
-    ).execute()
-    return f["id"], True
+    return _asegurar_carpeta(page_folder, STORY_NAME)
 
 
 def download(file_id, dest, chunk=8 * 1024 * 1024):
@@ -221,16 +246,12 @@ def published_folder_id(create=True):
     """Id de <RAIZ>/YA PUBLICADOS. Si no existe y create=True intenta crearla
     (queda a nombre de la cuenta de servicio; lo ideal es crearla tu en Drive)."""
     rid = root_id()
-    hits = _list(f"'{rid}' in parents and name = '{_q(PUBLISHED_NAME)}' and mimeType = '{FOLDER_MIME}' and trashed = false")
-    if hits:
-        return hits[0]["id"]
+    hit = _buscar_carpeta(rid, PUBLISHED_NAME)
+    if hit:
+        return hit["id"]
     if not create:
         return None
-    f = service().files().create(
-        body={"name": PUBLISHED_NAME, "mimeType": FOLDER_MIME, "parents": [rid]},
-        supportsAllDrives=True, fields="id",
-    ).execute()
-    return f["id"]
+    return _asegurar_carpeta(rid, PUBLISHED_NAME)[0]
 
 
 def folder_url(folder_id):
