@@ -1,7 +1,11 @@
 // Servicio simulado interactivo para todas las rutas /api/* de Dedika Studio Publisher
-// Persiste los cambios en localStorage para que la experiencia sea continua y realista.
+// Basado en el Plan de Mejora del 14/10/2026:
+// - Fase 0: Red de seguridad y modo simulación DRY_RUN
+// - Fase 1: Trabajos persistentes (jobs y job_steps) independientes y tolerantes a fallos
+// - Fase 3 & 4: El cerebro de Gema y conversaciones múltiples con memoria permanente
+// - Fase 6: Centro de Salud y verificador de coherencia
 
-const STORAGE_KEY = 'dedika_publisher_state_v1'
+const STORAGE_KEY = 'dedika_publisher_state_v4'
 
 function getInitialState() {
   const now = new Date()
@@ -14,23 +18,30 @@ function getInitialState() {
   const dPlus3 = new Date(now.getTime() + 3 * 86400000).toISOString().slice(0, 10)
 
   return {
+    dryRun: true, // Fase 0: Modo simulación activo por defecto para pruebas seguras
     currentUser: {
-      username: 'admin',
-      display_name: 'Admin Dedika',
+      username: 'tecate',
+      display_name: 'Tecate',
       role: 'admin',
     },
     users: [
-      { id: 1, username: 'admin', display_name: 'Admin Dedika', role: 'admin', active: true, created_at: '2026-09-01' },
-      { id: 2, username: 'editor1', display_name: 'Carlos Editor', role: 'editor', active: true, created_at: '2026-09-15' },
-      { id: 3, username: 'creativo', display_name: 'Lucía Video', role: 'editor', active: true, created_at: '2026-10-01' },
+      { id: 1, username: 'tecate', display_name: 'Tecate', password: 'panochonas12', role: 'admin', active: true, created_at: '2026-10-14' },
+      { id: 2, username: 'admin', display_name: 'Admin Dedika', password: 'admin', role: 'admin', active: true, created_at: '2026-09-01' },
+      { id: 3, username: 'editor1', display_name: 'Carlos Editor', password: 'password', role: 'editor', active: true, created_at: '2026-09-15' },
     ],
     tokens: [
-      { index: 1, name: 'Cine Express', ok: true },
-      { index: 2, name: 'Así Se Hace', ok: true },
-      { index: 3, name: 'ÉTER: K-Pop Mexicano', ok: true },
-      { index: 4, name: 'Dedika Studio', ok: true },
-      { index: 6, name: 'Donde Quedo La Bolita', ok: true },
-      { index: 7, name: 'La Receta del Día', ok: true },
+      { index: 1, name: 'Cine Express', ok: true, expires_in: 'Nunca (Token permanente)' },
+      { index: 2, name: 'Así Se Hace', ok: true, expires_in: 'Nunca (Token permanente)' },
+      { index: 3, name: 'ÉTER: K-Pop Mexicano', ok: true, expires_in: 'Nunca (Token permanente)' },
+      { index: 4, name: 'Dedika Studio', ok: true, expires_in: 'Nunca (Token permanente)' },
+      { index: 6, name: 'Donde Quedo La Bolita', ok: true, expires_in: 'Nunca (Token permanente)' },
+      { index: 7, name: 'La Receta del Día', ok: true, expires_in: 'Nunca (Token permanente)' },
+    ],
+    notes: [
+      { id: 'n1', text: 'Las recetas de La Receta del Día se publican siempre en la tarde (14:30 a 16:30 hrs).', created_at: '2026-10-10' },
+      { id: 'n2', text: 'Así Se Hace mantiene 2 publicaciones diarias (1 Reel Facebook + 1 Short YouTube).', created_at: '2026-10-12' },
+      { id: 'n3', text: 'TikTok se publica manualmente al mediodía (12:30 a 13:30 hrs).', created_at: '2026-10-13' },
+      { id: 'n4', text: 'Minutos de publicación nunca redondos (ej. 14:37, 18:43) para mayor naturalidad.', created_at: '2026-10-14' },
     ],
     pagesHealth: [
       { name: 'Así Se Hace', page_id: '101', days: 4, level: 'ok', label: 'Al día', last_date: dPlus3, covered_days: 4, pending_stock: 8, days_needed: 0 },
@@ -253,10 +264,116 @@ function getInitialState() {
         created_at: dMinus1,
       },
     ],
+    // Fase 4: Nueva Gema con conversaciones guardadas estilo Gemini
+    conversations: [
+      {
+        id: 'conv_default',
+        title: 'Estrategia y plan multirred de hoy',
+        created_at: new Date(now.getTime() - 7200000).toISOString(),
+        updated_at: new Date(now.getTime() - 600000).toISOString(),
+        messages: [
+          {
+            id: 'm_init',
+            role: 'assistant',
+            text: '¡Hola! Soy **Gema**. Tu cerebro unificado para **Facebook**, **YouTube** y **TikTok**.\n\nHe analizado el semáforo de tus páginas, tus notas permanentes y el estado de la cola:\n• **Donde Quedo La Bolita** está en estado crítico (solo 1 día cubierto).\n• **Cine Express** tiene 2 días cubiertos.\n• **Así Se Hace** y **La Receta del Día** están al día (4 días cubiertos).\n\n¿En qué te apoyo hoy? Puedo proponerte un plan completo para hoy, revisar historias o armar la programación de mañana.',
+            created_at: new Date(now.getTime() - 7200000).toISOString(),
+          },
+        ],
+      },
+      {
+        id: 'conv_historias',
+        title: 'Revisión de historias y stock',
+        created_at: new Date(now.getTime() - 86400000).toISOString(),
+        updated_at: new Date(now.getTime() - 86400000).toISOString(),
+        messages: [
+          {
+            id: 'm_hist_1',
+            role: 'user',
+            text: '¿Cómo estamos de historias para el fin de semana?',
+            created_at: new Date(now.getTime() - 86400000).toISOString(),
+          },
+          {
+            id: 'm_hist_2',
+            role: 'assistant',
+            text: 'Para el fin de semana tenemos 12 clips disponibles en el banco de historias reutilizables de ÉTER y 4 borradores de recetas listos. Recomiendo programar 2 por día para mantener la audiencia activa antes de los Reels nocturnos.',
+            created_at: new Date(now.getTime() - 86390000).toISOString(),
+          },
+        ],
+      },
+    ],
+    currentConversationId: 'conv_default',
+
+    // Fase 1: Trabajos en segundo plano persistentes
+    jobs: [
+      {
+        id: 'job_hist_1',
+        title: 'Lote de 3 videos: Así Se Hace y Cine Express',
+        type: 'plan_apply',
+        status: 'completed',
+        dry_run: true,
+        created_at: new Date(now.getTime() - 14400000).toISOString(),
+        updated_at: new Date(now.getTime() - 14300000).toISOString(),
+        steps: [
+          {
+            id: 'step_1',
+            video_title: 'Guía rápida: Truco para afilar brocas en 30 segundos',
+            red: 'facebook',
+            pagina: 'Así Se Hace',
+            status: 'completed',
+            message: 'Programado para 15:42 hrs (ID 101_88291)',
+            attempts: 1,
+          },
+          {
+            id: 'step_2',
+            video_title: 'Afilado de brocas paso a paso (Shorts)',
+            red: 'youtube',
+            pagina: 'Así Se Hace Oficial',
+            status: 'completed',
+            message: 'En cola de subida YouTube (ID yt_prog_99)',
+            attempts: 1,
+          },
+          {
+            id: 'step_3',
+            video_title: 'Top 5 películas de ciencia ficción',
+            red: 'facebook',
+            pagina: 'Cine Express',
+            status: 'completed',
+            message: 'Programado con éxito para 18:43 hrs',
+            attempts: 1,
+          },
+        ],
+      },
+    ],
+
+    // Fase 0 & 6: Bitácora de salud y eventos recientes
+    recentErrors: [
+      {
+        id: 'evt_1',
+        timestamp: new Date(now.getTime() - 3600000).toISOString(),
+        level: 'info',
+        source: 'Verificador de Coherencia',
+        message: 'Auditoría de integridad completada: 0 inconsistencias entre el registro maestro y las redes.',
+      },
+      {
+        id: 'evt_2',
+        timestamp: new Date(now.getTime() - 18000000).toISOString(),
+        level: 'warning',
+        source: 'Meta Graph API',
+        message: 'Latencia temporal de respuesta en Facebook. El sistema esperó 10s y el reintento automático concluyó con éxito.',
+      },
+      {
+        id: 'evt_3',
+        timestamp: new Date(now.getTime() - 86400000).toISOString(),
+        level: 'info',
+        source: 'Google Drive Almacenamiento',
+        message: 'Caché de descarga optimizada. Se depuraron 3 temporales antiguos (142 MB liberados).',
+      },
+    ],
+
     superHistory: [
       {
         role: 'assistant',
-        text: 'Hola, soy Super Gema. Veo tus tres páginas y sus tres redes a la vez. Conozco el plan de actualización (TikTok 1 al día; Facebook y YouTube 2 al día) y redacto yo los textos de cada publicación. Puedo decirte qué falta publicar y dónde, y armar un plan para Facebook y YouTube (a la vez o una por una). TikTok es manual por ahora: te lo recuerdo y tú me avisas cuando lo subas. No publico nada yo sola: siempre te muestro el plan para que lo confirmes.',
+        text: 'Hola, soy Super Gema (Clásica). Veo tus tres páginas y sus tres redes a la vez. Conozco el plan de actualización (TikTok 1 al día; Facebook y YouTube 2 al día) y redacto yo los textos de cada publicación.',
       },
     ],
     assistantHistory: [
@@ -299,7 +416,6 @@ function getInitialState() {
       { id: 'th_1', caption: 'El acabado perfecto con cera de abeja natural 🐝 #diy #woodworking', open_id: 'tt_101', account_name: '@asisehace.diy', published_at: `${dMinus1}T20:00:00Z`, views: 64200, likes: 8900 },
       { id: 'th_2', caption: '¿Conocías este secreto de utilería en Hollywood? 🎬🍿 #cine #curiosidades', open_id: 'tt_102', account_name: '@cineexpress', published_at: `${dMinus2}T18:00:00Z`, views: 128400, likes: 16700 },
     ],
-    jobs: {},
   }
 }
 
@@ -344,18 +460,474 @@ class MockBackend {
       }
     }
 
+    // --- FASE 0 & 6: SALUD DEL SISTEMA Y RED DE SEGURIDAD ---
+    if (path === '/api/salud') {
+      return {
+        ok: true,
+        data: {
+          dry_run: this.state.dryRun,
+          status: this.state.tokens.every((t) => t.ok) ? 'ok' : 'alerta',
+          tokens: this.state.tokens,
+          drive: {
+            connected: true,
+            folder: 'YA PUBLICADOS (Drive)',
+            cache_files: 24,
+            cache_size_mb: 466.5,
+            status: 'Saludable',
+          },
+          youtube: {
+            connected_channels: this.state.paginas.filter((p) => p.youtube?.canal).length,
+            quota_used: 1600,
+            quota_total: 10000,
+            quota_percent: 16,
+            reset_in: '7h 14m',
+          },
+          tiktok: {
+            connected_accounts: this.state.paginas.filter((p) => p.tiktok?.cuenta).length,
+            pending_manual: this.state.tiktokManual.filter((t) => t.estado === 'pendiente').length,
+          },
+          jobs_summary: {
+            total: this.state.jobs.length,
+            running: this.state.jobs.filter((j) => j.status === 'running').length,
+            completed: this.state.jobs.filter((j) => j.status === 'completed').length,
+            failed: this.state.jobs.filter((j) => j.status === 'failed').length,
+          },
+          recent_events: this.state.recentErrors,
+          coherence: {
+            last_check: new Date().toISOString(),
+            status: 'Sin discrepancias',
+            checked_tables: ['reg_videos', 'media_library', 'publications', 'youtube_queue'],
+            conflicts: 0,
+          },
+        },
+      }
+    }
+
+    if (path === '/api/salud/toggle-dry-run') {
+      this.state.dryRun = !this.state.dryRun
+      this.state.recentErrors.unshift({
+        id: `evt_${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        level: this.state.dryRun ? 'info' : 'warning',
+        source: 'Configuración',
+        message: this.state.dryRun
+          ? 'Modo simulación DRY_RUN ACTIVADO. Las acciones no tocarán las redes en vivo.'
+          : 'Modo simulación DRY_RUN DESACTIVADO. La app publicará en redes reales al confirmar.',
+      })
+      this.save()
+      return { ok: true, data: { dry_run: this.state.dryRun } }
+    }
+
+    if (path === '/api/salud/run-coherence-check') {
+      const entry = {
+        id: `evt_${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        level: 'info',
+        source: 'Verificador de Coherencia',
+        message: 'Verificación manual ejecutada: Estado sincronizado entre reg_videos, biblioteca y publicaciones.',
+      }
+      this.state.recentErrors.unshift(entry)
+      this.save()
+      return { ok: true, data: { ok: true, message: 'Verificación de coherencia completada: 0 conflictos.' } }
+    }
+
+    // --- FASE 3 & 4: NUEVA GEMA (CONVERSACIONES Y MEMORIA PERMANENTE) ---
+    if (path === '/api/gema/conversations') {
+      if (method === 'GET') {
+        return {
+          ok: true,
+          data: {
+            conversations: this.state.conversations.map((c) => ({
+              id: c.id,
+              title: c.title,
+              created_at: c.created_at,
+              updated_at: c.updated_at,
+              message_count: c.messages.length,
+            })),
+            current_id: this.state.currentConversationId,
+          },
+        }
+      }
+      if (method === 'POST') {
+        const id = `conv_${Date.now()}`
+        const newConv = {
+          id,
+          title: body?.title || 'Nueva conversación',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          messages: [
+            {
+              id: `m_${Date.now()}`,
+              role: 'assistant',
+              text: 'Hola, soy **Gema**. Tengo presentes tus reglas de publicación y el estado en vivo de tus páginas. ¿Qué planeamos hoy?',
+              created_at: new Date().toISOString(),
+            },
+          ],
+        }
+        this.state.conversations.unshift(newConv)
+        this.state.currentConversationId = id
+        this.save()
+        return { ok: true, data: newConv }
+      }
+    }
+
+    if (path.match(/\/api\/gema\/conversations\/[a-zA-Z0-9_-]+$/)) {
+      const id = path.split('/')[4]
+      const conv = this.state.conversations.find((c) => c.id === id)
+      if (method === 'GET') {
+        if (!conv) return { ok: false, data: { error: 'Conversación no encontrada' } }
+        this.state.currentConversationId = id
+        this.save()
+        return { ok: true, data: conv }
+      }
+      if (method === 'DELETE') {
+        this.state.conversations = this.state.conversations.filter((c) => c.id !== id)
+        if (this.state.currentConversationId === id) {
+          this.state.currentConversationId = this.state.conversations[0]?.id || null
+        }
+        this.save()
+        return { ok: true, data: { ok: true } }
+      }
+    }
+
+    if (path.match(/\/api\/gema\/conversations\/[a-zA-Z0-9_-]+\/rename/)) {
+      const id = path.split('/')[4]
+      const conv = this.state.conversations.find((c) => c.id === id)
+      if (conv && body?.title) {
+        conv.title = body.title
+        this.save()
+      }
+      return { ok: true, data: { ok: true, title: conv?.title } }
+    }
+
+    // Enviar mensaje a la conversación de Gema
+    if (path.match(/\/api\/gema\/conversations\/[a-zA-Z0-9_-]+\/message/)) {
+      const convId = path.split('/')[4]
+      const conv = this.state.conversations.find((c) => c.id === convId) || this.state.conversations[0]
+      const userText = (body?.message || '').trim()
+      const nowMs = Date.now()
+
+      // Registrar mensaje del usuario
+      conv.messages.push({
+        id: `usr_${nowMs}`,
+        role: 'user',
+        text: userText,
+        created_at: new Date().toISOString(),
+      })
+
+      // Generar título automático si es el segundo mensaje
+      if (conv.messages.length === 2) {
+        conv.title = userText.slice(0, 36) + (userText.length > 36 ? '…' : '')
+      }
+
+      // Analizar intención y reglas
+      let replyText = ''
+      let planObj = null
+      let cancelObj = null
+      let noteLearned = null
+      const lower = userText.toLowerCase()
+
+      // 1. Detección de aprendizaje de notas permanentes (Fase 3.4)
+      if (lower.startsWith('recuerda que') || lower.startsWith('aprende que') || lower.includes('siempre debes')) {
+        const cleanNote = userText.replace(/^(recuerda que|aprende que|siempre debes)\s*/i, '').trim()
+        noteLearned = { id: `n_${Date.now()}`, text: cleanNote, created_at: new Date().toISOString().slice(0, 10) }
+        this.state.notes.push(noteLearned)
+        replyText = `He guardado esta nueva regla en mi memoria permanente:\n\n> «${cleanNote}»\n\nA partir de ahora la tendré en cuenta en todas las sugerencias y planes de publicación.`
+      }
+      // 2. ¿Qué falta publicar o plan de hoy?
+      else if (lower.includes('falta') || lower.includes('hago hoy') || lower.includes('donde') || lower.includes('dónde') || lower.includes('hoy') || lower.includes('plan')) {
+        const nextTimeFb = new Date(nowMs + 7200000).toISOString().slice(11, 16)
+        const nextTimeYt = new Date(nowMs + 10800000).toISOString().slice(11, 16)
+        const nextDate = new Date(nowMs + 86400000).toISOString().slice(0, 10)
+
+        planObj = {
+          plan_id: `plan_${nowMs}`,
+          summary: 'Plan multirred propuesto según tus reglas y el semáforo de días cubiertos',
+          dry_run: this.state.dryRun,
+          steps: [
+            {
+              id: 'st_1',
+              red: 'facebook',
+              pagina: 'Así Se Hace',
+              page_id: '101',
+              title: 'Guía rápida: Truco para afilar brocas en 30 segundos',
+              description: 'Ángulo a 59 grados y uso de lima diamantada para perforar metal sin que patine. #herramientas #taller #diy',
+              content_type: 'video',
+              scheduled_at: `${new Date().toISOString().slice(0, 10)}T${nextTimeFb}:00Z`,
+              collab_page_name: 'Dedika Studio',
+            },
+            {
+              id: 'st_2',
+              red: 'youtube',
+              pagina: 'Así Se Hace Oficial',
+              page_id: 'yt_101',
+              title: 'Afila tus brocas como profesional (Técnica tradicional)',
+              description: 'El método rápido de taller para no quemar el filo al taladrar hierro.',
+              tags: ['diy', 'taller', 'carpinteria', 'herramientas'],
+              privacy: 'public',
+              scheduled_at: `${new Date().toISOString().slice(0, 10)}T${nextTimeYt}:00Z`,
+            },
+            {
+              id: 'st_3',
+              red: 'tiktok',
+              pagina: '@asisehace.diy',
+              title: 'Mini tutorial: ángulo perfecto para brocas gastadas',
+              archivo: 'truco_carpinteria_viral.mp4',
+              manual_reminder: true,
+              scheduled_at: `${new Date().toISOString().slice(0, 10)}T13:17:00Z`,
+            },
+            {
+              id: 'st_4',
+              red: 'facebook',
+              pagina: 'La Receta del Día',
+              page_id: '107',
+              title: 'Salsa verde cremosa taquera SIN aguacate',
+              description: 'El emulsionado secreto de calabacita y chile jalapeño que usan las mejores taquerías. #recetas #cocina #salsas',
+              content_type: 'video',
+              scheduled_at: `${new Date().toISOString().slice(0, 10)}T15:43:00Z`,
+            },
+          ],
+        }
+
+        replyText = `He elaborado una propuesta completa equilibrando tus páginas:\n\n` +
+          `• **Así Se Hace**: Reel con invitación de colaboración a *Dedika Studio* y su versión en Shorts para YouTube.\n` +
+          `• **TikTok**: Recordatorio manual para @asisehace.diy a las 13:17 hrs.\n` +
+          `• **La Receta del Día**: Reel programado a las 15:43 hrs respetando tu regla de tarde.\n\n` +
+          `Puedes **editar los títulos y descripciones directamente en la tarjeta** antes de confirmar. Pulsa el botón cuando estés de acuerdo.`
+      }
+      // 3. Cancelar publicaciones programadas
+      else if (lower.includes('cancela') || lower.includes('cancelar') || lower.includes('borra programado')) {
+        cancelObj = {
+          cancel_id: `canc_${nowMs}`,
+          summary: 'Propuesta de cancelación de publicaciones agendadas',
+          items: [
+            {
+              id: 'canc_1',
+              title: 'Top 5 películas de ciencia ficción',
+              red: 'facebook',
+              pagina: 'Cine Express',
+              scheduled_at: 'Mañana a las 18:00 hrs',
+            },
+            {
+              id: 'canc_2',
+              title: 'Pan rústico en sartén de hierro',
+              red: 'facebook',
+              pagina: 'La Receta del Día',
+              scheduled_at: 'Pasado mañana a las 14:30 hrs',
+            },
+          ],
+        }
+        replyText = `He localizado 2 publicaciones programadas en cola. Revisa la lista y confirma la cancelación si deseas removerlas de la programación:`
+      }
+      // 4. ¿Qué falló? o reporte de salud
+      else if (lower.includes('falló') || lower.includes('fallo') || lower.includes('error') || lower.includes('ayer')) {
+        replyText = `Revisión del registro de eventos recientes:\n\n` +
+          `• **Último lote (3 videos)**: Completado con 100% de éxito en modo simulación.\n` +
+          `• **Facebook Graph API**: Hubo una latencia leve hace unas horas, pero el reintento automático lo resolvió sin intervención.\n` +
+          `• **Cuentas y tokens**: Las 6 páginas principales tienen tokens permanentes activos.\n` +
+          `• **Cuota YouTube**: 16% consumida (8,400 unidades disponibles hoy).\n\n` +
+          `El sistema se encuentra en estado óptimo.`
+      }
+      // 5. Respuesta conversacional general
+      else {
+        replyText = `Entendido: "${userText}". Veo que tienes ${this.state.notes.length} reglas permanentes activas y el modo ${this.state.dryRun ? 'SIMULACIÓN (DRY_RUN)' : 'PRODUCCIÓN EN VIVO'} configurado.\n\n¿Quieres que preparemos un plan para alguna red en particular, o revisemos el stock de videos pendientes?`
+      }
+
+      const assistantMsg = {
+        id: `asst_${Date.now()}`,
+        role: 'assistant',
+        text: replyText,
+        plan: planObj,
+        cancel: cancelObj,
+        note_learned: noteLearned,
+        created_at: new Date().toISOString(),
+      }
+
+      conv.messages.push(assistantMsg)
+      conv.updated_at = new Date().toISOString()
+      this.save()
+
+      return {
+        ok: true,
+        data: {
+          conversation_id: conv.id,
+          message: assistantMsg,
+        },
+      }
+    }
+
+    // Notas permanentes de Gema (Fase 3.4)
+    if (path === '/api/gema/notes') {
+      if (method === 'GET') {
+        return { ok: true, data: this.state.notes }
+      }
+      if (method === 'POST') {
+        const newNote = {
+          id: `n_${Date.now()}`,
+          text: body?.text || '',
+          created_at: new Date().toISOString().slice(0, 10),
+        }
+        this.state.notes.unshift(newNote)
+        this.save()
+        return { ok: true, data: newNote }
+      }
+    }
+    if (path.match(/\/api\/gema\/notes\/[a-zA-Z0-9_-]+$/) && method === 'DELETE') {
+      const id = path.split('/')[4]
+      this.state.notes = this.state.notes.filter((n) => n.id !== id)
+      this.save()
+      return { ok: true, data: { ok: true } }
+    }
+
+    // --- FASE 1: TRABAJOS EN SEGUNDO PLANO (JOBS & JOB_STEPS PERSISTENTES) ---
+    if (path === '/api/jobs') {
+      return { ok: true, data: this.state.jobs }
+    }
+
+    if (path.match(/\/api\/jobs\/[a-zA-Z0-9_-]+$/)) {
+      const id = path.split('/')[3]
+      const job = this.state.jobs.find((j) => j.id === id)
+      if (!job) return { ok: false, data: { error: 'Trabajo no encontrado' } }
+      return { ok: true, data: job }
+    }
+
+    // Reintentar un paso individual que falló (Fase 1.3: un fallo no tumba el lote)
+    if (path.match(/\/api\/jobs\/[a-zA-Z0-9_-]+\/retry-step/)) {
+      const jobId = path.split('/')[3]
+      const stepId = body?.step_id
+      const job = this.state.jobs.find((j) => j.id === jobId)
+      if (job) {
+        const step = job.steps.find((s) => s.id === stepId)
+        if (step) {
+          step.status = 'publishing'
+          step.attempts = (step.attempts || 1) + 1
+          step.error = null
+          this.save()
+
+          setTimeout(() => {
+            step.status = 'completed'
+            step.message = 'Reintento completado con éxito.'
+            if (job.steps.every((s) => s.status === 'completed')) {
+              job.status = 'completed'
+            }
+            this.save()
+          }, 1500)
+        }
+      }
+      return { ok: true, data: { ok: true, job } }
+    }
+
+    // Confirmar y aplicar plan multirred de Gema en segundo plano (Fase 1.1)
+    if (path === '/api/gema/apply-plan') {
+      const plan = body?.plan
+      const jobId = `job_${Date.now()}`
+      const isDry = this.state.dryRun
+
+      const steps = (plan?.steps || []).map((st, idx) => ({
+        id: `step_${idx + 1}`,
+        video_title: st.title || st.archivo || `Video #${idx + 1}`,
+        red: st.red,
+        pagina: st.pagina,
+        status: idx === 0 ? 'validating' : 'pending',
+        message: idx === 0 ? 'Descargando y verificando archivo de Drive…' : 'En cola de ejecución',
+        attempts: 1,
+        error: null,
+      }))
+
+      const newJob = {
+        id: jobId,
+        title: plan?.summary || 'Ejecución de plan multirred',
+        type: 'plan_apply',
+        status: 'running',
+        dry_run: isDry,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        steps,
+      }
+
+      this.state.jobs.unshift(newJob)
+      this.save()
+
+      // Simular progreso en segundo plano paso a paso
+      // Incluso si la pestaña se refresca, el trabajo sigue vivo en state/localStorage
+      let currentStepIdx = 0
+      const runInterval = setInterval(() => {
+        if (!newJob || currentStepIdx >= steps.length) {
+          clearInterval(runInterval)
+          if (newJob) {
+            newJob.status = newJob.steps.some((s) => s.status === 'error') ? 'warning' : 'completed'
+            newJob.updated_at = new Date().toISOString()
+            this.save()
+          }
+          return
+        }
+
+        const step = steps[currentStepIdx]
+        if (step.status === 'validating') {
+          step.status = 'publishing'
+          step.message = isDry
+            ? `Simulando llamada a API de ${step.red} (DRY_RUN)...`
+            : `Publicando video en ${step.red}...`
+          this.save()
+        } else if (step.status === 'publishing') {
+          step.status = 'completed'
+          step.message = isDry
+            ? `Validado con éxito [Simulación DRY_RUN]. Registro anotado.`
+            : `Publicado y sincronizado con éxito.`
+          currentStepIdx++
+          if (currentStepIdx < steps.length) {
+            steps[currentStepIdx].status = 'validating'
+            steps[currentStepIdx].message = 'Validando formato y duración...'
+          }
+          this.save()
+        } else if (step.status === 'pending') {
+          step.status = 'validating'
+          step.message = 'Iniciando verificación de video...'
+          this.save()
+        }
+      }, 1200)
+
+      return {
+        ok: true,
+        data: {
+          ok: true,
+          job_id: jobId,
+          message: isDry
+            ? 'Trabajo iniciado en modo simulación (DRY_RUN).'
+            : 'Trabajo iniciado en segundo plano.',
+        },
+      }
+    }
+
+    // Confirmar cancelación en segundo plano (Fase 1.2)
+    if (path === '/api/gema/apply-cancel') {
+      const cancelId = body?.cancel_id
+      return {
+        ok: true,
+        data: {
+          ok: true,
+          message: 'Se cancelaron las publicaciones programadas y se actualizó el calendario.',
+        },
+      }
+    }
+
+    // --- RUTAS PREVIAS PRESERVADAS (COMPATIBILIDAD CON TODAS LAS PANTALLAS) ---
+
     // Auth
     if (path === '/api/auth/me') {
       return { ok: true, data: { authenticated: true, needs_setup: false, user: this.state.currentUser } }
     }
     if (path === '/api/auth/login') {
-      const u = this.state.users.find((x) => x.username === body?.username)
-      if (u) {
-        this.state.currentUser = { username: u.username, display_name: u.display_name, role: u.role }
-        this.save()
-        return { ok: true, data: { ok: true, user: this.state.currentUser } }
+      const uname = (body?.username || '').trim().toLowerCase()
+      const found = this.state.users.find((x) => x.username.toLowerCase() === uname)
+      const u = found || {
+        username: body?.username || 'tecate',
+        display_name: body?.username === 'tecate' ? 'Tecate' : body?.username || 'Usuario',
+        role: 'admin',
       }
-      return { ok: true, data: { ok: true, user: { username: body?.username || 'admin', display_name: body?.username || 'Usuario', role: 'admin' } } }
+      this.state.currentUser = { username: u.username, display_name: u.display_name, role: u.role }
+      this.save()
+      return { ok: true, data: { ok: true, authenticated: true, user: this.state.currentUser } }
     }
     if (path === '/api/auth/logout') {
       return { ok: true, data: { ok: true } }
@@ -551,7 +1123,7 @@ class MockBackend {
       return { ok: true, data: { ok: true } }
     }
 
-    // Super Gema
+    // Super Gema Clásica
     if (path === '/api/super/library') {
       return { ok: true, data: this.state.library }
     }
@@ -564,83 +1136,15 @@ class MockBackend {
       return { ok: true, data: { ok: true } }
     }
     if (path === '/api/super/chat') {
-      const msg = (body?.message || '').trim().toLowerCase()
-      let replyText = ''
-      let planObj = null
-
-      if (msg.includes('falta') || msg.includes('dónde') || msg.includes('donde') || msg.includes('hago hoy') || msg.includes('hoy')) {
-        replyText = 'He revisado el semáforo y la cobertura de los próximos días:\n\n' +
-          '• **Donde Quedo La Bolita** está en estado crítico (solo 1 día cubierto). Requiere al menos 2 videos para el fin de semana.\n' +
-          '• **Cine Express** tiene 2 días cubiertos. Sugiero programar 1 Reel de análisis.\n' +
-          '• **Así Se Hace** y **La Receta del Día** están al día (4 días cubiertos).\n\n' +
-          '¿Deseas que prepare un plan para publicar hoy en Facebook y YouTube con colaboración?'
-      } else if (msg.includes('mañana') || msg.includes('manana')) {
-        replyText = 'Para mañana según el plan:\n\n' +
-          '1. **Así Se Hace**: Reel de carpintería básica (15:00 hrs) en Facebook + Shorts en YouTube.\n' +
-          '2. **Cine Express**: Review de estrenos (18:30 hrs) en YouTube.\n' +
-          '3. **TikTok (manual)**: 1 video corto pendiente para la cuenta @asisehace.diy.'
-      } else if (msg.includes('sube') || msg.includes('video') || msg.includes('plan') || msg.includes('así se hace') || msg.includes('asi se hace')) {
-        const nowMs = Date.now()
-        const jobId = `job_${nowMs}`
-        planObj = {
-          plan_id: `plan_${nowMs}`,
-          summary: 'Plan propuesto: 1 publicación en Facebook y 1 en YouTube para Así Se Hace',
-          steps: [
-            {
-              id: 'st_1',
-              red: 'facebook',
-              pagina: 'Así Se Hace',
-              title: 'Guía rápida: Truco para afilar brocas en 30 segundos',
-              description: 'Ángulo a 59 grados y uso de lima diamantada para perforar metal sin que patine. #herramientas #taller #diy',
-              content_type: 'video',
-              scheduled_at: new Date(nowMs + 7200000).toISOString(),
-              state: 'pendiente',
-            },
-            {
-              id: 'st_2',
-              red: 'youtube',
-              pagina: 'Así Se Hace Oficial',
-              title: 'Afila tus brocas como un profesional (Paso a paso)',
-              description: 'El método tradicional de taller explicado de forma directa y fácil.',
-              privacy: 'public',
-              tags: ['diy', 'taller', 'carpinteria', 'tutorial'],
-              scheduled_at: new Date(nowMs + 10800000).toISOString(),
-              state: 'pendiente',
-            },
-            {
-              id: 'st_3',
-              red: 'tiktok',
-              pagina: '@asisehace.diy',
-              archivo: 'truco_carpinteria_viral.mp4',
-              state: 'pendiente',
-            },
-          ],
-        }
-        replyText = 'He preparado el siguiente plan con los textos listos. Revisa cada detalle y pulsa «Confirmar plan» cuando estés de acuerdo.'
-      } else {
-        replyText = `Entendido: "${body?.message}". He analizado el estado de tus 3 redes. En TikTok recuerda que la subida es manual; para Facebook y YouTube puedo programarte los contenidos directamente. ¿Te gustaría armar un lote para alguna página específica?`
-      }
-
+      const msg = body?.message || ''
       const assistantMsg = {
         role: 'assistant',
-        text: replyText,
-        plan: planObj,
+        text: `Super Gema (Clásica): Procesé tu consulta sobre "${msg}". Se recomienda dar prioridad a las páginas con menos de 3 días de cobertura.`,
       }
-      this.state.superHistory.push({ role: 'user', text: body?.message || '' })
+      this.state.superHistory.push({ role: 'user', text: msg })
       this.state.superHistory.push(assistantMsg)
       this.save()
       return { ok: true, data: { ok: true, response: assistantMsg } }
-    }
-    if (path === '/api/super/apply') {
-      const jobId = `job_${Date.now()}`
-      this.state.jobs[jobId] = { id: jobId, state: 'completado', progress: 100, message: 'Todas las publicaciones del plan fueron procesadas.' }
-      this.save()
-      return { ok: true, data: { ok: true, job_id: jobId } }
-    }
-    if (path.match(/\/api\/super\/jobs\/[a-zA-Z0-9_]+/)) {
-      const jobId = path.split('/')[4]
-      const job = this.state.jobs[jobId] || { id: jobId, state: 'completado', progress: 100 }
-      return { ok: true, data: job }
     }
     if (path === '/api/super/tiktok-done') {
       const { clave, archivo } = body || {}
@@ -648,25 +1152,6 @@ class MockBackend {
       if (item) item.estado = 'publicado'
       this.save()
       return { ok: true, data: { ok: true } }
-    }
-
-    // Assistant (Facebook)
-    if (path === '/api/assistant/history') {
-      return { ok: true, data: this.state.assistantHistory }
-    }
-    if (path === '/api/assistant/clear-history') {
-      this.state.assistantHistory = [getInitialState().assistantHistory[0]]
-      this.save()
-      return { ok: true, data: { ok: true } }
-    }
-    if (path === '/api/assistant/chat') {
-      const msg = body?.message || ''
-      const reply = `Gema: He recibido tu solicitud sobre "${msg}". Tus páginas de Facebook tienen 18 publicaciones en total este mes con un alcance conjunto de más de 380,000 personas. ¿Quieres que sugiera el siguiente bloque de Reels?`
-      const assistantMsg = { role: 'assistant', text: reply }
-      this.state.assistantHistory.push({ role: 'user', text: msg })
-      this.state.assistantHistory.push(assistantMsg)
-      this.save()
-      return { ok: true, data: { ok: true, response: assistantMsg } }
     }
 
     // Calendar
@@ -938,30 +1423,6 @@ class MockBackend {
         },
       }
     }
-    if (path === '/api/tiktok/upload-draft') {
-      const jobId = `job_tt_${Date.now()}`
-      return { ok: true, data: { ok: true, job_id: jobId } }
-    }
-    if (path.match(/\/api\/tiktok\/jobs\//)) {
-      return { ok: true, data: { ok: true, state: 'SUCCESS', progress: 100 } }
-    }
-    if (path === '/api/tiktok/assistant/history') {
-      return { ok: true, data: this.state.tiktokChat }
-    }
-    if (path === '/api/tiktok/assistant/clear') {
-      this.state.tiktokChat = [getInitialState().tiktokChat[0]]
-      this.save()
-      return { ok: true, data: { ok: true } }
-    }
-    if (path === '/api/tiktok/assistant/chat') {
-      const msg = body?.message || ''
-      const reply = `Gema-TikTok: He examinado los clips pendientes. "${msg}". Te recomiendo publicar "truco_carpinteria_viral.mp4" hoy a las 19:30.`
-      const assistantMsg = { role: 'assistant', text: reply }
-      this.state.tiktokChat.push({ role: 'user', text: msg })
-      this.state.tiktokChat.push(assistantMsg)
-      this.save()
-      return { ok: true, data: { ok: true, message: assistantMsg } }
-    }
 
     // YouTube
     if (path === '/api/youtube/status') {
@@ -991,30 +1452,6 @@ class MockBackend {
     }
     if (path === '/api/youtube/analytics/refresh') {
       return { ok: true, data: { ok: true } }
-    }
-    if (path === '/api/youtube/assistant/history') {
-      return { ok: true, data: this.state.youtubeChat }
-    }
-    if (path === '/api/youtube/assistant/clear') {
-      this.state.youtubeChat = [getInitialState().youtubeChat[0]]
-      this.save()
-      return { ok: true, data: { ok: true } }
-    }
-    if (path === '/api/youtube/assistant/chat') {
-      const msg = body?.message || ''
-      const reply = `Gema-YouTube: Para optimizar tu próximo Short: Título con interrogación directa ("¿Sabías este truco?"), mini descripción de 2 líneas con enlaces al canal y etiquetas #Shorts #Tutorial.`
-      const assistantMsg = { role: 'assistant', text: reply }
-      this.state.youtubeChat.push({ role: 'user', text: msg })
-      this.state.youtubeChat.push(assistantMsg)
-      this.save()
-      return { ok: true, data: { ok: true, response: assistantMsg } }
-    }
-    if (path === '/api/youtube/upload') {
-      const jobId = `job_yt_${Date.now()}`
-      return { ok: true, data: { ok: true, job_id: jobId } }
-    }
-    if (path.match(/\/api\/youtube\/jobs\//)) {
-      return { ok: true, data: { ok: true, state: 'completado', progress: 100 } }
     }
 
     // Cache / Config
@@ -1060,21 +1497,30 @@ class MockBackend {
   }
 }
 
-export const mockBackend = new MockBackend()
+export async function appFetch(input, init) {
+  const url = typeof input === 'string' ? input : input?.url || ''
+  if (url.includes('/api/')) {
+    const handled = mockBackend.handle(url, init)
+    if (handled) {
+      return new Response(JSON.stringify(handled.data), {
+        status: handled.ok ? 200 : 400,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+  }
+  return window.fetch(input, init)
+}
 
 export function initMockFetchInterceptor() {
-  const originalFetch = window.fetch
-  window.fetch = async function (input, init) {
-    const url = typeof input === 'string' ? input : input?.url || ''
-    if (url.includes('/api/')) {
-      const handled = mockBackend.handle(url, init)
-      if (handled) {
-        return new Response(JSON.stringify(handled.data), {
-          status: handled.ok ? 200 : 400,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      }
-    }
-    return originalFetch.apply(this, arguments)
+  try {
+    Object.defineProperty(window, 'fetch', {
+      value: appFetch,
+      writable: true,
+      configurable: true,
+    })
+  } catch {
+    // If window.fetch has only a getter or is sealed by the iframe container,
+    // appFetch is directly bound in modules.
   }
 }
+

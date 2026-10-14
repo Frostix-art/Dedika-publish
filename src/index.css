@@ -1,63 +1,113 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Google+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --color-bg: #0b1020;
-  --color-panel: #121a2b;
-  --color-panel-line: #26334d;
-  --color-paper: #f4f7ff;
-  --color-muted: #9cabc4;
-  --color-amber: #8ee59a;
-  --color-amber-dim: #4fae86;
-  --color-rec: #ff7191;
-  --color-ok: #63d8bc;
-  --color-sched: #7ea6ff;
+  /* Paleta oficial Google Gemini en Modo Oscuro */
+  --color-bg: #131314;
+  --color-panel: #1e1f20;
+  --color-panel-surface: #282a2c;
+  --color-panel-line: #282a2c;
+  --color-paper: #e3e3e3;
+  --color-muted: #8e918f;
+
+  /* Acentos de Google Gemini */
+  --color-amber: #a8c7fa;
+  --color-amber-dim: #7cacf8;
+  --color-rec: #f28b82;
+  --color-ok: #81c995;
+  --color-sched: #8ab4f8;
+  --color-aqua: #8ab4f8;
+  --color-aqua-ink: #041e49;
+  --color-blue-strong: #1a73e8;
+
+  /* Gradiente oficial Gemini */
+  --color-gemini-blue: #4285f4;
+  --color-gemini-purple: #9b72cb;
+  --color-gemini-coral: #d96570;
+  --color-gemini-yellow: #f4b400;
+
+  /* Tipografías */
   --font-mono: 'DM Mono', 'Courier New', monospace;
-  --font-grot: 'Space Grotesk', Arial, sans-serif;
-  --font-chat: 'Manrope', ui-sans-serif, system-ui, sans-serif;
-  --color-aqua: #66d9e8;
-  --color-aqua-ink: #082228;
-  --color-blue-strong: #5d7cff;
+  --font-grot: 'Google Sans', 'Space Grotesk', system-ui, sans-serif;
+  --font-chat: 'Google Sans', 'Manrope', ui-sans-serif, system-ui, sans-serif;
 }
 
-html, body, #root { min-height: 100%; }
+html, body, #root {
+  min-height: 100%;
+}
 
 body {
   margin: 0;
   background:
-    radial-gradient(900px 550px at 85% -10%, rgba(93, 124, 255, 0.13), transparent 62%),
-    radial-gradient(700px 500px at -10% 30%, rgba(102, 217, 232, 0.08), transparent 68%),
+    radial-gradient(1000px 500px at 50% -12%, rgba(66, 133, 244, 0.08), transparent 65%),
+    radial-gradient(700px 450px at 90% 20%, rgba(155, 114, 203, 0.06), transparent 70%),
     var(--color-bg);
   color: var(--color-paper);
   font-family: var(--font-chat);
+  background-color: #131314;
 }
 
-* { scrollbar-color: #52617d transparent; }
-::selection { background: rgba(102, 217, 232, 0.28); color: var(--color-paper); }
+* {
+  scrollbar-color: #3c4043 transparent;
+}
 
-/* Sistema visual compartido: una familia de superficies, campos y acciones. */
+::selection {
+  background: rgba(138, 180, 248, 0.3);
+  color: #ffffff;
+}
+
+/* Sistema de superficies alineado con Google Gemini Dark Mode */
 .bg-panel {
-  background-color: rgba(18, 26, 43, 0.88) !important;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.13);
+  background-color: #1e1f20 !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
 }
-.bg-bg { background-color: rgba(11, 16, 32, 0.78) !important; }
-/* Desplegables flotantes (campanita): fondo 100% opaco para que no se transparente el contenido de abajo. */
-.bg-bg-solid { background-color: rgb(11, 16, 32) !important; }
-.border-panel-line { border-color: rgba(74, 94, 130, 0.56) !important; }
+
+.bg-bg {
+  background-color: #131314 !important;
+}
+
+/* Desplegables flotantes (campanita, menús): fondo opaco puro de superficie */
+.bg-bg-solid {
+  background-color: #1e1f20 !important;
+}
+
+.border-panel-line {
+  border-color: #282a2c !important;
+}
 
 input, textarea, select {
-  border-radius: 10px;
+  border-radius: 12px;
+  background-color: #1e1f20;
+  color: #e3e3e3;
+  border-color: #333538;
   transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
 }
+
 input:focus, textarea:focus, select:focus {
-  border-color: var(--color-aqua) !important;
-  box-shadow: 0 0 0 3px rgba(102, 217, 232, 0.10);
+  border-color: #8ab4f8 !important;
+  box-shadow: 0 0 0 3px rgba(138, 180, 248, 0.15);
+  background-color: #232427;
 }
-button, a { transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, transform 160ms ease; }
-button:active:not(:disabled) { transform: translateY(1px); }
 
-/* Distingue las tarjetas de primer nivel de las filas internas. */
-.bg-panel.border { border-radius: 16px; }
-.bg-bg.border { border-radius: 11px; }
+button, a {
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
 
-@media (max-width: 1023px) { .bg-panel.border { border-radius: 13px; } }
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* Tarjetas y superficies redondeadas estilo Google Material 3 */
+.bg-panel.border {
+  border-radius: 20px;
+}
+
+.bg-bg.border {
+  border-radius: 14px;
+}
+
+@media (max-width: 1023px) {
+  .bg-panel.border {
+    border-radius: 16px;
+  }
+}

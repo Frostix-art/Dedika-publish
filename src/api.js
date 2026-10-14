@@ -1,3 +1,5 @@
+import { appFetch as fetch } from './mockService.js'
+
 const BASE = ''
 
 export async function getAccounts() {
@@ -488,3 +490,145 @@ export async function loginRedParaPagina(red, clave) {
   if (!r.ok || !resp?.url) throw new Error(resp?.error || 'No se pudo iniciar la conexión.')
   return resp.url
 }
+
+// =========================================================================
+// NUEVA GEMA & CENTRO DE SALUD (Plan 14/10/2026 - Fases 0, 1, 3, 4, 6)
+// =========================================================================
+
+// Fase 0 & 6: Centro de Salud y Modo Simulación (DRY_RUN)
+export async function getSalud() {
+  const r = await fetch(`${BASE}/api/salud`)
+  if (!r.ok) throw new Error('No se pudo leer el estado de salud del sistema.')
+  return r.json()
+}
+
+export async function toggleDryRun() {
+  const r = await fetch(`${BASE}/api/salud/toggle-dry-run`, { method: 'POST' })
+  if (!r.ok) throw new Error('No se pudo alternar el modo simulación.')
+  return r.json()
+}
+
+export async function runCoherenceCheck() {
+  const r = await fetch(`${BASE}/api/salud/run-coherence-check`, { method: 'POST' })
+  if (!r.ok) throw new Error('Error al ejecutar la verificación de coherencia.')
+  return r.json()
+}
+
+// Fase 3 & 4: Nueva Gema estilo Gemini (conversaciones con títulos e historial)
+export async function getGemaConversations() {
+  const r = await fetch(`${BASE}/api/gema/conversations`)
+  if (!r.ok) throw new Error('No se pudieron leer las conversaciones de Gema.')
+  return r.json()
+}
+
+export async function createGemaConversation(title = 'Nueva conversación') {
+  const r = await fetch(`${BASE}/api/gema/conversations`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  })
+  if (!r.ok) throw new Error('No se pudo crear la conversación.')
+  return r.json()
+}
+
+export async function getGemaConversation(id) {
+  const r = await fetch(`${BASE}/api/gema/conversations/${encodeURIComponent(id)}`)
+  if (!r.ok) throw new Error('No se pudo cargar la conversación.')
+  return r.json()
+}
+
+export async function renameGemaConversation(id, title) {
+  const r = await fetch(`${BASE}/api/gema/conversations/${encodeURIComponent(id)}/rename`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  })
+  if (!r.ok) throw new Error('No se pudo renombrar la conversación.')
+  return r.json()
+}
+
+export async function deleteGemaConversation(id) {
+  const r = await fetch(`${BASE}/api/gema/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (!r.ok) throw new Error('No se pudo borrar la conversación.')
+  return r.json()
+}
+
+export async function sendGemaMessage(conversationId, message) {
+  const r = await fetch(`${BASE}/api/gema/conversations/${encodeURIComponent(conversationId)}/message`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message }),
+  })
+  const resp = await r.json().catch(() => null)
+  if (!r.ok) throw new Error(resp?.error || 'Gema no pudo responder en este momento.')
+  return resp
+}
+
+// Fase 3.4: Memoria permanente (notas y reglas aprendidas por Gema)
+export async function getGemaNotes() {
+  const r = await fetch(`${BASE}/api/gema/notes`)
+  if (!r.ok) throw new Error('No se pudieron leer las notas de Gema.')
+  return r.json()
+}
+
+export async function createGemaNote(text) {
+  const r = await fetch(`${BASE}/api/gema/notes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  })
+  if (!r.ok) throw new Error('No se pudo guardar la nota permanente.')
+  return r.json()
+}
+
+export async function deleteGemaNote(id) {
+  const r = await fetch(`${BASE}/api/gema/notes/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (!r.ok) throw new Error('No se pudo eliminar la nota.')
+  return r.json()
+}
+
+// Fase 1: Trabajos en segundo plano (Jobs y Job Steps persistentes)
+export async function getJobs() {
+  const r = await fetch(`${BASE}/api/jobs`)
+  if (!r.ok) throw new Error('No se pudieron leer los trabajos en segundo plano.')
+  return r.json()
+}
+
+export async function getJob(id) {
+  const r = await fetch(`${BASE}/api/jobs/${encodeURIComponent(id)}`)
+  if (!r.ok) throw new Error('No se pudo leer el estado del trabajo.')
+  return r.json()
+}
+
+export async function retryJobStep(jobId, stepId) {
+  const r = await fetch(`${BASE}/api/jobs/${encodeURIComponent(jobId)}/retry-step`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ step_id: stepId }),
+  })
+  if (!r.ok) throw new Error('No se pudo reintentar el paso.')
+  return r.json()
+}
+
+export async function applyGemaPlan(plan) {
+  const r = await fetch(`${BASE}/api/gema/apply-plan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plan }),
+  })
+  const resp = await r.json().catch(() => null)
+  if (!r.ok) throw new Error(resp?.error || resp?.message || 'No se pudo iniciar la ejecución del plan.')
+  return resp
+}
+
+export async function applyGemaCancel(cancelId) {
+  const r = await fetch(`${BASE}/api/gema/apply-cancel`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cancel_id: cancelId }),
+  })
+  const resp = await r.json().catch(() => null)
+  if (!r.ok) throw new Error(resp?.error || resp?.message || 'No se pudo aplicar la cancelación.')
+  return resp
+}
+

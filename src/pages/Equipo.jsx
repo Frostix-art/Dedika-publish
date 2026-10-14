@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../auth.jsx'
+import { appFetch as fetch } from '../mockService.js'
 
 const inputClass =
   'w-full rounded-lg border border-panel-line bg-[#141418] px-3 py-2 font-mono text-sm text-paper outline-none focus:border-amber'

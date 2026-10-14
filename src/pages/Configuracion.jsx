@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ExternalLink, HardDrive, RefreshCw, Trash2 } from 'lucide-react'
+import { appFetch as fetch } from '../mockService.js'
 
 const btnClass =
   'inline-flex items-center gap-2 rounded-lg bg-amber px-4 py-2 font-grot text-sm font-bold text-[#1A1500] disabled:opacity-60'

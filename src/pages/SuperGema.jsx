@@ -1,7 +1,8 @@
-﻿import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Send, Bot, User, Eraser, CalendarClock, CheckCircle2, XCircle, Loader2, Clock3, Hand, ExternalLink, ThumbsUp, Music2, CirclePlay as Youtube } from 'lucide-react'
 import { chatSuperGema, getSuperHistory, clearSuperChat, applySuperPlan, applySuperCancel, getSuperJob, superTiktokDone } from '../api.js'
+import { GeminiLogo } from '../GeminiLogo.jsx'
 
 const GREETING = {
   role: 'assistant',
@@ -281,8 +282,8 @@ export default function SuperGema() {
     <div>
       <section className="mb-5 overflow-hidden border border-amber/25 bg-[radial-gradient(ellipse_at_top_left,_rgba(34,211,238,0.12),transparent_43%),linear-gradient(135deg,#1F1E24,#17161A)] px-5 py-5 lg:flex lg:items-end lg:justify-between lg:px-6">
         <div>
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-aqua/30 bg-aqua/10 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-aqua">
-            <span className="h-1.5 w-1.5 rounded-full bg-aqua shadow-[0_0_0_4px_rgba(34,211,238,0.10)]" /> Super Gema · Facebook + YouTube · TikTok manual
+          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-[#8ab4f8]/30 bg-[#1e1f20] px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-[#8ab4f8]">
+            <GeminiLogo size={14} glow={true} title="Google Gemini" /> Super Gema · Facebook + YouTube · TikTok manual
           </div>
           <h2 className="font-grot text-3xl font-bold leading-none tracking-tight lg:text-4xl">Todas tus redes, un solo lugar</h2>
           <p className="mt-2 max-w-2xl font-chat text-sm leading-relaxed text-muted">Super Gema lee el registro de F:\ETER PUBLISARE: sabe qué video salió en qué red y cuál falta. Te propone el plan y publica solo cuando confirmas.</p>
@@ -301,22 +302,32 @@ export default function SuperGema() {
       <div className="overflow-hidden rounded-2xl border border-panel-line bg-panel shadow-[0_18px_45px_rgba(0,0,0,0.14)]">
         <div className="flex items-center justify-between border-b border-panel-line bg-bg/50 px-4 py-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-aqua/50 bg-aqua/10 text-aqua"><Bot size={15} /></span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#8ab4f8]/30 bg-[#1e1f20] text-aqua shadow-[0_0_12px_rgba(66,133,244,0.18)]">
+              <GeminiLogo size={18} glow={true} title="Google Gemini" />
+            </span>
             <div>
-              <p className="font-chat text-sm font-bold text-paper">Super Gema</p>
+              <p className="font-chat text-sm font-bold text-paper flex items-center gap-2">
+                Super Gema
+                <span className="rounded-full bg-[#1e1f20] px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[#8ab4f8] border border-[#8ab4f8]/30">
+                  Gemini
+                </span>
+              </p>
               <p className="font-mono text-[9px] uppercase tracking-wider text-muted">Planificación y publicación global</p>
             </div>
           </div>
-          <span className="font-mono text-[10px] text-ok">En línea</span>
+          <span className="font-mono text-[10px] text-ok flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-ok shadow-[0_0_0_3px_rgba(129,201,149,0.2)]" />
+            En línea
+          </span>
         </div>
         <div ref={chatRef} className="max-h-[52vh] min-h-[390px] overflow-y-auto p-4 lg:max-h-[calc(100vh-350px)] lg:min-h-[480px]">
           {messages.map((m, i) => (
             <motion.div key={i} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
               className={`flex gap-2.5 mb-3 last:mb-0 ${m.role === 'user' ? 'flex-row-reverse' : ''}`}>
               <div className={`shrink-0 w-8 h-8 rounded-full flex items-center justify-center border ${
-                m.role === 'user' ? 'border-blue-strong/60 bg-blue-strong/15 text-blue-strong' : 'border-aqua/60 bg-aqua/15 text-aqua'
+                m.role === 'user' ? 'border-blue-strong/60 bg-blue-strong/15 text-blue-strong' : 'border-[#8ab4f8]/40 bg-[#1e1f20] text-aqua'
               }`}>
-                {m.role === 'user' ? <User size={14} /> : <Bot size={14} />}
+                {m.role === 'user' ? <User size={14} /> : <GeminiLogo size={16} decorative={true} glow={true} />}
               </div>
               <div className={`min-w-0 max-w-[88%] flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
                 <div className={`font-chat text-[14.5px] leading-snug whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 shadow-sm ${
