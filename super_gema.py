@@ -235,9 +235,9 @@ Facebook/YouTube), el más viejo primero.
 - Los minutos NUNCA son redondos (nada :00 ni :30) y cambian entre páginas y entre días (ej. 8:13, 8:41, 17:21, 17:47).
 - Si el usuario se salta un día el atraso se corre un día, no se duplica salvo que él lo pida.
 - Facebook: mode "later" con scheduled_at dentro del turno (mínimo 10 minutos en el futuro); "now" solo si el usuario lo \
-pide. YouTube también se programa: pon youtube.scheduled_at (ISO local, mínimo 10 minutos en el futuro). \
-El video se sube al confirmar (gasta cuota de hoy) y YouTube lo publica solo a esa hora, sin que la app esté abierta; \
-sin scheduled_at se sube y publica al confirmar. Usa la misma hora de Facebook en YouTube.
+pide. YouTube también se programa: pon youtube.scheduled_at con la MISMA hora de Facebook (ISO local, mínimo 10 minutos \
+en el futuro). La programación queda guardada en la app: el video se sube y se publica solo a esa hora (la app tiene que \
+estar en línea). Solo sin scheduled_at se sube y publica al confirmar; NUNCA lo dejes vacío si el usuario pidió programar.
 - Si piden "el plan de mañana" (o de hoy / de esta semana) arma UN solo plan con las tres páginas: por página, el atrasado \
 del turno de la mañana (redes facebook y youtube) y el video de TikTok de la tarde (redes facebook, youtube y tiktok; \
 tiktok solo como recordatorio). Máximo 12 videos por plan: para más días, propón por partes.
@@ -386,13 +386,23 @@ def _check_plan(raw):
                 problems.append("«%s» ya está subido a YouTube" % archivo)
                 continue
             yt_when = None
-            if y.get("scheduled_at"):
+            # Si Facebook va programado y Gema no puso hora en YouTube, YouTube usa la misma hora:
+            # asi nunca se publica directo por un olvido.
+            hora_yt = y.get("scheduled_at")
+            fb_plan = item.get("facebook") or {}
+            if not hora_yt and "facebook" in redes and fb_plan.get("mode") != "now" and fb_plan.get("scheduled_at"):
+                hora_yt = fb_plan.get("scheduled_at")
+            if hora_yt:
                 try:
-                    yt_when = datetime.fromisoformat(str(y["scheduled_at"])).strftime("%Y-%m-%dT%H:%M:%S")
+                    yt_when = datetime.fromisoformat(str(hora_yt)).strftime("%Y-%m-%dT%H:%M:%S")
                 except (TypeError, ValueError):
                     problems.append("la hora de YouTube de «%s» no es válida" % archivo)
                     continue
-            yt_needed += 1  # se sube al confirmar, aunque YouTube lo publique otro dia
+                if yt_when <= time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() + 60)):
+                    problems.append("la hora de YouTube de «%s» ya pasó o es demasiado cercana" % archivo)
+                    continue
+            if not yt_when:
+                yt_needed += 1  # se sube y publica al confirmar; lo programado gasta cuota el dia que sale
             ok["youtube"] = {"channel_id": ch["channel_id"], "canal": ch["title"],
                              "title": yt._clean_text(y.get("titulo"), 100) or yt._clean_text(p["file_name"].rsplit(".", 1)[0], 100),
                              "description": yt._clean_text(y.get("description"), 4900),
@@ -908,9 +918,14 @@ def _run(jid, plan):
             else:
                 y = it["youtube"]
                 when = y.get("scheduled_at")
-                pub_at = when if (when and when > time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() + 180))) else None
+                if when and when > time.strftime("%Y-%m-%dT%H:%M:%S"):
+                    # Programado: queda guardado en la cola de la app y se sube y publica a esa hora.
+                    _queue_add(it, y, when)
+                    st.update(state="listo", progress=100,
+                              message="Programado en YouTube para %s (se sube a esa hora)." % str(when).replace("T", " ")[:16])
+                    continue
                 ytjob, _hid, err, _code = yt._start_upload(
-                    y["channel_id"], it["archivo"], y["title"], y["description"], y["privacy"], y["tags"], pub_at)
+                    y["channel_id"], it["archivo"], y["title"], y["description"], y["privacy"], y["tags"], None)
                 if err:
                     st.update(state="error", message=err)
                     continue
