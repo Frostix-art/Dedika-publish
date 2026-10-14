@@ -3491,6 +3491,16 @@ def api_assistant_clear_history():
     return jsonify({"ok": True})
 
 
+def _schedule_seguro(*args, **kwargs):
+    """schedule_library_item sin dejar que una excepcion (descarga de Drive cortada, red, etc.) tumbe
+    el plan completo: ese video queda con su error y el resto del lote sigue."""
+    try:
+        return schedule_library_item(*args, **kwargs)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.exception("Fallo al aplicar un elemento del plan")
+        return {"ok": False, "message": "No se pudo: %s" % (str(exc)[:200] or type(exc).__name__)}, 500
+
+
 @app.post("/api/library/apply-plan")
 def api_library_apply_plan():
     """Ejecuta un plan de programación que el usuario ya confirmó desde el
@@ -3520,7 +3530,7 @@ def api_library_apply_plan():
             if err:
                 results.append({"media_id": item.get("media_id"), "ok": False, "message": err})
                 continue
-            result, _code = schedule_library_item(
+            result, _code = _schedule_seguro(
                 new_id, "historia", "video", "",
                 item.get("mode") or "later", item.get("scheduled_at"))
             if not result.get("ok"):
@@ -3545,7 +3555,7 @@ def api_library_apply_plan():
                 results.append({"media_id": entry_id, "ok": False,
                                 "message": f"El archivo es de «{row['page_name']}», no de «{expected_page}». No se tocó."})
                 continue
-        result, _code = schedule_library_item(
+        result, _code = _schedule_seguro(
             entry_id,
             item.get("content_type", "video"),
             item.get("story_media_type"),

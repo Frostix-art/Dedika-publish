@@ -185,17 +185,39 @@ def ensure_story_folder(page_folder):
 
 
 def download(file_id, dest, chunk=8 * 1024 * 1024):
-    """Descarga en streaming a `dest` (escribe a .part y renombra al final)."""
+    """Descarga en streaming a `dest` (escribe a .part y renombra al final).
+    Drive a veces corta la conexion a mitad de un trozo (IncompleteRead, reset, SSL): cada trozo se
+    reintenta solo, sin volver a empezar el archivo. Si no se logra, se borra el .part y se avisa."""
+    import http.client
+    import ssl
+    import time
+    import httplib2
     from googleapiclient.http import MediaIoBaseDownload
+    transitorios = (http.client.HTTPException, OSError, ssl.SSLError, httplib2.HttpLib2Error)
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_suffix(dest.suffix + ".part")
     req = service().files().get_media(fileId=file_id, supportsAllDrives=True)
-    with open(part, "wb") as fh:
-        dl = MediaIoBaseDownload(fh, req, chunksize=chunk)
-        done = False
-        while not done:
-            _, done = dl.next_chunk(num_retries=3)
+    try:
+        with open(part, "wb") as fh:
+            dl = MediaIoBaseDownload(fh, req, chunksize=chunk)
+            done = False
+            while not done:
+                for intento in range(6):
+                    try:
+                        _, done = dl.next_chunk(num_retries=3)
+                        break
+                    except transitorios as exc:
+                        if intento == 5:
+                            raise RuntimeError("Drive cortó la descarga de «%s» varias veces seguidas (%s). "
+                                               "Reintenta en un momento." % (dest.name, type(exc).__name__)) from exc
+                        time.sleep(2 * (intento + 1))
+    except Exception:
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        raise
     os.replace(part, dest)
     return dest
 
