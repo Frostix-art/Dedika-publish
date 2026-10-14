@@ -1,0 +1,8 @@
+{
+  "name": "Dedika Studio — Publicador",
+  "description": "Panel integral de publicación, programación y analítica multirred para Facebook, YouTube y TikTok con Super Gema.",
+  "permissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
