@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { FolderOpen, RefreshCw, ExternalLink, Trash2 } from 'lucide-react'
-import { getAccounts, getLibrary, scheduleLibraryItem, deleteLibraryItem } from '../api.js'
+import { getAccounts, getLibrary, scheduleLibraryItem, deleteLibraryItem, syncLibraryDrive } from '../api.js'
 import PageHeader from '../PageHeader.jsx'
 
 const Panel = ({ title, right, children }) => (
@@ -212,6 +212,8 @@ export default function Biblioteca() {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [syncing, setSyncing] = useState(false)
+  const [syncMsg, setSyncMsg] = useState('')
 
   useEffect(() => { getAccounts().then(setAccounts).catch(() => {}) }, [])
 
@@ -226,6 +228,24 @@ export default function Biblioteca() {
       setLoading(false)
     }
   }, [accountIndex])
+
+  // Lee Drive ahora (sin esperar el ciclo de 5 minutos) y luego recarga la lista.
+  const escanear = useCallback(async () => {
+    setSyncing(true)
+    setSyncMsg('')
+    let fallo = ''
+    try {
+      const r = await syncLibraryDrive()
+      if (r.message) setSyncMsg(r.message)
+      else if (r.nuevos || r.actualizados) setSyncMsg(`Drive leido: ${r.nuevos} nuevo(s), ${r.actualizados} actualizado(s).`)
+      else setSyncMsg('Drive leido: sin videos nuevos. Si acabas de subir uno, espera 20 segundos y vuelve a pulsar.')
+    } catch (err) {
+      fallo = err.message
+    }
+    await refresh()
+    if (fallo) setError(fallo)
+    setSyncing(false)
+  }, [refresh])
 
   useEffect(() => {
     if (!accounts.length) return undefined
@@ -254,9 +274,10 @@ export default function Biblioteca() {
       <Panel
         title="Página"
         right={
-          <button onClick={refresh} disabled={loading}
-            className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-muted hover:text-amber transition-colors">
-            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} /> Escanear
+          <button onClick={escanear} disabled={loading || syncing}
+            title="Lee Drive ahora, sin esperar los 5 minutos del escaneo automatico"
+            className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-muted hover:text-amber transition-colors disabled:opacity-50">
+            <RefreshCw size={13} className={loading || syncing ? 'animate-spin' : ''} /> Escanear
           </button>
         }
       >
@@ -271,6 +292,7 @@ export default function Biblioteca() {
         )}
       </Panel>
 
+      {syncMsg && <p className="font-mono text-xs text-amber-dim mb-4">{syncMsg}</p>}
       {error && <p className="font-mono text-sm text-[#E8A0A0] mb-4">{error}</p>}
 
       {/* Pendientes / Programados / Publicados en tres columnas cuando la

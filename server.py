@@ -2274,6 +2274,30 @@ def api_library():
     return jsonify(rows)
 
 
+_drive_scan_lock = threading.Lock()
+
+
+@app.post("/api/library/sync-drive")
+def api_library_sync_drive():
+    """Boton 'Escanear': lee Drive ahora, sin esperar el ciclo de 5 minutos, y registra lo nuevo
+    en la biblioteca. Hace lo mismo que el hilo de fondo: registro_videos.escanear() + scan_library().
+    Un archivo que Drive modifico hace menos de DRIVE_ESPERA_SUBIDA segundos (20 por defecto)
+    se omite porque aun se esta subiendo; entra en el siguiente escaneo."""
+    if not _drive_scan_lock.acquire(blocking=False):
+        return jsonify({"ok": True, "ocupado": True, "nuevos": 0, "actualizados": 0,
+                        "message": "Ya se esta leyendo Drive; espera unos segundos y vuelve a pulsar."})
+    try:
+        r = registro_videos.escanear() or {}
+        scan_library()
+        return jsonify({"ok": True, "nuevos": r.get("nuevos", 0), "actualizados": r.get("actualizados", 0),
+                        "sin_carpeta": r.get("sin_carpeta", [])})
+    except Exception as exc:  # noqa: BLE001
+        print(f"[drive] escaneo manual fallo: {exc}")
+        return jsonify({"ok": False, "error": f"No se pudo leer Drive: {str(exc)[:200]}"}), 500
+    finally:
+        _drive_scan_lock.release()
+
+
 @app.post("/api/library/<int:entry_id>/schedule")
 def api_library_schedule(entry_id):
     """Programa (o publica ya) un ítem de la biblioteca.

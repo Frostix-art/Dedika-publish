@@ -389,6 +389,8 @@ export const getYoutubeLoginUrl = async () => (await ytJson('/api/youtube/login'
 export const getTiktokManual = () => ytJson('/api/tiktok/manual', undefined, 'No se pudieron leer los videos pendientes de TikTok.')
 export const marcarTiktokManual = (clave, vid, estado) => ytPost('/api/tiktok/manual/marcar', { clave, vid, estado }, 'No se pudo marcar el video.')
 export const syncTiktokManual = () => ytPost('/api/tiktok/manual/sync', {}, 'No se pudieron releer las carpetas.')
+// Boton "Escanear" de la Biblioteca: lee Drive ahora sin esperar el ciclo de 5 minutos.
+export const syncLibraryDrive = () => ytPost('/api/library/sync-drive', {}, 'No se pudo leer Drive.')
 export const uploadYoutube = (item) =>
   ytPost('/api/youtube/upload', {
     channel_id: item.channel_id, folder_file: item.file_name, title: item.title,
