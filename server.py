@@ -13,6 +13,7 @@ import time
 import unicodedata
 import uuid
 from datetime import datetime, timedelta, timezone
+import reloj
 from pathlib import Path
 
 import requests
@@ -506,7 +507,7 @@ def _fecha_local(iso):
     try:
         d = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
         if d.tzinfo:
-            d = d.astimezone().replace(tzinfo=None)
+            d = reloj.a_local(d)
         return d.strftime("%Y-%m-%dT%H:%M")
     except ValueError:
         return str(iso)[:16]
@@ -720,7 +721,7 @@ def scan_story_pool_drive(conn, force=False):
 
 def _parse_drive_time(value):
     try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+        return reloj.parsear(value).timestamp()
     except (TypeError, ValueError):
         return 0.0
 
@@ -940,7 +941,7 @@ def register_pages_seen(conn, accounts):
         row = conn.execute(
             "SELECT MIN(added_at) AS first FROM media_library WHERE page_id = ?", (account["id"],)
         ).fetchone()
-        first_seen = (row["first"] if row and row["first"] else None) or datetime.now().isoformat()
+        first_seen = (row["first"] if row and row["first"] else None) or reloj.ahora_local().isoformat()
         conn.execute(
             "INSERT OR IGNORE INTO pages_seen (page_id, page_name, first_seen) VALUES (?, ?, ?)",
             (account["id"], account["name"], first_seen),
@@ -954,7 +955,7 @@ def save_chat_message(role, content):
     conn = get_db()
     conn.execute(
         "INSERT INTO assistant_chat (role, content, created_at) VALUES (?, ?, ?)",
-        (role, content, datetime.now().isoformat()),
+        (role, content, reloj.ahora_local().isoformat()),
     )
     conn.commit()
     conn.close()
@@ -1263,10 +1264,10 @@ def publish_feed_video_legacy(account, path, description, mode, scheduled_time):
     scheduled_at_iso = None
     if mode == "later" and scheduled_time:
         try:
-            dt = datetime.fromisoformat(scheduled_time)
+            dt = reloj.parsear(scheduled_time)
             fb_params["published"] = "false"
             fb_params["scheduled_publish_time"] = str(int(dt.timestamp()))
-            scheduled_at_iso = dt.isoformat()
+            scheduled_at_iso = reloj.a_local(dt).isoformat()
         except ValueError:
             pass
     prepared_path, prepare_error = prepare_video_for_facebook(path)
@@ -1310,9 +1311,9 @@ def publish_feed_reel(account, path, description, mode, scheduled_time,
     scheduled_ts = None
     if mode == "later" and scheduled_time:
         try:
-            dt = datetime.fromisoformat(scheduled_time)
+            dt = reloj.parsear(scheduled_time)
             scheduled_ts = str(int(dt.timestamp()))
-            scheduled_at_iso = dt.isoformat()
+            scheduled_at_iso = reloj.a_local(dt).isoformat()
         except ValueError:
             pass
 
@@ -1415,10 +1416,10 @@ def publish_feed_photo(account, path, description, mode, scheduled_time):
     scheduled_at_iso = None
     if mode == "later" and scheduled_time:
         try:
-            dt = datetime.fromisoformat(scheduled_time)
+            dt = reloj.parsear(scheduled_time)
             fb_params["published"] = "false"
             fb_params["scheduled_publish_time"] = str(int(dt.timestamp()))
-            scheduled_at_iso = dt.isoformat()
+            scheduled_at_iso = reloj.a_local(dt).isoformat()
         except ValueError:
             pass
     try:
@@ -1697,7 +1698,7 @@ def schedule_library_item(entry_id, content_type, story_media_type, description,
         conn.close()
         return {"ok": False, "message": "Falta la fecha/hora de programación."}, 400
     try:
-        scheduled_dt = datetime.fromisoformat(scheduled_at_str)
+        scheduled_dt = reloj.a_local(scheduled_at_str)
     except ValueError:
         conn.close()
         return {"ok": False, "message": "Fecha/hora inválida."}, 400
@@ -1876,7 +1877,7 @@ def story_late_grace_minutes():
 
 
 def _late_cutoff_iso():
-    return (datetime.now() - timedelta(minutes=story_late_grace_minutes())).isoformat()
+    return (reloj.ahora_local() - timedelta(minutes=story_late_grace_minutes())).isoformat()
 
 
 def due_local_stories(conn):
@@ -1887,7 +1888,7 @@ def due_local_stories(conn):
            WHERE status='programado' AND schedule_kind='local'
              AND scheduled_at <= ? AND scheduled_at >= ?
            ORDER BY scheduled_at, id""",
-        (datetime.now().isoformat(), _late_cutoff_iso()),
+        (reloj.ahora_local().isoformat(), _late_cutoff_iso()),
     ).fetchall()
 
 
@@ -1901,7 +1902,7 @@ def overdue_local_stories(conn):
            ORDER BY scheduled_at, id""",
         (_late_cutoff_iso(),),
     ).fetchall()
-    now = datetime.now()
+    now = reloj.ahora_local()
     items = []
     for r in rows:
         if not archivo_local_existe(r):
@@ -1950,7 +1951,7 @@ def _overdue_job_run(ids):
             _overdue_job["done"] += 1
     finally:
         _overdue_job["running"] = False
-        _overdue_job["finished_at"] = datetime.now().isoformat()
+        _overdue_job["finished_at"] = reloj.ahora_local().isoformat()
 
 
 @app.get("/api/stories/overdue")
@@ -2565,7 +2566,7 @@ def sync_scheduled_publications():
     conn = get_db()
     accounts = load_accounts()
     # scheduled_at se guarda en hora local sin zona; comparar contra UTC marcaba como publicado hasta 6 h antes
-    now_iso = datetime.now().isoformat(timespec="seconds")
+    now_iso = reloj.ahora_local().isoformat(timespec="seconds")
     due = conn.execute(
         """SELECT * FROM publications WHERE status='scheduled' AND fb_post_id IS NOT NULL
            AND fb_post_id != 'manual' AND scheduled_at IS NOT NULL AND scheduled_at <= ?""",
@@ -3059,12 +3060,12 @@ def _health_date(raw):
     except ValueError:
         return None
     if dt.tzinfo is not None:
-        dt = dt.astimezone().replace(tzinfo=None)
+        dt = reloj.a_local(dt)
     return dt.date()
 
 
 def compute_pages_health():
-    today = datetime.now().date()
+    today = reloj.ahora_local().date()
     conn = get_db()
     result = []
     for account in load_accounts():
@@ -3107,7 +3108,7 @@ def compute_pages_health():
 
 @app.get("/api/pages/health")
 def api_pages_health():
-    return jsonify({"pages": compute_pages_health(), "today": datetime.now().date().isoformat()})
+    return jsonify({"pages": compute_pages_health(), "today": reloj.ahora_local().date().isoformat()})
 
 
 def health_context_text(h):
@@ -3132,15 +3133,15 @@ def build_library_context():
     pool_page_ids = story_pool_page_ids(conn)
     lines = []
     health_by_id = {h["page_id"]: h for h in compute_pages_health()}
-    lines.append(f"Fecha de hoy: {datetime.now().strftime('%Y-%m-%d')} (hora local).")
+    lines.append("Fecha y hora actuales: " + reloj.texto() + ". " + reloj.REGLA_GEMA)
     seen = register_pages_seen(conn, accounts)
-    now = datetime.now()
+    now = reloj.ahora_local()
 
     def _is_new(account):
         try:
             first = datetime.fromisoformat(seen[account["id"]])
             if first.tzinfo is not None:  # added_at puede traer zona horaria
-                first = first.astimezone().replace(tzinfo=None)
+                first = reloj.a_local(first)
             return (now - first).days < NEW_PAGE_DAYS
         except (KeyError, ValueError, TypeError):
             return False
@@ -3785,7 +3786,7 @@ def fetch_page_compare(account, days=COMPARE_FETCH_DAYS):
 
     # El conteo en vivo es más fresco que el último valor diario de Insights.
     if out["followers_live"] is not None:
-        today = datetime.now().date().isoformat()
+        today = reloj.ahora_local().date().isoformat()
         out["days"].setdefault(today, {})["followers"] = int(out["followers_live"])
     return out
 
@@ -3859,7 +3860,7 @@ def _compare_local_dt(raw):
     except ValueError:
         return None
     if dt.tzinfo is not None:
-        dt = dt.astimezone().replace(tzinfo=None)
+        dt = reloj.a_local(dt)
     return dt
 
 
@@ -3908,7 +3909,7 @@ def _top_share(data, limit=10):
 def build_compare_payload(page_ids, days):
     wanted = {str(p) for p in (page_ids or [])}
     accounts = [a for a in analysis_accounts() if a["id"] and (not wanted or a["id"] in wanted)]
-    cutoff = (datetime.now().date() - timedelta(days=days)).isoformat()
+    cutoff = (reloj.ahora_local().date() - timedelta(days=days)).isoformat()
     conn = get_db()
     pages_out, last_updated = [], None
 
@@ -4289,7 +4290,7 @@ def api_tracking():
     Solo lee la base local (el Comparador y Analisis la mantienen al dia)."""
     from datetime import date, timedelta
     conn = get_db()
-    today = datetime.now().date()
+    today = reloj.ahora_local().date()
     plans = []
     for p in conn.execute("SELECT * FROM tracking_plans ORDER BY id").fetchall():
         start = date.fromisoformat(p["start_date"])

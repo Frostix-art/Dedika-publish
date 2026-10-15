@@ -960,6 +960,7 @@ def tiktok_pick_folder():
 import json
 import unicodedata
 from datetime import datetime
+import reloj
 
 
 def _norm(s):
@@ -1031,7 +1032,7 @@ def _gema_context():
         "SELECT file_name, account_name, created_at FROM tiktok_drafts WHERE status='listo' ORDER BY id DESC LIMIT 15").fetchall()
     conn.close()
     now = time.time()
-    lines = ["Fecha de hoy: " + datetime.now().strftime("%Y-%m-%d") + " (hora local)."]
+    lines = ["Fecha y hora actuales: " + reloj.texto() + ". " + reloj.REGLA_GEMA]
     lines.append("CUENTAS DE TIKTOK CONECTADAS:")
     if accs:
         for a in accs:
@@ -1331,7 +1332,7 @@ def tiktok_analytics():
         days = max(1, min(365, int(request.args.get("days", 30))))
     except ValueError:
         days = 30
-    since = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+    since = (reloj.ahora_local() - timedelta(days=days)).strftime("%Y-%m-%d")
     conn = _stats_db()
     accs = conn.execute("SELECT open_id, display_name, avatar_url, scope FROM tiktok_accounts ORDER BY added_at").fetchall()
     out = []
@@ -1368,7 +1369,7 @@ def tiktok_compare():
         days = max(1, min(365, int(request.args.get("days", 28))))
     except ValueError:
         days = 28
-    since_dt = datetime.now() - timedelta(days=days)
+    since_dt = reloj.ahora_local() - timedelta(days=days)
     since = since_dt.strftime("%Y-%m-%d")
     wanted = {x for x in request.args.get("accounts", "").split(",") if x}
     conn = _stats_db()
@@ -1475,7 +1476,7 @@ def tiktok_evaluation_save():
         return jsonify({"error": "Falta el payload"}), 400
     conn = _stats_db()
     conn.execute("INSERT INTO tiktok_evaluation (created_at, data_as_of, payload) VALUES (?,?,?)",
-                 (datetime.now().isoformat(timespec="seconds"), body.get("data_as_of"), json.dumps(payload, ensure_ascii=False)))
+                 (reloj.ahora_local().isoformat(timespec="seconds"), body.get("data_as_of"), json.dumps(payload, ensure_ascii=False)))
     conn.commit()
     conn.close()
     return jsonify({"ok": True})

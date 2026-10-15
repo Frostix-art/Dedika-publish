@@ -31,7 +31,8 @@ import tempfile
 import threading
 import time
 import unicodedata
-from datetime import datetime
+from datetime import datetime
+import reloj
 from pathlib import Path
 
 # En la nube no existe F:\ : la raiz es solo una carpeta temporal (el registro vive en la base).
@@ -56,7 +57,7 @@ PAGINAS_INICIALES = {
 
 
 def _ahora():
-    return datetime.now().strftime("%Y-%m-%dT%H:%M")
+    return reloj.ahora_local().strftime("%Y-%m-%dT%H:%M")
 
 
 def slug(texto):
@@ -508,7 +509,7 @@ def promover_vencidos(red="youtube", raiz=RAIZ):
     """Pasa de programado a publicado lo que ya llego a su hora (YouTube lo publica solo con publishAt).
     Devuelve cuantos cambio."""
     raiz = Path(raiz)
-    ahora = datetime.now().strftime("%Y-%m-%dT%H:%M")
+    ahora = reloj.ahora_local().strftime("%Y-%m-%dT%H:%M")
     n = 0
     with _lock:
         for clave in cargar_paginas(raiz):

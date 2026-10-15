@@ -19,6 +19,7 @@ import threading
 import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
+import reloj
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -800,11 +801,11 @@ def _start_upload(channel_id, file_name, title, description, privacy, tags, publ
     publish_utc = publish_local = None
     if publish_at:
         try:
-            dt = datetime.fromisoformat(str(publish_at)).astimezone()  # sin zona = hora local de la PC
+            dt = reloj.parsear(publish_at)  # sin zona = hora local de la PC
         except (TypeError, ValueError):
             conn.close()
             return None, None, "La fecha de programacion no es valida", 400
-        if dt <= datetime.now().astimezone() + timedelta(minutes=2):
+        if dt <= reloj.ahora() + timedelta(minutes=2):
             conn.close()
             return None, None, "La hora de publicacion ya paso o esta a menos de 2 minutos", 400
         publish_utc = dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
@@ -1026,7 +1027,7 @@ def youtube_analytics():
         days = max(1, min(365, int(request.args.get("days", 30))))
     except ValueError:
         days = 30
-    since = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+    since = (reloj.ahora_local() - timedelta(days=days)).strftime("%Y-%m-%d")
     conn = _stats_db()
     out = []
     for ch in _channels(conn):
@@ -1101,7 +1102,7 @@ def _gema_context():
         "ORDER BY id DESC LIMIT 12").fetchall()
     used = _uploads_today(conn)
     conn.close()
-    lines = ["Fecha de hoy: " + datetime.now().strftime("%Y-%m-%d") + " (hora local).",
+    lines = ["Fecha y hora actuales: " + reloj.texto() + ". " + reloj.REGLA_GEMA,
              "CUOTA DE HOY: %d de %d subidas usadas (quedan %d)." % (used, DAILY_UPLOADS, max(0, DAILY_UPLOADS - used)),
              "CANALES DE YOUTUBE CONECTADOS:"]
     if not chans:

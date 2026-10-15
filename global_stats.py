@@ -8,7 +8,8 @@ Cada red mide distinto, asi que NO se suman entre si:
   Facebook: alcance/vistas de sus videos y vistas de la pagina (Meta); YouTube: vistas; TikTok: vistas.
 """
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta
+import reloj
 
 from flask import Blueprint, jsonify, request
 
@@ -196,7 +197,7 @@ def global_overview():
         days = max(1, min(365, int(request.args.get("days", 30))))
     except ValueError:
         days = 30
-    since = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+    since = (reloj.ahora_local() - timedelta(days=days)).strftime("%Y-%m-%d")
     conn = _ctx["get_db"]()
     pages, videos = [], []
     for clave, cp in _paginas():

@@ -13,6 +13,7 @@ import secrets
 import threading
 import time
 from datetime import datetime, timedelta
+import reloj
 
 from flask import Blueprint, jsonify, request
 
@@ -264,7 +265,7 @@ def _context():
     used = yt._uploads_today(conn)
     conn.close()
     health = {_norm(h["name"]): h for h in _ctx["compute_pages_health"]()}
-    lines = ["Fecha de hoy: " + datetime.now().strftime("%Y-%m-%d") + " (hora local).",
+    lines = ["Fecha y hora actuales: " + reloj.texto() + ". " + reloj.REGLA_GEMA,
              "CUOTA DE YOUTUBE HOY: %d de %d subidas usadas (quedan %d)." % (used, yt.DAILY_UPLOADS, max(0, yt.DAILY_UPLOADS - used))]
     for clave, cp in _paginas():
         nombre = cp.get("nombre", clave)
@@ -478,7 +479,7 @@ SUPER_PROMPT += DESC_GUIDE
 
 def _plan_section():
     """El plan de actualizacion para Gema: reglas fijas + lo que sigue por pagina, calculado del registro."""
-    ahora = datetime.now()
+    ahora = reloj.ahora_local()
     hoy = ahora.date().isoformat()
     est = lambda v, r: (v.get(r) or {}).get("estado", "pendiente")
     fecha = lambda v: str((v.get("tiktok") or {}).get("fecha") or "")[:10]
@@ -486,7 +487,7 @@ def _plan_section():
     en_tt = lambda v: est(v, "tiktok") in ("publicado", "manual")
     nat = lambda v: yt._natural(v.get("archivo") or "")
     nom = lambda lst: "; ".join(v.get("archivo") for v in lst) or "ninguno"
-    lines = ["\n=== PLAN DE ACTUALIZACIÓN ===", "Ahora: %s (hora local)." % ahora.strftime("%Y-%m-%d %H:%M"),
+    lines = ["\n=== PLAN DE ACTUALIZACIÓN ===", "Ahora: %s. %s" % (reloj.texto(), reloj.REGLA_GEMA),
              PLAN_RULES, "Estado actual por página (calculado del registro):"]
     for clave, cp in _paginas():
         vids = _videos(clave)
@@ -787,7 +788,7 @@ def _a_local(s):
     except (TypeError, ValueError):
         return None
     if d.tzinfo:
-        d = d.astimezone().replace(tzinfo=None)
+        d = reloj.a_local(d)
     return d
 
 
