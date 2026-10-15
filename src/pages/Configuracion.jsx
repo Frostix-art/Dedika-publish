@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ExternalLink, HardDrive, RefreshCw, Trash2 } from 'lucide-react'
+import { ExternalLink, HardDrive, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
 import { appFetch as fetch } from '../mockService.js'
 
 const btnClass =
@@ -100,6 +100,94 @@ function CacheSection() {
   )
 }
 
+function PerfilGemaSection() {
+  const [texto, setTexto] = useState('')
+  const [max, setMax] = useState(1500)
+  const [estado, setEstado] = useState({ loading: true, saving: false, msg: null, error: null })
+
+  useEffect(() => {
+    let vivo = true
+    ;(async () => {
+      try {
+        const r = await fetch('/api/super/perfil')
+        const d = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(d.message || d.error || `Error inesperado (HTTP ${r.status})`)
+        if (!vivo) return
+        setTexto(d.personalidad || '')
+        setMax(d.max || 1500)
+        setEstado({ loading: false, saving: false, msg: null, error: null })
+      } catch (e) {
+        if (vivo) setEstado({ loading: false, saving: false, msg: null, error: e.message })
+      }
+    })()
+    return () => {
+      vivo = false
+    }
+  }, [])
+
+  async function guardar() {
+    setEstado((s) => ({ ...s, saving: true, msg: null, error: null }))
+    try {
+      const r = await fetch('/api/super/perfil', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ personalidad: texto }),
+      })
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(d.message || d.error || `Error inesperado (HTTP ${r.status})`)
+      setEstado({
+        loading: false,
+        saving: false,
+        msg: d.personalidad ? 'Guardado. Gema lo usará desde su próximo mensaje.' : 'Borrado. Gema vuelve a su trato normal.',
+        error: null,
+      })
+    } catch (e) {
+      setEstado((s) => ({ ...s, saving: false, error: e.message }))
+    }
+  }
+
+  return (
+    <section className="rounded-2xl border border-panel-line bg-panel p-5">
+      <div className="flex items-start gap-3">
+        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber/12 text-amber">
+          <Sparkles size={16} />
+        </span>
+        <div>
+          <h2 className="font-grot text-lg font-bold tracking-tight">Cómo te habla Gema</h2>
+          <p className="mt-1 max-w-xl font-mono text-[11px] leading-relaxed text-muted">
+            Es solo tuyo: cada persona con su usuario escribe aquí su propio trato y tono (cómo llamarte, qué tan
+            cercana, qué evitar). Si lo dejas vacío, Gema habla como siempre. Mejor corto: 8 a 12 líneas.
+          </p>
+        </div>
+      </div>
+      <div className="mt-4">
+        <textarea
+          value={texto}
+          onChange={(e) => setTexto(e.target.value.slice(0, max))}
+          disabled={estado.loading}
+          rows={9}
+          placeholder="Ej.: Háblame de tú, con trato cercano. Respuestas cortas y directas..."
+          className="w-full rounded-lg border border-panel-line bg-[#141418] px-3 py-2.5 font-mono text-xs leading-relaxed text-paper outline-none focus:border-amber"
+        />
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+          <span className="font-mono text-[10px] text-muted">
+            {texto.length} / {max}
+          </span>
+          <button onClick={guardar} disabled={estado.loading || estado.saving} className={btnClass}>
+            {estado.saving ? 'Guardando…' : 'Guardar'}
+          </button>
+        </div>
+        {estado.msg && <p className="mt-2 font-mono text-xs text-muted">{estado.msg}</p>}
+        {estado.error && (
+          <p className="mt-2 rounded-lg border border-[#E8A0A0] bg-[#2A1515] px-3 py-2 font-mono text-xs text-[#E8A0A0]">
+            {estado.error}
+          </p>
+        )}
+      </div>
+    </section>
+  )
+}
+
 export default function Configuracion() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -107,6 +195,7 @@ export default function Configuracion() {
         <h1 className="font-grot text-2xl font-bold tracking-tight">Configuración</h1>
         <p className="mt-1 font-mono text-[11px] text-muted">Ajustes del servidor y del almacenamiento.</p>
       </div>
+      <PerfilGemaSection />
       <CacheSection />
     </div>
   )

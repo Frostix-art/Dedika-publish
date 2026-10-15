@@ -15,7 +15,7 @@ import time
 from datetime import datetime, timedelta
 import reloj
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 
 import process_lock
 import registro_videos as reg
@@ -42,6 +42,8 @@ def init(app, get_db, gemini, load_accounts, compute_pages_health, health_text, 
     conn = get_db()
     conn.execute("CREATE TABLE IF NOT EXISTS super_chat (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                  "role TEXT, content TEXT, created_at TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS user_gema_perfil (user_id INTEGER PRIMARY KEY, "
+                 "personalidad TEXT, updated_at TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS super_yt_queue (id INTEGER PRIMARY KEY AUTOINCREMENT, due TEXT, "
                  "payload TEXT, status TEXT, message TEXT, url TEXT, created_at TEXT)")
     conn.execute("UPDATE super_yt_queue SET status='error', message='Se interrumpio al cerrar la app.' "
@@ -1183,6 +1185,63 @@ def apply_mark_items(items):
 
 
 # ---------------------------------------------------------------- chat
+PERSONALIDAD_MAX = 1500  # tope de caracteres: va en cada peticion a Gemini, asi el costo no se dispara
+
+
+def _user_id():
+    u = getattr(g, "user", None)
+    try:
+        return u["id"] if u else None
+    except (KeyError, TypeError, IndexError):
+        return None
+
+
+def _personalidad_texto(uid=None):
+    uid = uid if uid is not None else _user_id()
+    if uid is None:
+        return ""
+    conn = _ctx["get_db"]()
+    try:
+        r = conn.execute("SELECT personalidad FROM user_gema_perfil WHERE user_id=?", (uid,)).fetchone()
+    finally:
+        conn.close()
+    return ((r["personalidad"] if r else "") or "").strip()
+
+
+def _personalidad_bloque():
+    """Estilo y trato de ESTE usuario, al inicio del prompt. Sin configurar -> vacio: Gema se comporta como siempre."""
+    t = _personalidad_texto()
+    if not t:
+        return ""
+    return ("ESTILO Y TRATO CON ESTE USUARIO (solo cambia el tono; las reglas, formatos y verificaciones de abajo "
+            "mandan siempre, y si algo falla o no sabes, dilo con claridad y sin culpar a terceros):\n"
+            + t[:PERSONALIDAD_MAX] + "\n\n")
+
+
+@bp.get("/api/super/perfil")
+def super_perfil_get():
+    return jsonify({"ok": True, "personalidad": _personalidad_texto(), "max": PERSONALIDAD_MAX})
+
+
+@bp.put("/api/super/perfil")
+def super_perfil_put():
+    uid = _user_id()
+    if uid is None:
+        return jsonify({"ok": False, "message": "Inicia sesión para continuar."}), 401
+    texto = str((request.get_json(force=True, silent=True) or {}).get("personalidad") or "").strip()
+    if len(texto) > PERSONALIDAD_MAX:
+        return jsonify({"ok": False, "message": "Máximo %d caracteres (va en cada mensaje a Gemini)." % PERSONALIDAD_MAX}), 400
+    conn = _ctx["get_db"]()
+    if texto:
+        conn.execute("INSERT OR REPLACE INTO user_gema_perfil (user_id, personalidad, updated_at) VALUES (?, ?, ?)",
+                     (uid, texto, reloj.ahora_local().strftime("%Y-%m-%dT%H:%M:%S")))
+    else:
+        conn.execute("DELETE FROM user_gema_perfil WHERE user_id=?", (uid,))
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True, "personalidad": texto, "max": PERSONALIDAD_MAX})
+
+
 def _history(limit=20):
     conn = _ctx["get_db"]()
     rows = conn.execute("SELECT role, content FROM super_chat ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
@@ -1256,7 +1315,7 @@ def super_chat():
     message = ((request.get_json(force=True, silent=True) or {}).get("message") or "").strip()
     if not message:
         return jsonify({"ok": False, "message": "Mensaje vacío."}), 400
-    prompt = SUPER_PROMPT.replace("{context}", _context())
+    prompt = _personalidad_bloque() + SUPER_PROMPT.replace("{context}", _context())
     text, error = _ctx["gemini"](prompt, message, history=_history(6))
     if error:
         return jsonify({"ok": False, "message": error}), 502

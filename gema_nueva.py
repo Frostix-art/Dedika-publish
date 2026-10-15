@@ -340,7 +340,7 @@ def conv_message(cid):
             if notas:
                 bloque = "\n\nREGLAS PERMANENTES DEL USUARIO (cúmplelas siempre, salvo que pida lo contrario):\n" + \
                          "\n".join("- " + n["text"] for n in notas)
-            prompt = sg.SUPER_PROMPT.replace("{context}", sg._context() + bloque)
+            prompt = sg._personalidad_bloque() + sg.SUPER_PROMPT.replace("{context}", sg._context() + bloque)
             salida, error = _ctx["gemini"](prompt, texto, history=historial)
             if error:
                 return jsonify({"error": error}), 502
