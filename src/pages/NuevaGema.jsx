@@ -1109,11 +1109,11 @@ function PlanCard({ plan, dryRun, onConfirm, activeJob, onRetryStep }) {
                   </span>
                   <span className="font-medium text-[#e3e3e3]">{st.pagina}</span>
                   {st.content_type === 'historia' && (
-                    <span className="text-[10px] text-[#c2e7ff]">Historia{st.story_media_type ? ` (${st.story_media_type})` : ''}</span>
+                    <span className="text-[10px] text-[#c2e7ff]">📸 Historia{st.story_media_type ? ` (${st.story_media_type})` : ''}</span>
                   )}
                   {st.collab_page_name && (
                     <span className="text-[10px] text-[#fdd663]">
-                      + Colaboración: {st.collab_page_name}
+                      🤝 Reel con colaborador: {st.collab_page_name}
                     </span>
                   )}
                 </div>
