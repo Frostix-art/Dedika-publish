@@ -1257,7 +1257,7 @@ def super_chat():
     if not message:
         return jsonify({"ok": False, "message": "Mensaje vacío."}), 400
     prompt = SUPER_PROMPT.replace("{context}", _context())
-    text, error = _ctx["gemini"](prompt, message, history=_history(10))
+    text, error = _ctx["gemini"](prompt, message, history=_history(6))
     if error:
         return jsonify({"ok": False, "message": error}), 502
     reply, plan, cancel = parse_reply(text)

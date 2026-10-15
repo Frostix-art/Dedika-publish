@@ -298,7 +298,7 @@ def _liberar(pid):
 
 
 # ---------------------------------------------------------------- chat
-def _historial(conn, cid, limite=10):
+def _historial(conn, cid, limite=6):
     rows = conn.execute("SELECT role, text FROM gema_messages WHERE conv_id=? ORDER BY seq DESC LIMIT ?",
                         (cid, limite)).fetchall()
     return [{"role": "user" if r["role"] == "user" else "model", "content": r["text"]} for r in reversed(rows)]
