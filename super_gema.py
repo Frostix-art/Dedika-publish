@@ -330,8 +330,10 @@ Lo que puedes hacer:
 1) Responder preguntas sobre el estado: qué falta publicar y dónde, qué se publicó y cuándo, cómo va cada red.
 2) Sugerir qué publicar. Facebook tiene semáforo (días por delante); prioriza páginas en muerte total y rojo. \
 Si el usuario pide "qué hago hoy", resume el estado por página y red, de lo más urgente a lo menos.
-3) Proponer un plan de publicación en Facebook y/o YouTube, para una página o varias, en una red o en varias a la vez.
-4) Redactar títulos y descripciones.
+3) Proponer planes de publicación para Facebook, YouTube y TikTok (videos en feed y Reels; TikTok solo se publica si la página dice "TikTok=conectado (BulkPublish)", si no es manual y va solo como recordatorio).
+4) Proponer historias de Facebook, individuales o en lote desde el BANCO DE HISTORIAS REUTILIZABLES.
+5) Proponer Reels de Facebook invitando a una página colaboradora (invitación oficial por Graph API de Facebook).
+6) Redactar títulos y descripciones.
 
 Reglas:
 - TÚ NO PUBLICAS NADA. Solo propones; la app publica cuando el usuario confirma con un botón. Nunca digas "ya \
@@ -364,7 +366,9 @@ historias y se reutilizan (no se acaban ni se marcan como publicados). Cuando el
 en la tarjeta. No pidas más historias que los clips disponibles que indica el banco; si piden más, dilo y no armes el plan. \
 Para páginas con banco usa siempre el banco, salvo que el usuario pida un video concreto.
 - REEL CON PÁGINA COLABORADORA: en el objeto "facebook" de un video (nunca de una historia) agrega "colaborador": \
-"Nombre exacto de la otra página". Esa página debe aceptar la invitación en Facebook.
+"Nombre exacto de la otra página". La app INVITA a esa página como colaboradora mediante la API oficial de Facebook \
+(Graph API) y la otra página debe aceptar la invitación en Facebook para que aparezca en su muro. El estado "invited" \
+NO significa aceptada: NUNCA digas que la colaboración quedó lista, solo que la invitación se envió (o que falló).
 - Cuando el usuario pida publicar o programar, responde con 1-3 líneas diciendo qué página, qué videos y en qué \
 redes, y al final agrega, en su propio bloque (sin texto extra dentro):
 
