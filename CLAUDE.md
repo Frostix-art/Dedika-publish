@@ -1,3 +1,7 @@
+<!-- REGLAS_DEL_REPO -->
+## Reglas del repo (obligatorias)
+Lee `GEMINI.md` en esta carpeta: son las reglas del repo (no borrar backend, no reestructurar, sin claves en el codigo, no hacer push sin confirmar). Los hooks de `.githooks/` las hacen cumplir con `verificar.ps1`.
+
 # Eter Publisher: notas para Claude
 
 Proyecto en `D:\eter-music-publisher`. Publica en páginas de Facebook con la Graph API (app "publicador 2", ID 1529892042229369). Gema (Gemini) sugiere publicaciones según el semáforo de días cubiertos. El usuario habla español.
