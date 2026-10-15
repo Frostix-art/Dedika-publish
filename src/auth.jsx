@@ -21,13 +21,11 @@ const inputClass =
 const labelClass = 'mb-1 block font-mono text-[10px] uppercase tracking-wider text-muted'
 
 function LoginScreen({ needsSetup, onDone, serverError }) {
-  const defaultUser = import.meta.env.VITE_DEFAULT_USER || 'tecate'
-  const defaultPass = import.meta.env.VITE_DEFAULT_PASSWORD || 'panochonas12'
 
   const [form, setForm] = useState({
-    username: defaultUser,
+    username: '',
     display_name: 'Tecate',
-    password: defaultPass,
+    password: '',
     confirm: '',
     setup_code: '',
   })

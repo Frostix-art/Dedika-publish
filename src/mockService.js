@@ -1497,9 +1497,13 @@ class MockBackend {
   }
 }
 
+// Los datos simulados SOLO se usan si se compila con VITE_USE_MOCK=true.
+// Por defecto (producción y uso real) todo va al backend de verdad.
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
+
 export async function appFetch(input, init) {
   const url = typeof input === 'string' ? input : input?.url || ''
-  if (url.includes('/api/')) {
+  if (USE_MOCK && url.includes('/api/')) {
     const handled = mockBackend.handle(url, init)
     if (handled) {
       return new Response(JSON.stringify(handled.data), {
@@ -1512,6 +1516,7 @@ export async function appFetch(input, init) {
 }
 
 export function initMockFetchInterceptor() {
+  if (!USE_MOCK) return
   try {
     Object.defineProperty(window, 'fetch', {
       value: appFetch,
