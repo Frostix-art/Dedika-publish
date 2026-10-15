@@ -23,11 +23,12 @@ import {
   Activity,
   Bot,
   ShieldCheck,
+  RefreshCw,
 } from 'lucide-react'
 import { useAuth } from './auth.jsx'
 import Equipo from './pages/Equipo.jsx'
 import Configuracion from './pages/Configuracion.jsx'
-import { getTokensStatus, getGlobalEvaluation } from './api.js'
+import { getTokensStatus, getGlobalEvaluation, syncLibraryDrive } from './api.js'
 import PublicarGlobal from './pages/PublicarGlobal.jsx'
 import CalendarioGlobal from './pages/CalendarioGlobal.jsx'
 import BibliotecaGlobal from './pages/BibliotecaGlobal.jsx'
@@ -103,6 +104,28 @@ export default function App() {
   const isGema = pathname === '/' || pathname === '/gema'
   const [badTokens, setBadTokens] = useState([])
   const [dismissed, setDismissed] = useState(false)
+  const [scanning, setScanning] = useState(false)
+  const [scanMsg, setScanMsg] = useState('')
+  const [pageKey, setPageKey] = useState(0)
+
+  // Lee Drive ahora (sin esperar el ciclo de 5 minutos). En la pantalla de Gema no se
+  // recarga la pagina para no perder la conversacion; en las demas se recarga para ver lo nuevo.
+  const leerDrive = async () => {
+    setScanning(true)
+    setScanMsg('')
+    try {
+      const r = await syncLibraryDrive()
+      setScanMsg(r.message || (r.nuevos || r.actualizados
+        ? `Drive leido: ${r.nuevos} nuevo(s), ${r.actualizados} actualizado(s)`
+        : 'Drive leido: sin videos nuevos'))
+      if (!isGema) setPageKey((k) => k + 1)
+    } catch (err) {
+      setScanMsg(err.message || 'No se pudo leer Drive')
+    } finally {
+      setScanning(false)
+      window.setTimeout(() => setScanMsg(''), 10000)
+    }
+  }
   const { user, logout } = useAuth()
   const initials = (user?.display_name || user?.username || '?')
     .split(/\s+/)
@@ -203,6 +226,22 @@ export default function App() {
                 <span>Salud</span>
               </NavLink>
 
+              {scanMsg && (
+                <span title={scanMsg} className="hidden max-w-[260px] truncate font-mono text-[10px] text-amber-dim md:inline">
+                  {scanMsg}
+                </span>
+              )}
+
+              <button
+                onClick={leerDrive}
+                disabled={scanning}
+                title="Lee Drive ahora, sin esperar los 5 minutos del escaneo automatico"
+                className="flex items-center gap-1.5 rounded-full border border-panel-line px-3 py-1 font-mono text-xs text-muted transition hover:text-paper disabled:opacity-50"
+              >
+                <RefreshCw size={13} className={scanning ? 'animate-spin text-amber' : ''} />
+                <span className="hidden sm:inline">{scanning ? 'Leyendo...' : 'Leer Drive'}</span>
+              </button>
+
               <NotificationBell />
 
               <NavLink
@@ -265,7 +304,7 @@ export default function App() {
 
           {!isGema && <HistoriasVencidas />}
 
-          <Routes>
+          <Routes key={pageKey}>
             <Route path="/" element={<NuevaGema />} />
             <Route path="/gema" element={<NuevaGema />} />
             <Route path="/salud" element={<Salud />} />
