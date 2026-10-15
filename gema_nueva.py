@@ -250,7 +250,8 @@ def _plan_a_pasos(plan):
                 f = it["facebook"]
                 st.update(description=f["description"], content_type=f.get("content_type"), mode=f["mode"],
                           scheduled_at=f["scheduled_at"] if f["mode"] != "now" else None,
-                          collab_page_name=f.get("colaborador"), story_media_type=f.get("story_media_type"))
+                          collab_page_name=f.get("colaborador"), story_media_type=f.get("story_media_type"),
+                          banco=bool(f.get("banco")))
             elif red == "youtube":
                 y = it["youtube"]
                 st.update(title=y["title"], description=y["description"], tags=y.get("tags"),
