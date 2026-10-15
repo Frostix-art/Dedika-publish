@@ -2,6 +2,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Sparkles, LibraryBig, CalendarDays, Send, ChartNoAxesCombined, GitCompareArrows } from 'lucide-react'
 import PageHeader, { EmbeddedContext } from '../PageHeader.jsx'
 import Asistente from './Asistente.jsx'
+import { MOSTRAR_GEMAS_VIEJAS } from '../config.js'
 import Biblioteca from './Biblioteca.jsx'
 import Calendar from './Calendar.jsx'
 import Publish from './Publish.jsx'
@@ -11,7 +12,7 @@ import Comparador from './Comparador.jsx'
 // Todo lo de Facebook en un solo lugar. Cada pestaña lee y escribe SOLO datos de Facebook,
 // y la Gema de aquí publica solo en Facebook.
 const TABS = [
-  ['gema', 'Gema', Sparkles, Asistente],
+  ...(MOSTRAR_GEMAS_VIEJAS ? [['gema', 'Gema', Sparkles, Asistente]] : []),
   ['biblioteca', 'Biblioteca', LibraryBig, Biblioteca],
   ['calendario', 'Calendario', CalendarDays, Calendar],
   ['publicar', 'Publicar', Send, Publish],
