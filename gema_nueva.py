@@ -786,7 +786,7 @@ def _coherencia():
             except Exception as exc:  # noqa: BLE001
                 problemas.append("No pude revisar una tabla: %s" % exc)
         try:
-            limite = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 7200))
+            limite = (sg.reloj.ahora_local() - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S")
             for r in conn.execute("SELECT id FROM super_yt_queue WHERE status='programado' AND due < ?",
                                   (limite,)).fetchall():
                 problemas.append("Una subida de YouTube (cola #%s) lleva más de 2 h vencida sin subirse." % r["id"])

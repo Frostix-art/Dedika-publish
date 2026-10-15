@@ -741,7 +741,7 @@ def _check_plan(raw):
                 except (TypeError, ValueError):
                     problems.append("la hora de YouTube de «%s» no es válida" % archivo)
                     continue
-                if yt_when <= time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() + 60)):
+                if yt_when <= (reloj.ahora_local() + timedelta(seconds=60)).strftime("%Y-%m-%dT%H:%M:%S"):
                     problems.append("la hora de YouTube de «%s» ya pasó o es demasiado cercana" % archivo)
                     continue
             if not yt_when:
@@ -1428,7 +1428,7 @@ def _queue_run(row):
 def _queue_tick():
     conn = _ctx["get_db"]()
     rows = conn.execute("SELECT * FROM super_yt_queue WHERE status='programado' AND due<=? ORDER BY due",
-                        (time.strftime("%Y-%m-%dT%H:%M:%S"),)).fetchall()
+                        (reloj.ahora_local().strftime("%Y-%m-%dT%H:%M:%S"),)).fetchall()
     conn.close()
     for row in rows:
         _queue_run(row)
@@ -1606,7 +1606,7 @@ def _run(jid, plan):
                     st.update(state="error", message="No pude cancelar la programación anterior, así que no lo subí "
                               "(para no duplicarlo): %s" % bloqueado)
                     continue
-                if when and when > time.strftime("%Y-%m-%dT%H:%M:%S"):
+                if when and when > reloj.ahora_local().strftime("%Y-%m-%dT%H:%M:%S"):
                     # Programado: queda guardado en la cola de la app y se sube y publica a esa hora.
                     _queue_add(it, y, when)
                     st.update(state="listo", progress=100,
