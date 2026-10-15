@@ -386,6 +386,36 @@ def programar(cuenta_id, archivo, caption="", privacy=None, cuando=None, forzar=
     return pid, None
 
 
+def programada_para(cuenta_id, archivo):
+    """Hora (texto) de la publicacion que este video tiene programada en la cuenta, o None."""
+    conn = _ctx["get_db"]()
+    try:
+        r = conn.execute("SELECT programada_para FROM tiktok_bp_posts WHERE cuenta_id=? AND archivo=? "
+                         "AND estado IN ('programado','vencido') ORDER BY id DESC", (cuenta_id, archivo)).fetchone()
+    finally:
+        conn.close()
+    return str(r["programada_para"]).replace("T", " ")[:16] if r and r["programada_para"] else None
+
+
+def cancelar_programadas(cuenta_id, archivo):
+    """El usuario volvio a pedir un video que ya estaba programado en esta cuenta: esa programacion se cancela
+    para que la nueva la REEMPLACE (sin duplicar). Devuelve cuantas cancelo."""
+    with _claim:
+        conn = _ctx["get_db"]()
+        try:
+            filas = conn.execute("SELECT id, clave FROM tiktok_bp_posts WHERE cuenta_id=? AND archivo=? "
+                                 "AND estado IN ('programado','vencido')", (cuenta_id, archivo)).fetchall()
+            for r in filas:
+                conn.execute("UPDATE tiktok_bp_posts SET estado='cancelado', mensaje='Reemplazado por una nueva "
+                             "publicacion.' WHERE id=?", (r["id"],))
+            conn.commit()
+        finally:
+            conn.close()
+    if filas:
+        _registrar(filas[0]["clave"], archivo, "pendiente")
+    return len(filas)
+
+
 _visto = {}  # id -> (primera vez que se vio 'publicando', ultima consulta)
 
 
