@@ -98,8 +98,20 @@ def cuenta_de_pagina(clave):
     """Cuenta activa de TikTok enlazada a una pagina del registro (o None)."""
     conn = _ctx["get_db"]()
     try:
-        return conn.execute("SELECT * FROM tiktok_bp_cuentas WHERE clave=? AND activa=1 ORDER BY id LIMIT 1",
-                            (clave,)).fetchone()
+        c = conn.execute("SELECT * FROM tiktok_bp_cuentas WHERE clave=? AND activa=1 ORDER BY id LIMIT 1",
+                         (clave,)).fetchone()
+        if c:
+            return c
+        # Respaldo: la misma pagina puede estar registrada dos veces con claves distintas pero igual nombre;
+        # la cuenta enlazada a esa gemela tambien es de esta pagina.
+        paginas = reg.cargar_paginas()
+        mio = reg.slug((paginas.get(clave) or {}).get("nombre", ""))
+        if not mio or mio == "video":  # slug("") devuelve "video"
+            return None
+        for r in conn.execute("SELECT * FROM tiktok_bp_cuentas WHERE activa=1 AND clave IS NOT NULL AND clave<>'' ORDER BY id").fetchall():
+            if reg.slug((paginas.get(r["clave"]) or {}).get("nombre", "")) == mio:
+                return r
+        return None
     finally:
         conn.close()
 

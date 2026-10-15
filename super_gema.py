@@ -342,6 +342,7 @@ dudó que saliera), pon "reintentar": true en su objeto "tiktok": se salta el l�
 Nunca bloquees ni rechaces un reintento que el usuario pide, aunque el intento anterior haya dado error; la app lo intenta \
 y si falla otra vez, muestra el error. Sin que lo pida, "reintentar" es false. Si la página NO dice "conectado", TikTok sigue siendo MANUAL: \
 inclúyelo en "redes" solo como recordatorio, sin objeto "tiktok", y nunca prometas publicarlo.
+- LA PALABRA DEL USUARIO MANDA SOBRE EL REGISTRO: el estado "publicado / subido / programado" de arriba es solo un registro y puede estar desactualizado (el usuario pudo borrar el video de la red, algo falló, etc.). Si el usuario dice que un video NO se publicó, que lo borró, que "no salió", o pide "vuelve a subirlo", "súbelo otra vez" o "repítelo", créele: pon "reintentar": true en ese elemento del plan (vale para todas sus redes; también puede ir dentro de "facebook", "youtube" o "tiktok" para una sola red). La app entonces se salta los avisos de "ya publicado" y lo vuelve a subir. NUNCA le pidas "marcarlo como no publicado", NUNCA canceles ni rechaces el plan porque el registro diga que ya está publicado cuando el usuario pide repetirlo, y no discutas: di en una línea que lo vuelves a subir aunque el registro lo tuviera como publicado. Excepción: si el video está PROGRAMADO (todavía no salió), repetirlo lo duplicaría: dile que primero hay que cancelar esa programación y ofrécete a dejarla lista para confirmar. Sin que el usuario lo pida, "reintentar" es false.
 - Usa SOLO videos de la lista y la página exacta bajo la que aparecen. Cada video tiene un "codigo" fijo (por ejemplo \
 CE-014): identifícalo SIEMPRE por su código, cópialo tal cual de la lista, y pon también el nombre de archivo. Si el \
 usuario dice "el video 14 de Cine Express" o "CE-014", busca ese código en la lista de esa página. No propongas una \
@@ -644,6 +645,7 @@ def _check_plan(raw):
             problems.append("«%s» no tiene redes" % archivo)
             continue
         ok = {"archivo": archivo, "pagina": cp.get("nombre", clave), "clave": clave, "redes": redes}
+        forzar = bool(item.get("reintentar"))  # el usuario pidio repetirlo: su palabra manda sobre el registro
 
         if "facebook" in redes:
             f = item.get("facebook") or {}
@@ -658,7 +660,11 @@ def _check_plan(raw):
             if not row:
                 problems.append("«%s» no está en la biblioteca de Facebook de %s" % (archivo, cp.get("nombre", clave)))
                 continue
-            if row["status"] not in ("pendiente", "fallido"):
+            forzar_fb = bool(forzar or f.get("reintentar"))
+            if forzar_fb and row["status"] == "programado":
+                problems.append("«%s» está PROGRAMADO en Facebook: primero hay que cancelar esa programación (pídemelo y la dejo lista para confirmar) y después lo vuelvo a subir" % archivo)
+                continue
+            if row["status"] not in ("pendiente", "fallido") and not (forzar_fb and row["status"] == "publicado"):
                 problems.append("«%s» ya está programado o publicado en Facebook" % archivo)
                 continue
             if mode == "later":
@@ -680,7 +686,7 @@ def _check_plan(raw):
                 problems.append("«%s»: solo los videos (Reels) admiten página colaboradora" % archivo)
                 continue
             ok["facebook"] = {"media_id": row["id"], "content_type": ct, "story_media_type": smt, "mode": mode,
-                              "scheduled_at": when, "colaborador": colab,
+                              "scheduled_at": when, "colaborador": colab, "reintentar": forzar_fb,
                               "description": "" if ct == "historia" else str(f.get("description") or "").strip()}
 
         if "youtube" in redes:
@@ -697,8 +703,11 @@ def _check_plan(raw):
             if not p:
                 problems.append("«%s» no está en la carpeta del canal «%s»" % (archivo, ch["title"]))
                 continue
-            if p["sent_count"]:
+            if p["sent_count"] and not (forzar or y.get("reintentar")):
                 problems.append("«%s» ya está subido a YouTube" % archivo)
+                continue
+            if (forzar or y.get("reintentar")) and ((vid or {}).get("youtube") or {}).get("estado") == "programado":
+                problems.append("«%s» está PROGRAMADO en YouTube: primero hay que cancelar esa programación (pídemelo y la dejo lista para confirmar) y después lo vuelvo a subir" % archivo)
                 continue
             yt_when = None
             # Si Facebook va programado y Gema no puso hora en YouTube, YouTube usa la misma hora:
@@ -724,7 +733,10 @@ def _check_plan(raw):
                              "privacy": "public" if yt_when else (y.get("privacidad") if y.get("privacidad") in PRIVACIES else "public"),
                              "tags": yt._clean_tags(y.get("tags")), "scheduled_at": yt_when}
         if "tiktok" in redes:
-            tk, err_tt = _check_tiktok(clave, archivo, vid, item.get("tiktok"), tt_dias)
+            t_in = item.get("tiktok")
+            if forzar and isinstance(t_in, dict):
+                t_in = dict(t_in, reintentar=True)
+            tk, err_tt = _check_tiktok(clave, archivo, vid, t_in, tt_dias)
             if err_tt:
                 problems.append(err_tt)
                 continue
@@ -1454,6 +1466,19 @@ def _run_tiktok(st, it):
                   "aparece en la lista de TikTok.")
 
 
+def _reponer_facebook(media_id):
+    """El usuario pidio repetir un video que el registro da por PUBLICADO: vuelve a 'pendiente' para poder
+    programarlo otra vez (su palabra manda sobre el registro). Los programados no se tocan: duplicarian."""
+    conn = _ctx["get_db"]()
+    try:
+        conn.execute("UPDATE media_library SET status='pendiente', scheduled_at=NULL, fb_post_id=NULL, "
+                     "publication_id=NULL, schedule_kind=NULL, error_message=NULL WHERE id=? AND status='publicado'",
+                     (media_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def _run(jid, plan):
     job = _jobs[jid]
     first_fb = True
@@ -1484,6 +1509,8 @@ def _run(jid, plan):
                         continue
                     creado = True
                     huerfano = media_id
+                if f.get("reintentar"):
+                    _reponer_facebook(media_id)
                 result, _code = _ctx["schedule_library_item"](
                     media_id, f["content_type"], f.get("story_media_type"), f["description"], f["mode"],
                     f["scheduled_at"], collab_page_name=f.get("colaborador"))
@@ -1545,6 +1572,25 @@ def _run(jid, plan):
                 except Exception:  # noqa: BLE001
                     pass
     job["done"] = True
+
+
+@bp.get("/api/super/diagnostico-tiktok")
+def super_diag_tiktok():
+    """Que ve Gema de TikTok en cada pagina (para depurar 'no detecta la cuenta conectada')."""
+    tb = _tb()
+    out = {"modulo_tiktok": bool(tb), "cuentas": [], "paginas": []}
+    if tb:
+        conn = _ctx["get_db"]()
+        try:
+            out["cuentas"] = [{"id": r["id"], "clave": r["clave"], "nombre": r["nombre"], "usuario": r["usuario"],
+                               "activa": r["activa"]} for r in conn.execute(
+                "SELECT id, clave, nombre, usuario, activa FROM tiktok_bp_cuentas ORDER BY id").fetchall()]
+        finally:
+            conn.close()
+    for k, cp in reg.cargar_paginas().items():
+        out["paginas"].append({"clave": k, "nombre": cp.get("nombre"), "biblioteca": cp.get("biblioteca"),
+                               "gema_la_ve": cp.get("biblioteca") != "propia", "tiktok": _tt_estado(k, cp)})
+    return jsonify(out)
 
 
 @bp.post("/api/super/apply")

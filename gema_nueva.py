@@ -458,7 +458,7 @@ def _validar(it, red):
             r = conn.execute("SELECT status FROM media_library WHERE id=?", (f["media_id"],)).fetchone()
         finally:
             conn.close()
-        if not r or r["status"] not in ("pendiente", "fallido"):
+        if not r or (r["status"] not in ("pendiente", "fallido") and not (f.get("reintentar") and r["status"] == "publicado")):
             return "Ese video ya no está pendiente en la biblioteca (¿ya se programó o publicó?)."
     if red == "tiktok" and it.get("tiktok"):
         t = it["tiktok"]
