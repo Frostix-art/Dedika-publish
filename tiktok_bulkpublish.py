@@ -331,8 +331,9 @@ def _tomar(post_id):
             conn.close()
 
 
-def programar(cuenta_id, archivo, caption="", privacy=None, cuando=None):
-    """Guarda una publicacion LOCAL. cuando=None -> se publica ya. Devuelve (id, error)."""
+def programar(cuenta_id, archivo, caption="", privacy=None, cuando=None, forzar=False):
+    """Guarda una publicacion LOCAL. cuando=None -> se publica ya. Devuelve (id, error).
+    forzar=True (el usuario pidio reintentar): se salta el limite de una por dia y el aviso de video repetido."""
     privacy = privacy if privacy in PRIVACIES else PRIVACIES[0]
     ahora = _now()
     if cuando:
@@ -351,11 +352,11 @@ def programar(cuenta_id, archivo, caption="", privacy=None, cuando=None):
             c = _cuenta(conn, cuenta_id)
             if not c or not c["activa"]:
                 return None, "Esa cuenta de TikTok no esta conectada."
-            if _usadas_dia(conn, cuenta_id, dia):
+            if not forzar and _usadas_dia(conn, cuenta_id, dia):
                 return None, "La cuenta ya tiene una publicacion el %s (solo se permite una por dia)." % dia
             marcas = ",".join("?" * len(OCUPAN_DIA))
-            if conn.execute("SELECT id FROM tiktok_bp_posts WHERE cuenta_id=? AND archivo=? AND estado IN (%s)" % marcas,
-                            [cuenta_id, archivo] + list(OCUPAN_DIA)).fetchone():
+            if not forzar and conn.execute("SELECT id FROM tiktok_bp_posts WHERE cuenta_id=? AND archivo=? AND estado IN (%s)" % marcas,
+                                           [cuenta_id, archivo] + list(OCUPAN_DIA)).fetchone():
                 return None, "«%s» ya salio o ya esta programado en esa cuenta de TikTok." % archivo
             cur = conn.execute(
                 "INSERT INTO tiktok_bp_posts (cuenta_id, clave, archivo, caption, privacy, programada_para, dia, estado, "
@@ -591,7 +592,8 @@ def api_programar():
         cuenta_id = c["id"] if c else None
     if not cuenta_id or not b.get("archivo"):
         return jsonify({"error": "Falta la cuenta y el video."}), 400
-    pid, err = programar(int(cuenta_id), str(b["archivo"]), b.get("caption") or "", b.get("privacy"), b.get("cuando"))
+    pid, err = programar(int(cuenta_id), str(b["archivo"]), b.get("caption") or "", b.get("privacy"), b.get("cuando"),
+                         forzar=bool(b.get("forzar")))
     if err:
         return jsonify({"error": err}), 400
     return jsonify({"ok": True, "id": pid})

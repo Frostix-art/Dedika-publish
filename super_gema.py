@@ -92,13 +92,111 @@ def _por_codigo(codigo):
     return None, None
 
 
+def _arch_key(nombre):
+    return " ".join(str(nombre or "").lower().split())
+
+
+def _estados_reales(clave):
+    """Lo que de verdad dicen las tablas de publicacion (no el JSON del registro, que se sincroniza con retraso):
+    Facebook desde la biblioteca y TikTok desde sus publicaciones. Devuelve {archivo_normalizado: {red: bloque}}."""
+    out = {}
+    try:
+        conn = _ctx["get_db"]()
+    except Exception:  # noqa: BLE001
+        return out
+    try:
+        try:
+            for r in conn.execute("SELECT page_name, file_name, status, published_at, scheduled_at FROM media_library "
+                                  "WHERE status IN ('publicado','programado')").fetchall():
+                if reg._clave_pagina(reg.RAIZ, r["page_name"]) != clave:
+                    continue
+                f = (r["published_at"] if r["status"] == "publicado" else r["scheduled_at"]) or ""
+                out.setdefault(_arch_key(r["file_name"]), {})["facebook"] = {
+                    "estado": r["status"], "fecha": str(f)[:16], "origen": "biblioteca"}
+        except Exception as exc:  # noqa: BLE001
+            print(f"[super gema] no pude leer la biblioteca de Facebook: {exc}")
+        try:
+            ch = _canal_de(clave)
+            if ch:
+                for r in conn.execute("SELECT file_name, message, finished_at FROM youtube_uploads "
+                                      "WHERE status='listo' AND video_id IS NOT NULL AND channel_id=?", (ch["channel_id"],)).fetchall():
+                    prog = "program" in str(r["message"] or "").lower()
+                    out.setdefault(_arch_key(r["file_name"]), {})["youtube"] = {
+                        "estado": "programado" if prog else "publicado", "fecha": str(r["finished_at"] or "")[:16], "origen": "youtube"}
+        except Exception as exc:  # noqa: BLE001
+            print(f"[super gema] no pude leer las subidas de YouTube: {exc}")
+        try:
+            for r in conn.execute("SELECT archivo, estado, programada_para, publicada FROM tiktok_bp_posts WHERE clave=? "
+                                  "AND estado IN ('publicado','programado','sin_confirmar','subiendo','publicando')",
+                                  (clave,)).fetchall():
+                est = {"publicado": "publicado", "programado": "programado"}.get(r["estado"], "sin_confirmar")
+                f = (r["publicada"] if est == "publicado" else r["programada_para"]) or ""
+                b = out.setdefault(_arch_key(r["archivo"]), {})
+                if (b.get("tiktok") or {}).get("estado") != "publicado":
+                    b["tiktok"] = {"estado": est, "fecha": str(f)[:16], "origen": "bulkpublish"}
+        except Exception:  # noqa: BLE001
+            pass  # la tabla de BulkPublish puede no existir todavia
+        try:
+            for r in conn.execute("SELECT file_name, page_name, finished_at FROM tiktok_drafts WHERE status='listo'").fetchall():
+                if reg._clave_pagina(reg.RAIZ, r["page_name"]) != clave:
+                    continue
+                b = out.setdefault(_arch_key(r["file_name"]), {})
+                b.setdefault("tiktok", {"estado": "manual", "fecha": str(r["finished_at"] or "")[:16], "origen": "borrador"})
+        except Exception:  # noqa: BLE001
+            pass
+    finally:
+        conn.close()
+    return out
+
+
 def _videos(clave):
     out = []
+    reales = _estados_reales(clave)
     for d in reg.listar(clave):
         if d.get("en_disco", True):
+            real = reales.get(_arch_key(d.get("archivo")))
+            if real:
+                d = dict(d)
+                for red, bloque in real.items():
+                    actual = (d.get(red) or {}).get("estado", "pendiente")
+                    # lo que la tabla dice que ya salio manda sobre un registro atrasado ("pendiente"/"fallido")
+                    if actual in ("pendiente", "fallido", "sin_cuenta"):
+                        d[red] = dict(d.get(red) or {}, estado=bloque["estado"], fecha=bloque["fecha"])
             out.append(d)
     out.sort(key=lambda d: yt._natural(d.get("archivo") or ""))
     return out
+
+
+@bp.get("/api/super/diagnostico-video")
+def diagnostico_video():
+    """Para depurar: que dice cada fuente de un video (?archivo=nombre.mp4). Solo lectura."""
+    q = _arch_key(request.args.get("archivo"))
+    if not q:
+        return jsonify({"error": "Falta ?archivo=nombre.mp4"}), 400
+    res = {"archivo": q, "registro": [], "biblioteca_facebook": [], "tiktok_bulkpublish": [], "tiktok_borradores": [], "youtube_subidas": [], "gema_ve": []}
+    for clave, cp in _paginas():
+        reales = _estados_reales(clave)
+        for d in reg.listar(clave):
+            if q in _arch_key(d.get("archivo")):
+                res["registro"].append({"pagina": clave, "codigo": d.get("codigo"), "archivo": d.get("archivo"),
+                                        "en_disco": d.get("en_disco", True), **{r: (d.get(r) or {}).get("estado") for r in reg.REDES}})
+                res["gema_ve"].append({"pagina": clave, "archivo": d.get("archivo"), "fuentes_reales": reales.get(_arch_key(d.get("archivo")))})
+    conn = _ctx["get_db"]()
+    try:
+        like = "%" + q.replace(" ", "%") + "%"
+        for tabla, sql, clave_res in (
+            ("media_library", "SELECT id, page_name, file_name, status, published_at, scheduled_at, fb_post_id, relative_path FROM media_library WHERE lower(file_name) LIKE ?", "biblioteca_facebook"),
+            ("tiktok_bp_posts", "SELECT id, clave, archivo, estado, programada_para, publicada, mensaje FROM tiktok_bp_posts WHERE lower(archivo) LIKE ?", "tiktok_bulkpublish"),
+            ("tiktok_drafts", "SELECT id, page_name, file_name, status, message, created_at FROM tiktok_drafts WHERE lower(file_name) LIKE ?", "tiktok_borradores"),
+            ("youtube_uploads", "SELECT id, channel_title, file_name, status, video_id, privacy, message, finished_at FROM youtube_uploads WHERE lower(file_name) LIKE ?", "youtube_subidas"),
+        ):
+            try:
+                res[clave_res] = [dict(r) for r in conn.execute(sql, (like,)).fetchall()]
+            except Exception as exc:  # noqa: BLE001
+                res[clave_res] = ["error: %s" % exc]
+    finally:
+        conn.close()
+    return jsonify(res)
 
 
 def _canal_de(clave):
@@ -238,7 +336,10 @@ publiqué"; di que dejaste la propuesta lista.
 - TikTok: si arriba la página dice "TikTok=conectado (BulkPublish)", la app SÍ lo publica: inclúyelo en "redes" con su \
 objeto "tiktok". La programación queda guardada en la app (nunca dentro de TikTok) y se publica sola a su hora. Cada \
 cuenta de TikTok admite UNA sola publicación por día: el estado de arriba dice qué cuentas ya usaron su día; no propongas \
-una segunda para el mismo día ni para una cuenta ocupada. Si la página NO dice "conectado", TikTok sigue siendo MANUAL: \
+una segunda para el mismo día ni para una cuenta ocupada. REINTENTAR: si el usuario pide expresamente volver a publicar un video en TikTok (porque falló, quedó sin confirmar o \
+dudó que saliera), pon "reintentar": true en su objeto "tiktok": se salta el límite de una por día y el aviso de «ya publicado». \
+Nunca bloquees ni rechaces un reintento que el usuario pide, aunque el intento anterior haya dado error; la app lo intenta \
+y si falla otra vez, muestra el error. Sin que lo pida, "reintentar" es false. Si la página NO dice "conectado", TikTok sigue siendo MANUAL: \
 inclúyelo en "redes" solo como recordatorio, sin objeto "tiktok", y nunca prometas publicarlo.
 - Usa SOLO videos de la lista y la página exacta bajo la que aparecen. Cada video tiene un "codigo" fijo (por ejemplo \
 CE-014): identifícalo SIEMPRE por su código, cópialo tal cual de la lista, y pon también el nombre de archivo. Si el \
@@ -266,7 +367,7 @@ redes, y al final agrega, en su propio bloque (sin texto extra dentro):
 [{"codigo": "CE-014", "archivo": "nombre.mp4", "pagina": "Nombre exacto de la página", "redes": ["facebook", "youtube", "tiktok"], \
 "facebook": {"mode": "later", "scheduled_at": "2026-10-12T17:07:00", "description": "texto"}, \
 "youtube": {"titulo": "Título", "description": "Descripción", "privacidad": "public", "tags": ["tag1"], "scheduled_at": null}, \
-"tiktok": {"mode": "later", "scheduled_at": "2026-10-12T13:41:00", "caption": "texto"}}]
+"tiktok": {"mode": "later", "scheduled_at": "2026-10-12T13:41:00", "caption": "texto", "reintentar": false}}]
 </SUPER_PLAN>
 
   - "redes" lista solo las redes de ese video. Incluye el objeto "facebook" solo si "facebook" está en "redes", y \
@@ -423,7 +524,8 @@ def _check_tiktok(clave, archivo, vid, t, tt_dias):
     if not c:
         return None, None
     t = t if isinstance(t, dict) else {}
-    if ((vid or {}).get("tiktok") or {}).get("estado") in ("publicado", "manual", "programado"):
+    retry = bool(t.get("reintentar"))  # el usuario pidio expresamente repetirlo (fallo, sin confirmar, etc.)
+    if not retry and ((vid or {}).get("tiktok") or {}).get("estado") in ("publicado", "manual", "programado"):
         return None, "«%s» ya está publicado o programado en TikTok" % archivo
     mode = "now" if t.get("mode") == "now" else "later"
     ahora = tb._now()
@@ -438,14 +540,15 @@ def _check_tiktok(clave, archivo, vid, t, tt_dias):
             return None, "la hora de TikTok de «%s» ya pasó o es demasiado cercana" % archivo
         when = tb._iso(dt)
     dia = dt.strftime("%Y-%m-%d")
-    if (c["id"], dia) in tt_dias:
+    if not retry and (c["id"], dia) in tt_dias:
         return None, "el plan trae dos videos de TikTok para «%s» el %s (solo se permite uno por día)" % (c["nombre"], dia)
-    if not tb.estado_dia(c["id"], dia)["libre"]:
+    if not retry and not tb.estado_dia(c["id"], dia)["libre"]:
         return None, "la cuenta de TikTok «%s» ya tiene su publicación del %s (solo se permite una por día)" % (c["nombre"], dia)
     tt_dias.add((c["id"], dia))
     return {"cuenta_id": c["id"], "cuenta": c["nombre"], "mode": mode, "scheduled_at": when,
             "caption": yt._clean_text(t.get("caption") or t.get("description"), tb.CAPTION_MAX),
-            "privacy": t.get("privacy") if t.get("privacy") in tb.PRIVACIES else tb.PRIVACIES[0]}, None
+            "privacy": t.get("privacy") if t.get("privacy") in tb.PRIVACIES else tb.PRIVACIES[0],
+            "reintentar": retry}, None
 
 
 def _check_banco(conn, accounts, item, usados, problems):
@@ -668,7 +771,7 @@ def _display(plan):
         if "tiktok" in it:
             t = it["tiktok"]
             d["tiktok"] = {"cuenta": t["cuenta"], "mode": t["mode"], "scheduled_at": t["scheduled_at"],
-                           "caption": t["caption"]}
+                           "caption": t["caption"], "reintentar": bool(t.get("reintentar"))}
         out.append(d)
     return out
 
@@ -1335,7 +1438,8 @@ def _run_tiktok(st, it):
         if not tb:
             st.update(state="error", message="El módulo de TikTok no está disponible.")
             return
-        _pid, err = tb.programar(t["cuenta_id"], it["archivo"], t["caption"], t["privacy"], t["scheduled_at"])
+        _pid, err = tb.programar(t["cuenta_id"], it["archivo"], t["caption"], t["privacy"], t["scheduled_at"],
+                                 forzar=bool(t.get("reintentar")))
     except Exception as exc:  # noqa: BLE001
         st.update(state="error", message=str(exc))
         return

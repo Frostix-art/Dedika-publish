@@ -466,7 +466,7 @@ def _validar(it, red):
         if not tb:
             return "El módulo de TikTok no está disponible."
         dia = str(t["scheduled_at"] or tb._iso(tb._now()))[:10]
-        if not tb.estado_dia(t["cuenta_id"], dia)["libre"]:
+        if not t.get("reintentar") and not tb.estado_dia(t["cuenta_id"], dia)["libre"]:
             return "La cuenta de TikTok «%s» ya tiene su publicación del %s (solo se permite una por día)." % (t["cuenta"], dia)
     return None
 
