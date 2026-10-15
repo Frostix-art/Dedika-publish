@@ -261,6 +261,9 @@ def _plan_a_pasos(plan):
                           scheduled_at=t["scheduled_at"] if t["mode"] != "now" else None, tiktok_cuenta=t["cuenta"])
             else:
                 st.update(manual_reminder=True)
+                cap = (it.get("tiktok_manual") or {}).get("caption")
+                if cap:
+                    st.update(description=cap)
             pasos.append(st)
     return pasos, mapa
 
@@ -495,7 +498,7 @@ def _ejecutar_real(jid, plan, filas):
         tt = r["red"] == "tiktok" and not it.get("tiktok")
         pasos.append({"item": r["item"], "archivo": it["archivo"], "pagina": it["pagina"], "clave": it["clave"],
                       "red": r["red"], "state": "manual" if tt else "espera", "progress": 0, "url": None,
-                      "message": "Súbelo tú a TikTok (esta página no tiene cuenta conectada por BulkPublish)." if tt else ""})
+                      "message": sg.mensaje_tiktok_manual(it)})
     sjid = secrets.token_hex(6)
     sg._jobs[sjid] = {"steps": pasos, "done": False}
     hilo = threading.Thread(target=sg._run, args=(sjid, plan), daemon=True)
@@ -562,6 +565,13 @@ def _aplicar_ediciones(plan, mapa, pasos_ui):
                 if len(desc) > 5000:
                     return "La descripción de YouTube no puede pasar de 5000 caracteres."
                 it["youtube"]["description"] = desc.strip()
+        elif ref[1] == "tiktok" and isinstance(desc, str):
+            if len(desc) > 2200:
+                return "La descripci\u00f3n de TikTok no puede pasar de 2200 caracteres."
+            if it.get("tiktok"):
+                it["tiktok"]["caption"] = desc.strip()
+            else:
+                it["tiktok_manual"] = {"caption": desc.strip()}
     return None
 
 

@@ -983,7 +983,8 @@ function PlanCard({ plan, dryRun, onConfirm, activeJob, onRetryStep }) {
       {/* Lista de Pasos editables */}
       <div className="mt-4 space-y-3">
         {steps.map((st, idx) => {
-          const cfg = RED_ICONS[st.red] || RED_ICONS.facebook
+          const cfg0 = RED_ICONS[st.red] || RED_ICONS.facebook
+          const cfg = st.red === 'tiktok' && st.tiktok_cuenta ? { ...cfg0, label: 'TikTok' } : cfg0
           const Icon = cfg.icon
           const jobStep = activeJob?.steps?.find((js) => js.id === `step_${idx + 1}`)
 

@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ThumbsUp, CirclePlay as Youtube, Music2, Link2, Unlink, RefreshCw, Check, KeyRound } from 'lucide-react'
+import { ThumbsUp, CirclePlay as Youtube, Music2, Link2, Unlink, RefreshCw, Check, KeyRound, Trash2 } from 'lucide-react'
 import PageHeader from '../PageHeader.jsx'
-import { getPaginas, enlazarPagina, loginRedParaPagina, conectarTikTokApi, enlazarTikTokApi } from '../api.js'
+import { getPaginas, enlazarPagina, loginRedParaPagina, conectarTikTokApi, enlazarTikTokApi, borrarCredencialesTikTok } from '../api.js'
 
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-panel-line px-3 py-1.5 font-grot text-xs font-bold hover:border-aqua hover:text-aqua disabled:opacity-50'
 const btnMain = 'inline-flex items-center gap-1.5 rounded-lg bg-aqua px-3 py-1.5 font-grot text-xs font-bold text-black hover:opacity-90 disabled:opacity-50'
 
 // TikTok se conecta con la API key de BulkPublish: al pulsar Conectar / Cambiar cuenta se pide la key en la misma tarjeta.
-function Red({ red, label, Icon, cuenta, sugerido, libres, clave, busy, onConectar, onEnlazar, onGuardarKey }) {
+function Red({ red, label, Icon, cuenta, sugerido, libres, clave, busy, onConectar, onEnlazar, onGuardarKey, onBorrar }) {
   const [elegida, setElegida] = useState('')
   const [pidiendo, setPidiendo] = useState(false)
   const [key, setKey] = useState('')
@@ -51,6 +51,7 @@ function Red({ red, label, Icon, cuenta, sugerido, libres, clave, busy, onConect
             {sugerido && <button className={btnMain} disabled={busy} onClick={() => onEnlazar(red, clave, cuenta.id)}><Check size={12} /> Confirmar enlace</button>}
             <button className={btn} disabled={busy} onClick={iniciar}><RefreshCw size={12} /> {reconectar && !porApi ? 'Reconectar' : 'Cambiar cuenta'}</button>
             {!sugerido && <button className={btn} disabled={busy} onClick={() => onEnlazar(red, clave, null, cuenta)}><Unlink size={12} /> Desenlazar</button>}
+            {porApi && onBorrar && <button className={btn + ' hover:!border-red-400 hover:!text-red-300'} disabled={busy} onClick={() => onBorrar(clave, cuenta)}><Trash2 size={12} /> Borrar credenciales</button>}
           </div>
           {formKey}
         </div>
@@ -101,6 +102,16 @@ export default function Paginas() {
     } catch (e) { setMsg({ type: 'error', text: e.message }) }
     setBusy(false)
   }
+  async function borrarCreds(clave, cuenta) {
+    const que = cuenta.bp ? 'la API key de esta cuenta y cancelara sus publicaciones programadas' : 'los tokens del sistema anterior de esta cuenta'
+    if (!window.confirm(`Se borraran ${que}. Despues podras conectar una API key nueva. ¿Continuar?`)) return
+    setBusy(true); setMsg(null)
+    try {
+      await borrarCredencialesTikTok(clave, String(cuenta.id))
+      setMsg({ type: 'ok', text: 'Credenciales borradas. Ya puedes conectar la API key nueva.' }); await load()
+    } catch (e) { setMsg({ type: 'error', text: e.message }) }
+    setBusy(false)
+  }
   async function guardarKey(clave, apiKey, reemplazar) {
     setBusy(true); setMsg(null)
     try {
@@ -136,7 +147,7 @@ export default function Paginas() {
                 cuenta={norm(p.youtube.canal)} sugerido={p.youtube.sugerido} libres={data.libres.youtube} onConectar={conectar} onEnlazar={enlazar} />
               <Red red="tiktok" label="TikTok" Icon={Music2} clave={p.clave} busy={busy || !p.clave}
                 cuenta={norm(p.tiktok.cuenta)} sugerido={p.tiktok.sugerido} libres={data.libres.tiktok.map((c) => ({ id: c.open_id, nombre: c.nombre }))}
-                onConectar={conectar} onEnlazar={enlazar} onGuardarKey={guardarKey} />
+                onConectar={conectar} onEnlazar={enlazar} onGuardarKey={guardarKey} onBorrar={borrarCreds} />
             </div>
           </section>
         ))}

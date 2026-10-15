@@ -145,6 +145,9 @@ def _tt_estado(clave, cp):
     try:
         c = tb.cuenta_de_pagina(clave)
         if not c:
+            libres = tb.cuentas_sin_pagina()
+            if libres:
+                return manual + " | HAY %d cuenta(s) de BulkPublish conectada(s) SIN enlazar a ninguna pagina (%s): dile al usuario que la enlace a esta pagina en la pantalla de TikTok" % (len(libres), ", ".join(str(r["nombre"]) for r in libres[:5]))
             return manual
         hoy = tb.estado_dia(c["id"])
         ocupados = [d for d in tb.dias_ocupados(c["id"]) if d != hoy["dia"]]
@@ -268,7 +271,7 @@ redes, y al final agrega, en su propio bloque (sin texto extra dentro):
 
   - "redes" lista solo las redes de ese video. Incluye el objeto "facebook" solo si "facebook" está en "redes", y \
 "youtube" solo si "youtube" está en "redes". "tiktok" solo si "tiktok" está en "redes" Y la página dice «TikTok=conectado»; \
-si es manual no lleva objeto.
+si es manual lleva SOLO {"caption": "texto"}: la descripcion que el usuario pegara a mano (misma GUIA DE TEXTOS).
   - TikTok (solo cuentas conectadas): "mode" es "now" (solo si el usuario lo pide) o "later" con "scheduled_at" ISO local entre \
 13:00 y 15:00, minutos no redondos, mínimo 5 minutos en el futuro. "caption" máximo 2200 caracteres: redáctalo con la GUÍA DE \
 TEXTOS (como Facebook, sin enlaces). UNA sola publicación por cuenta por día y nunca dos videos de la misma página el mismo \
@@ -399,6 +402,13 @@ def _plan_section():
             sig[0]["archivo"] if sig else "ninguno (se acabaron los videos)",
             sig[0]["archivo"] if sig else "ninguno"))
     return "\n".join(lines)
+
+
+def mensaje_tiktok_manual(it):
+    """Recordatorio de un video de TikTok que se sube a mano, con la descripcion que redacto Gema para pegarla."""
+    base = "S\u00fabelo t\u00fa a TikTok (esta p\u00e1gina no tiene cuenta conectada por BulkPublish)."
+    cap = str(((it or {}).get("tiktok_manual") or {}).get("caption") or "").strip()
+    return base + (" Descripci\u00f3n para pegar: " + cap if cap else "")
 
 
 def _check_tiktok(clave, archivo, vid, t, tt_dias):
@@ -614,8 +624,13 @@ def _check_plan(raw):
             if err_tt:
                 problems.append(err_tt)
                 continue
-            if tk:  # sin cuenta conectada por BulkPublish sigue siendo manual (solo recordatorio)
+            if tk:
                 ok["tiktok"] = tk
+            else:  # manual: Gema igual redacta la descripcion para que el usuario la pegue al subirlo
+                t0 = item.get("tiktok")
+                cap = yt._clean_text((t0.get("caption") or t0.get("description")) if isinstance(t0, dict) else "", 2200)
+                if cap:
+                    ok["tiktok_manual"] = {"caption": cap}
         out.append(ok)
     conn.close()
     if problems:
@@ -1439,7 +1454,7 @@ def super_apply():
             tt = red == "tiktok" and not it.get("tiktok")
             steps.append({"item": i, "archivo": it["archivo"], "pagina": it["pagina"], "clave": it["clave"], "red": red,
                           "state": "manual" if tt else "espera", "progress": 0, "url": None,
-                          "message": "Súbelo tú a TikTok (esta página no tiene cuenta conectada por BulkPublish)." if tt else ""})
+                          "message": mensaje_tiktok_manual(it)})
     jid = secrets.token_hex(6)
     _jobs[jid] = {"steps": steps, "done": False}
     threading.Thread(target=_run, args=(jid, plan), daemon=True).start()

@@ -104,6 +104,15 @@ def cuenta_de_pagina(clave):
         conn.close()
 
 
+def cuentas_sin_pagina():
+    """Cuentas activas de BulkPublish conectadas pero sin pagina enlazada (Gema no puede publicar con ellas)."""
+    conn = _ctx["get_db"]()
+    try:
+        return conn.execute("SELECT * FROM tiktok_bp_cuentas WHERE activa=1 AND (clave IS NULL OR clave='') ORDER BY id").fetchall()
+    finally:
+        conn.close()
+
+
 def _usadas_dia(conn, cuenta_id, dia, excluir=None):
     marcas = ",".join("?" * len(OCUPAN_DIA))
     sql = "SELECT id FROM tiktok_bp_posts WHERE cuenta_id=? AND dia=? AND estado IN (%s)" % marcas
@@ -461,8 +470,34 @@ def api_cuenta_conectar():
     avisos = []
     conn = _ctx["get_db"]()
     try:
-        if conn.execute("SELECT id FROM tiktok_bp_cuentas WHERE key_hash=? AND activa=1", (huella,)).fetchone():
-            return jsonify({"error": "Esa API key ya esta conectada."}), 409
+        igual = conn.execute("SELECT * FROM tiktok_bp_cuentas WHERE key_hash=? AND activa=1", (huella,)).fetchone()
+        if igual:
+            # Misma key ya conectada: si se pega en otra pagina, la cuenta SE MUEVE a esa pagina.
+            if not clave or (igual["clave"] or "") == clave:
+                return jsonify({"error": "Esa API key ya esta conectada" + (" a esta pagina." if clave else ".")}), 409
+            otra = conn.execute("SELECT * FROM tiktok_bp_cuentas WHERE clave=? AND activa=1 AND id<>?", (clave, igual["id"])).fetchone()
+            if otra and not b.get("reemplazar"):
+                return jsonify({"error": "Esa pagina ya tiene una cuenta de TikTok enlazada."}), 409
+            if otra:
+                conn.execute("UPDATE tiktok_bp_cuentas SET clave=NULL WHERE id=?", (otra["id"],))
+                avisos.append("La cuenta anterior de esta pagina quedo sin enlazar.")
+            canc = 0
+            if igual["clave"]:  # sus programadas eran de videos de la pagina anterior
+                canc = conn.execute("UPDATE tiktok_bp_posts SET estado='cancelado', mensaje='La cuenta se movio a otra pagina.' "
+                                    "WHERE cuenta_id=? AND estado IN ('programado','vencido')", (igual["id"],)).rowcount
+            conn.execute("UPDATE tiktok_bp_cuentas SET clave=? WHERE id=?", (clave, igual["id"]))
+            conn.commit()
+            avisos.insert(0, "La cuenta %s se movio a esta pagina%s." % (
+                igual["usuario"] or igual["nombre"], (" (estaba en " + igual["clave"] + ")") if igual["clave"] else ""))
+            if canc:
+                avisos.append("Se cancelaron %d programadas de la pagina anterior." % canc)
+            cid, usuario, n = igual["id"], igual["usuario"] or igual["nombre"], 1
+            conn.close()
+            try:
+                reg.enlazar_pagina(clave, "tiktok_open_id", None)
+            except Exception:  # noqa: BLE001
+                pass
+            return jsonify({"ok": True, "id": cid, "usuario": usuario, "aviso": " ".join(avisos)})
         previa = conn.execute("SELECT * FROM tiktok_bp_cuentas WHERE clave=? AND activa=1", (clave,)).fetchone() if clave else None
         if previa and not b.get("reemplazar"):
             return jsonify({"error": "Esa pagina ya tiene una cuenta de TikTok enlazada."}), 409
@@ -494,6 +529,11 @@ def api_cuenta_conectar():
             pass
     if n > 1:
         avisos.append("La key trae %d cuentas de TikTok; use la primera." % n)
+    if clave and usuario:
+        sa = reg.slug(usuario)
+        sp = [reg.slug(clave), reg.slug(reg.cargar_paginas().get(clave, {}).get("nombre", ""))]
+        if sa and not any(x and (x in sa or sa in x) for x in sp):
+            avisos.append("Ojo: la cuenta %s no se parece al nombre de esta pagina. Si es de otra, pega la misma key en la caja correcta y se movera." % usuario)
     return jsonify({"ok": True, "id": cid, "usuario": usuario, "aviso": " ".join(avisos) or None})
 
 

@@ -477,6 +477,15 @@ export async function conectarTikTokApi(clave, apiKey, reemplazar) {
   if (!r.ok || !resp?.ok) throw new Error(resp?.error || 'No se pudo conectar la cuenta de TikTok.')
   return resp
 }
+// Borra las credenciales de TikTok de una pagina (tokens del sistema anterior o API key). id: open_id o "bp:N".
+export async function borrarCredencialesTikTok(clave, id) {
+  const r = await fetch(`${BASE}/api/paginas/tiktok/borrar-credenciales`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clave, id }),
+  })
+  const resp = await r.json().catch(() => null)
+  if (!r.ok || !resp?.ok) throw new Error(resp?.message || 'No se pudieron borrar las credenciales.')
+  return resp
+}
 // Enlaza (clave) o desenlaza (clave vacía) una cuenta de TikTok por API key ya guardada.
 export async function enlazarTikTokApi(cuentaId, clave) {
   const r = await fetch(`${BASE}/api/tiktok-bp/cuentas/${cuentaId}/enlazar`, {

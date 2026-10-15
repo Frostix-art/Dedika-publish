@@ -98,6 +98,32 @@ def paginas_listar():
     return jsonify({"pages": paginas, "libres": libres})
 
 
+@bp.post("/api/paginas/tiktok/borrar-credenciales")
+def paginas_tiktok_borrar():
+    """Borra las credenciales de TikTok de una pagina: la cuenta del sistema anterior (tokens) o la de API key."""
+    d = request.get_json(force=True, silent=True) or {}
+    clave, ident = str(d.get("clave") or ""), str(d.get("id") or "")
+    if not ident:
+        return jsonify({"ok": False, "message": "Falta la cuenta."}), 400
+    conn = _ctx["get_db"]()
+    try:
+        if ident.startswith("bp:"):
+            cid = int(ident[3:])
+            conn.execute("UPDATE tiktok_bp_posts SET estado='cancelado', mensaje='Se borraron las credenciales.' "
+                         "WHERE cuenta_id=? AND estado IN ('programado','vencido')", (cid,))
+            conn.execute("UPDATE tiktok_bp_cuentas SET activa=0, api_key=NULL, clave=NULL WHERE id=?", (cid,))
+        else:
+            conn.execute("DELETE FROM tiktok_accounts WHERE open_id=?", (ident,))
+        conn.commit()
+    finally:
+        conn.close()
+    if not ident.startswith("bp:"):  # ninguna pagina debe seguir apuntando a los tokens borrados
+        for k, v in reg.cargar_paginas().items():
+            if v.get("tiktok_open_id") == ident:
+                reg.enlazar_pagina(k, "tiktok_open_id", None)
+    return jsonify({"ok": True})
+
+
 @bp.post("/api/paginas/enlace")
 def paginas_enlazar():
     """Enlaza (o desenlaza con id vacio) una cuenta ya conectada a una pagina."""
