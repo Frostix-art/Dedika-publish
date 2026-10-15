@@ -1,8 +1,8 @@
-// Servicio simulado interactivo para todas las rutas /api/* de Dedika Studio Publisher
+﻿// Servicio simulado interactivo para todas las rutas /api/* de Dedika Studio Publisher
 // Basado en el Plan de Mejora del 14/10/2026:
-// - Fase 0: Red de seguridad y modo simulación DRY_RUN
+// - Fase 0: Red de seguridad y modo simulaciÃ³n DRY_RUN
 // - Fase 1: Trabajos persistentes (jobs y job_steps) independientes y tolerantes a fallos
-// - Fase 3 & 4: El cerebro de Gema y conversaciones múltiples con memoria permanente
+// - Fase 3 & 4: El cerebro de Gema y conversaciones mÃºltiples con memoria permanente
 // - Fase 6: Centro de Salud y verificador de coherencia
 
 const STORAGE_KEY = 'dedika_publisher_state_v4'
@@ -18,54 +18,54 @@ function getInitialState() {
   const dPlus3 = new Date(now.getTime() + 3 * 86400000).toISOString().slice(0, 10)
 
   return {
-    dryRun: true, // Fase 0: Modo simulación activo por defecto para pruebas seguras
+    dryRun: true, // Fase 0: Modo simulaciÃ³n activo por defecto para pruebas seguras
     currentUser: {
       username: 'tecate',
       display_name: 'Tecate',
       role: 'admin',
     },
     users: [
-      { id: 1, username: 'tecate', display_name: 'Tecate', password: 'panochonas12', role: 'admin', active: true, created_at: '2026-10-14' },
+      { id: 1, username: 'tecate', display_name: 'Tecate', role: 'admin', active: true, created_at: '2026-10-14' },
       { id: 2, username: 'admin', display_name: 'Admin Dedika', password: 'admin', role: 'admin', active: true, created_at: '2026-09-01' },
       { id: 3, username: 'editor1', display_name: 'Carlos Editor', password: 'password', role: 'editor', active: true, created_at: '2026-09-15' },
     ],
     tokens: [
       { index: 1, name: 'Cine Express', ok: true, expires_in: 'Nunca (Token permanente)' },
-      { index: 2, name: 'Así Se Hace', ok: true, expires_in: 'Nunca (Token permanente)' },
-      { index: 3, name: 'ÉTER: K-Pop Mexicano', ok: true, expires_in: 'Nunca (Token permanente)' },
+      { index: 2, name: 'AsÃ­ Se Hace', ok: true, expires_in: 'Nunca (Token permanente)' },
+      { index: 3, name: 'Ã‰TER: K-Pop Mexicano', ok: true, expires_in: 'Nunca (Token permanente)' },
       { index: 4, name: 'Dedika Studio', ok: true, expires_in: 'Nunca (Token permanente)' },
       { index: 6, name: 'Donde Quedo La Bolita', ok: true, expires_in: 'Nunca (Token permanente)' },
-      { index: 7, name: 'La Receta del Día', ok: true, expires_in: 'Nunca (Token permanente)' },
+      { index: 7, name: 'La Receta del DÃ­a', ok: true, expires_in: 'Nunca (Token permanente)' },
     ],
     notes: [
-      { id: 'n1', text: 'Las recetas de La Receta del Día se publican siempre en la tarde (14:30 a 16:30 hrs).', created_at: '2026-10-10' },
-      { id: 'n2', text: 'Así Se Hace mantiene 2 publicaciones diarias (1 Reel Facebook + 1 Short YouTube).', created_at: '2026-10-12' },
-      { id: 'n3', text: 'TikTok se publica manualmente al mediodía (12:30 a 13:30 hrs).', created_at: '2026-10-13' },
-      { id: 'n4', text: 'Minutos de publicación nunca redondos (ej. 14:37, 18:43) para mayor naturalidad.', created_at: '2026-10-14' },
+      { id: 'n1', text: 'Las recetas de La Receta del DÃ­a se publican siempre en la tarde (14:30 a 16:30 hrs).', created_at: '2026-10-10' },
+      { id: 'n2', text: 'AsÃ­ Se Hace mantiene 2 publicaciones diarias (1 Reel Facebook + 1 Short YouTube).', created_at: '2026-10-12' },
+      { id: 'n3', text: 'TikTok se publica manualmente al mediodÃ­a (12:30 a 13:30 hrs).', created_at: '2026-10-13' },
+      { id: 'n4', text: 'Minutos de publicaciÃ³n nunca redondos (ej. 14:37, 18:43) para mayor naturalidad.', created_at: '2026-10-14' },
     ],
     pagesHealth: [
-      { name: 'Así Se Hace', page_id: '101', days: 4, level: 'ok', label: 'Al día', last_date: dPlus3, covered_days: 4, pending_stock: 8, days_needed: 0 },
-      { name: 'Cine Express', page_id: '102', days: 2, level: 'warn', label: 'Requiere atención', last_date: dPlus1, covered_days: 2, pending_stock: 3, days_needed: 3 },
-      { name: 'ÉTER: K-Pop Mexicano', page_id: '103', days: 5, level: 'ok', label: 'Al día', last_date: dPlus3, covered_days: 5, pending_stock: 12, days_needed: 0 },
-      { name: 'Dedika Studio', page_id: '104', days: 3, level: 'ok', label: 'Al día', last_date: dPlus2, covered_days: 3, pending_stock: 6, days_needed: 1 },
-      { name: 'Donde Quedo La Bolita', page_id: '106', days: 1, level: 'danger', label: 'Crítico', last_date: dPlus1, covered_days: 1, pending_stock: 2, days_needed: 4 },
-      { name: 'La Receta del Día', page_id: '107', days: 4, level: 'ok', label: 'Al día', last_date: dPlus3, covered_days: 4, pending_stock: 9, days_needed: 0 },
+      { name: 'AsÃ­ Se Hace', page_id: '101', days: 4, level: 'ok', label: 'Al dÃ­a', last_date: dPlus3, covered_days: 4, pending_stock: 8, days_needed: 0 },
+      { name: 'Cine Express', page_id: '102', days: 2, level: 'warn', label: 'Requiere atenciÃ³n', last_date: dPlus1, covered_days: 2, pending_stock: 3, days_needed: 3 },
+      { name: 'Ã‰TER: K-Pop Mexicano', page_id: '103', days: 5, level: 'ok', label: 'Al dÃ­a', last_date: dPlus3, covered_days: 5, pending_stock: 12, days_needed: 0 },
+      { name: 'Dedika Studio', page_id: '104', days: 3, level: 'ok', label: 'Al dÃ­a', last_date: dPlus2, covered_days: 3, pending_stock: 6, days_needed: 1 },
+      { name: 'Donde Quedo La Bolita', page_id: '106', days: 1, level: 'danger', label: 'CrÃ­tico', last_date: dPlus1, covered_days: 1, pending_stock: 2, days_needed: 4 },
+      { name: 'La Receta del DÃ­a', page_id: '107', days: 4, level: 'ok', label: 'Al dÃ­a', last_date: dPlus3, covered_days: 4, pending_stock: 9, days_needed: 0 },
     ],
     accounts: [
-      { id: '101', name: 'Así Se Hace', token: true, category: 'Creator', access_expires: 'Nunca (permanente)' },
+      { id: '101', name: 'AsÃ­ Se Hace', token: true, category: 'Creator', access_expires: 'Nunca (permanente)' },
       { id: '102', name: 'Cine Express', token: true, category: 'Entertainment', access_expires: 'Nunca (permanente)' },
-      { id: '103', name: 'ÉTER: K-Pop Mexicano', token: true, category: 'Music', access_expires: 'Nunca (permanente)' },
+      { id: '103', name: 'Ã‰TER: K-Pop Mexicano', token: true, category: 'Music', access_expires: 'Nunca (permanente)' },
       { id: '104', name: 'Dedika Studio', token: true, category: 'Agency', access_expires: 'Nunca (permanente)' },
       { id: '106', name: 'Donde Quedo La Bolita', token: true, category: 'Viral', access_expires: 'Nunca (permanente)' },
-      { id: '107', name: 'La Receta del Día', token: true, category: 'Food & Cooking', access_expires: 'Nunca (permanente)' },
+      { id: '107', name: 'La Receta del DÃ­a', token: true, category: 'Food & Cooking', access_expires: 'Nunca (permanente)' },
     ],
     paginas: [
       {
         clave: 'asi_se_hace',
-        nombre: 'Así Se Hace',
+        nombre: 'AsÃ­ Se Hace',
         page_id: '101',
         facebook: { conectado: true },
-        youtube: { canal: { id: 'yt_101', nombre: 'Así Se Hace Oficial', seguidores: 94500, avatar: null, necesita_reconectar: false }, sugerido: false },
+        youtube: { canal: { id: 'yt_101', nombre: 'AsÃ­ Se Hace Oficial', seguidores: 94500, avatar: null, necesita_reconectar: false }, sugerido: false },
         tiktok: { cuenta: { open_id: 'tt_101', nombre: '@asisehace.diy', avatar: null, necesita_reconectar: false }, sugerido: false },
       },
       {
@@ -78,10 +78,10 @@ function getInitialState() {
       },
       {
         clave: 'eter_kpop',
-        nombre: 'ÉTER: K-Pop Mexicano',
+        nombre: 'Ã‰TER: K-Pop Mexicano',
         page_id: '103',
         facebook: { conectado: true },
-        youtube: { canal: { id: 'yt_103', nombre: 'ÉTER K-Pop Music', seguidores: 48200, avatar: null, necesita_reconectar: false }, sugerido: false },
+        youtube: { canal: { id: 'yt_103', nombre: 'Ã‰TER K-Pop Music', seguidores: 48200, avatar: null, necesita_reconectar: false }, sugerido: false },
         tiktok: { cuenta: { open_id: 'tt_103', nombre: '@eter_kpop_mx', avatar: null, necesita_reconectar: false }, sugerido: false },
       },
       {
@@ -102,10 +102,10 @@ function getInitialState() {
       },
       {
         clave: 'receta_dia',
-        nombre: 'La Receta del Día',
+        nombre: 'La Receta del DÃ­a',
         page_id: '107',
         facebook: { conectado: true },
-        youtube: { canal: { id: 'yt_107', nombre: 'La Receta del Día TV', seguidores: 63100, avatar: null, necesita_reconectar: false }, sugerido: false },
+        youtube: { canal: { id: 'yt_107', nombre: 'La Receta del DÃ­a TV', seguidores: 63100, avatar: null, necesita_reconectar: false }, sugerido: false },
         tiktok: { cuenta: { open_id: 'tt_107', nombre: '@larecetadeldia', avatar: null, necesita_reconectar: false }, sugerido: false },
       },
     ],
@@ -120,7 +120,7 @@ function getInitialState() {
     collabNotifications: [
       {
         id: 91,
-        page_name: 'Así Se Hace',
+        page_name: 'AsÃ­ Se Hace',
         collab_page_name: 'Dedika Studio',
         accepted: false,
         published_at: new Date(now.getTime() - 7200000).toISOString(),
@@ -131,7 +131,7 @@ function getInitialState() {
     overdueStories: [
       {
         id: 501,
-        name: 'Avance rápido: Estreno del fin de semana',
+        name: 'Avance rÃ¡pido: Estreno del fin de semana',
         scheduled_at: new Date(now.getTime() - 2400000).toISOString(),
         page_name: 'Cine Express',
         minutes_late: 40,
@@ -143,8 +143,8 @@ function getInitialState() {
       {
         id: 1,
         page_id: '101',
-        page_name: 'Así Se Hace',
-        description: 'Cómo sellar juntas de madera sin que se cuarteen con el tiempo. El truco del adhesivo con viruta fina.',
+        page_name: 'AsÃ­ Se Hace',
+        description: 'CÃ³mo sellar juntas de madera sin que se cuarteen con el tiempo. El truco del adhesivo con viruta fina.',
         content_type: 'video',
         published_at: new Date(now.getTime() - 36000000).toISOString(),
         fb_post_id: '101_774921',
@@ -160,7 +160,7 @@ function getInitialState() {
         id: 2,
         page_id: '102',
         page_name: 'Cine Express',
-        description: 'Los 3 detalles ocultos que casi nadie notó en el tráiler final. Fíjate en el reflejo a los 0:24.',
+        description: 'Los 3 detalles ocultos que casi nadie notÃ³ en el trÃ¡iler final. FÃ­jate en el reflejo a los 0:24.',
         content_type: 'video',
         published_at: new Date(now.getTime() - 86400000).toISOString(),
         fb_post_id: '102_994120',
@@ -174,8 +174,8 @@ function getInitialState() {
       {
         id: 3,
         page_id: '103',
-        page_name: 'ÉTER: K-Pop Mexicano',
-        description: 'Coreografía completa del nuevo single en versión urbana. ¿Qué calificación le das del 1 al 10?',
+        page_name: 'Ã‰TER: K-Pop Mexicano',
+        description: 'CoreografÃ­a completa del nuevo single en versiÃ³n urbana. Â¿QuÃ© calificaciÃ³n le das del 1 al 10?',
         content_type: 'video',
         published_at: new Date(now.getTime() - 172800000).toISOString(),
         fb_post_id: '103_331049',
@@ -189,7 +189,7 @@ function getInitialState() {
       {
         id: 4,
         page_id: '107',
-        page_name: 'La Receta del Día',
+        page_name: 'La Receta del DÃ­a',
         description: 'Salsa verde cremosa taquera SIN crema ni aguacate: el secreto de los maestros taqueros revelado.',
         content_type: 'video',
         published_at: new Date(now.getTime() - 259200000).toISOString(),
@@ -205,13 +205,13 @@ function getInitialState() {
     library: [
       {
         id: 11,
-        title: 'Guía rápida: Truco para afilar brocas en 30 segundos',
-        description: 'Ángulo a 59 grados y uso de lima diamantada para perforar metal sin que patine.',
+        title: 'GuÃ­a rÃ¡pida: Truco para afilar brocas en 30 segundos',
+        description: 'Ãngulo a 59 grados y uso de lima diamantada para perforar metal sin que patine.',
         file_name: 'brocas_59grados.mp4',
         status: 'pendiente',
         content_type: 'video',
         page_id: '101',
-        page_name: 'Así Se Hace',
+        page_name: 'AsÃ­ Se Hace',
         scheduled_at: null,
         archivo_local: true,
         en_otra_pc: false,
@@ -220,8 +220,8 @@ function getInitialState() {
       },
       {
         id: 12,
-        title: 'Top 5 películas de ciencia ficción que predijeron la IA actual',
-        description: 'Un análisis dinámico de clásicos de culto que acertaron punto por punto.',
+        title: 'Top 5 pelÃ­culas de ciencia ficciÃ³n que predijeron la IA actual',
+        description: 'Un anÃ¡lisis dinÃ¡mico de clÃ¡sicos de culto que acertaron punto por punto.',
         file_name: 'top5_scifi_ia.mp4',
         status: 'programado',
         content_type: 'video',
@@ -235,13 +235,13 @@ function getInitialState() {
       },
       {
         id: 13,
-        title: 'ÉTER: Práctica de armonías vocales y detrás de micro',
-        description: 'Momentos espontáneos durante la grabación en cabina.',
+        title: 'Ã‰TER: PrÃ¡ctica de armonÃ­as vocales y detrÃ¡s de micro',
+        description: 'Momentos espontÃ¡neos durante la grabaciÃ³n en cabina.',
         file_name: 'eter_detras_cabina.mp4',
         status: 'pendiente',
         content_type: 'video',
         page_id: '103',
-        page_name: 'ÉTER: K-Pop Mexicano',
+        page_name: 'Ã‰TER: K-Pop Mexicano',
         scheduled_at: null,
         archivo_local: true,
         en_otra_pc: false,
@@ -250,13 +250,13 @@ function getInitialState() {
       },
       {
         id: 14,
-        title: 'Pan rústico de masa madre en sartén de hierro',
-        description: 'Corteza crujiente y miga alveolada con fermentación de 24h.',
+        title: 'Pan rÃºstico de masa madre en sartÃ©n de hierro',
+        description: 'Corteza crujiente y miga alveolada con fermentaciÃ³n de 24h.',
         file_name: 'pan_sarten_hierro.mp4',
         status: 'programado',
         content_type: 'video',
         page_id: '107',
-        page_name: 'La Receta del Día',
+        page_name: 'La Receta del DÃ­a',
         scheduled_at: `${dPlus2}T14:30:00Z`,
         archivo_local: true,
         en_otra_pc: false,
@@ -275,27 +275,27 @@ function getInitialState() {
           {
             id: 'm_init',
             role: 'assistant',
-            text: '¡Hola! Soy **Gema**. Tu cerebro unificado para **Facebook**, **YouTube** y **TikTok**.\n\nHe analizado el semáforo de tus páginas, tus notas permanentes y el estado de la cola:\n• **Donde Quedo La Bolita** está en estado crítico (solo 1 día cubierto).\n• **Cine Express** tiene 2 días cubiertos.\n• **Así Se Hace** y **La Receta del Día** están al día (4 días cubiertos).\n\n¿En qué te apoyo hoy? Puedo proponerte un plan completo para hoy, revisar historias o armar la programación de mañana.',
+            text: 'Â¡Hola! Soy **Gema**. Tu cerebro unificado para **Facebook**, **YouTube** y **TikTok**.\n\nHe analizado el semÃ¡foro de tus pÃ¡ginas, tus notas permanentes y el estado de la cola:\nâ€¢ **Donde Quedo La Bolita** estÃ¡ en estado crÃ­tico (solo 1 dÃ­a cubierto).\nâ€¢ **Cine Express** tiene 2 dÃ­as cubiertos.\nâ€¢ **AsÃ­ Se Hace** y **La Receta del DÃ­a** estÃ¡n al dÃ­a (4 dÃ­as cubiertos).\n\nÂ¿En quÃ© te apoyo hoy? Puedo proponerte un plan completo para hoy, revisar historias o armar la programaciÃ³n de maÃ±ana.',
             created_at: new Date(now.getTime() - 7200000).toISOString(),
           },
         ],
       },
       {
         id: 'conv_historias',
-        title: 'Revisión de historias y stock',
+        title: 'RevisiÃ³n de historias y stock',
         created_at: new Date(now.getTime() - 86400000).toISOString(),
         updated_at: new Date(now.getTime() - 86400000).toISOString(),
         messages: [
           {
             id: 'm_hist_1',
             role: 'user',
-            text: '¿Cómo estamos de historias para el fin de semana?',
+            text: 'Â¿CÃ³mo estamos de historias para el fin de semana?',
             created_at: new Date(now.getTime() - 86400000).toISOString(),
           },
           {
             id: 'm_hist_2',
             role: 'assistant',
-            text: 'Para el fin de semana tenemos 12 clips disponibles en el banco de historias reutilizables de ÉTER y 4 borradores de recetas listos. Recomiendo programar 2 por día para mantener la audiencia activa antes de los Reels nocturnos.',
+            text: 'Para el fin de semana tenemos 12 clips disponibles en el banco de historias reutilizables de Ã‰TER y 4 borradores de recetas listos. Recomiendo programar 2 por dÃ­a para mantener la audiencia activa antes de los Reels nocturnos.',
             created_at: new Date(now.getTime() - 86390000).toISOString(),
           },
         ],
@@ -307,7 +307,7 @@ function getInitialState() {
     jobs: [
       {
         id: 'job_hist_1',
-        title: 'Lote de 3 videos: Así Se Hace y Cine Express',
+        title: 'Lote de 3 videos: AsÃ­ Se Hace y Cine Express',
         type: 'plan_apply',
         status: 'completed',
         dry_run: true,
@@ -316,9 +316,9 @@ function getInitialState() {
         steps: [
           {
             id: 'step_1',
-            video_title: 'Guía rápida: Truco para afilar brocas en 30 segundos',
+            video_title: 'GuÃ­a rÃ¡pida: Truco para afilar brocas en 30 segundos',
             red: 'facebook',
-            pagina: 'Así Se Hace',
+            pagina: 'AsÃ­ Se Hace',
             status: 'completed',
             message: 'Programado para 15:42 hrs (ID 101_88291)',
             attempts: 1,
@@ -327,71 +327,71 @@ function getInitialState() {
             id: 'step_2',
             video_title: 'Afilado de brocas paso a paso (Shorts)',
             red: 'youtube',
-            pagina: 'Así Se Hace Oficial',
+            pagina: 'AsÃ­ Se Hace Oficial',
             status: 'completed',
             message: 'En cola de subida YouTube (ID yt_prog_99)',
             attempts: 1,
           },
           {
             id: 'step_3',
-            video_title: 'Top 5 películas de ciencia ficción',
+            video_title: 'Top 5 pelÃ­culas de ciencia ficciÃ³n',
             red: 'facebook',
             pagina: 'Cine Express',
             status: 'completed',
-            message: 'Programado con éxito para 18:43 hrs',
+            message: 'Programado con Ã©xito para 18:43 hrs',
             attempts: 1,
           },
         ],
       },
     ],
 
-    // Fase 0 & 6: Bitácora de salud y eventos recientes
+    // Fase 0 & 6: BitÃ¡cora de salud y eventos recientes
     recentErrors: [
       {
         id: 'evt_1',
         timestamp: new Date(now.getTime() - 3600000).toISOString(),
         level: 'info',
         source: 'Verificador de Coherencia',
-        message: 'Auditoría de integridad completada: 0 inconsistencias entre el registro maestro y las redes.',
+        message: 'AuditorÃ­a de integridad completada: 0 inconsistencias entre el registro maestro y las redes.',
       },
       {
         id: 'evt_2',
         timestamp: new Date(now.getTime() - 18000000).toISOString(),
         level: 'warning',
         source: 'Meta Graph API',
-        message: 'Latencia temporal de respuesta en Facebook. El sistema esperó 10s y el reintento automático concluyó con éxito.',
+        message: 'Latencia temporal de respuesta en Facebook. El sistema esperÃ³ 10s y el reintento automÃ¡tico concluyÃ³ con Ã©xito.',
       },
       {
         id: 'evt_3',
         timestamp: new Date(now.getTime() - 86400000).toISOString(),
         level: 'info',
         source: 'Google Drive Almacenamiento',
-        message: 'Caché de descarga optimizada. Se depuraron 3 temporales antiguos (142 MB liberados).',
+        message: 'CachÃ© de descarga optimizada. Se depuraron 3 temporales antiguos (142 MB liberados).',
       },
     ],
 
     superHistory: [
       {
         role: 'assistant',
-        text: 'Hola, soy Super Gema (Clásica). Veo tus tres páginas y sus tres redes a la vez. Conozco el plan de actualización (TikTok 1 al día; Facebook y YouTube 2 al día) y redacto yo los textos de cada publicación.',
+        text: 'Hola, soy Super Gema (ClÃ¡sica). Veo tus tres pÃ¡ginas y sus tres redes a la vez. Conozco el plan de actualizaciÃ³n (TikTok 1 al dÃ­a; Facebook y YouTube 2 al dÃ­a) y redacto yo los textos de cada publicaciÃ³n.',
       },
     ],
     assistantHistory: [
       {
         role: 'assistant',
-        text: '¡Hola! Soy Gema. Monitoreo tus páginas de Facebook y tu biblioteca de contenido lista para programar. ¿En qué te puedo apoyar hoy?',
+        text: 'Â¡Hola! Soy Gema. Monitoreo tus pÃ¡ginas de Facebook y tu biblioteca de contenido lista para programar. Â¿En quÃ© te puedo apoyar hoy?',
       },
     ],
     tiktokChat: [
       {
         role: 'assistant',
-        text: '¡Hola! Soy Gema-TikTok. Te ayudo a revisar los clips pendientes para tus cuentas de TikTok.',
+        text: 'Â¡Hola! Soy Gema-TikTok. Te ayudo a revisar los clips pendientes para tus cuentas de TikTok.',
       },
     ],
     youtubeChat: [
       {
         role: 'assistant',
-        text: '¡Hola! Soy Gema-YouTube. Te asisto en la programación y optimización de títulos, descripciones y tags para tus canales.',
+        text: 'Â¡Hola! Soy Gema-YouTube. Te asisto en la programaciÃ³n y optimizaciÃ³n de tÃ­tulos, descripciones y tags para tus canales.',
       },
     ],
     tiktokPending: [
@@ -400,21 +400,21 @@ function getInitialState() {
       { file_name: 'eter_challenge_clip2.mp4', size: '16.8 MB', duration: 32, open_id: 'tt_103' },
     ],
     tiktokManual: [
-      { clave: 'asi_se_hace', nombre: 'Así Se Hace', archivo: 'truco_carpinteria_viral.mp4', estado: 'pendiente', fecha: todayStr },
+      { clave: 'asi_se_hace', nombre: 'AsÃ­ Se Hace', archivo: 'truco_carpinteria_viral.mp4', estado: 'pendiente', fecha: todayStr },
       { clave: 'cine_express', nombre: 'Cine Express', archivo: 'cine_teaser_reaccion.mp4', estado: 'pendiente', fecha: todayStr },
-      { clave: 'eter_kpop', nombre: 'ÉTER: K-Pop Mexicano', archivo: 'eter_challenge_clip2.mp4', estado: 'publicado', fecha: dMinus1 },
+      { clave: 'eter_kpop', nombre: 'Ã‰TER: K-Pop Mexicano', archivo: 'eter_challenge_clip2.mp4', estado: 'publicado', fecha: dMinus1 },
     ],
     youtubePending: [
-      { file_name: 'tutorial_ensamble_cola_milano.mp4', title: 'Cómo hacer ensamble de cola de milano a mano', size: '84 MB', channel_id: 'yt_101' },
-      { file_name: 'analisis_fotografia_interstellar.mp4', title: 'La maestría visual de Hoyte van Hoytema en Interstellar', size: '112 MB', channel_id: 'yt_102' },
+      { file_name: 'tutorial_ensamble_cola_milano.mp4', title: 'CÃ³mo hacer ensamble de cola de milano a mano', size: '84 MB', channel_id: 'yt_101' },
+      { file_name: 'analisis_fotografia_interstellar.mp4', title: 'La maestrÃ­a visual de Hoyte van Hoytema en Interstellar', size: '112 MB', channel_id: 'yt_102' },
     ],
     youtubeHistory: [
-      { id: 'yh_1', title: 'Top 10 Herramientas indispensables para taller casero', channel_title: 'Así Se Hace Oficial', published_at: `${dMinus2}T19:00:00Z`, views: 18400, likes: 1420 },
-      { id: 'yh_2', title: 'Dune Parte 2: Análisis sin spoilers', channel_title: 'Cine Express Shorts', published_at: `${dMinus3}T21:00:00Z`, views: 42100, likes: 3890 },
+      { id: 'yh_1', title: 'Top 10 Herramientas indispensables para taller casero', channel_title: 'AsÃ­ Se Hace Oficial', published_at: `${dMinus2}T19:00:00Z`, views: 18400, likes: 1420 },
+      { id: 'yh_2', title: 'Dune Parte 2: AnÃ¡lisis sin spoilers', channel_title: 'Cine Express Shorts', published_at: `${dMinus3}T21:00:00Z`, views: 42100, likes: 3890 },
     ],
     tiktokHistory: [
-      { id: 'th_1', caption: 'El acabado perfecto con cera de abeja natural 🐝 #diy #woodworking', open_id: 'tt_101', account_name: '@asisehace.diy', published_at: `${dMinus1}T20:00:00Z`, views: 64200, likes: 8900 },
-      { id: 'th_2', caption: '¿Conocías este secreto de utilería en Hollywood? 🎬🍿 #cine #curiosidades', open_id: 'tt_102', account_name: '@cineexpress', published_at: `${dMinus2}T18:00:00Z`, views: 128400, likes: 16700 },
+      { id: 'th_1', caption: 'El acabado perfecto con cera de abeja natural ðŸ #diy #woodworking', open_id: 'tt_101', account_name: '@asisehace.diy', published_at: `${dMinus1}T20:00:00Z`, views: 64200, likes: 8900 },
+      { id: 'th_2', caption: 'Â¿ConocÃ­as este secreto de utilerÃ­a en Hollywood? ðŸŽ¬ðŸ¿ #cine #curiosidades', open_id: 'tt_102', account_name: '@cineexpress', published_at: `${dMinus2}T18:00:00Z`, views: 128400, likes: 16700 },
     ],
   }
 }
@@ -509,10 +509,10 @@ class MockBackend {
         id: `evt_${Date.now()}`,
         timestamp: new Date().toISOString(),
         level: this.state.dryRun ? 'info' : 'warning',
-        source: 'Configuración',
+        source: 'ConfiguraciÃ³n',
         message: this.state.dryRun
-          ? 'Modo simulación DRY_RUN ACTIVADO. Las acciones no tocarán las redes en vivo.'
-          : 'Modo simulación DRY_RUN DESACTIVADO. La app publicará en redes reales al confirmar.',
+          ? 'Modo simulaciÃ³n DRY_RUN ACTIVADO. Las acciones no tocarÃ¡n las redes en vivo.'
+          : 'Modo simulaciÃ³n DRY_RUN DESACTIVADO. La app publicarÃ¡ en redes reales al confirmar.',
       })
       this.save()
       return { ok: true, data: { dry_run: this.state.dryRun } }
@@ -524,11 +524,11 @@ class MockBackend {
         timestamp: new Date().toISOString(),
         level: 'info',
         source: 'Verificador de Coherencia',
-        message: 'Verificación manual ejecutada: Estado sincronizado entre reg_videos, biblioteca y publicaciones.',
+        message: 'VerificaciÃ³n manual ejecutada: Estado sincronizado entre reg_videos, biblioteca y publicaciones.',
       }
       this.state.recentErrors.unshift(entry)
       this.save()
-      return { ok: true, data: { ok: true, message: 'Verificación de coherencia completada: 0 conflictos.' } }
+      return { ok: true, data: { ok: true, message: 'VerificaciÃ³n de coherencia completada: 0 conflictos.' } }
     }
 
     // --- FASE 3 & 4: NUEVA GEMA (CONVERSACIONES Y MEMORIA PERMANENTE) ---
@@ -552,14 +552,14 @@ class MockBackend {
         const id = `conv_${Date.now()}`
         const newConv = {
           id,
-          title: body?.title || 'Nueva conversación',
+          title: body?.title || 'Nueva conversaciÃ³n',
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
           messages: [
             {
               id: `m_${Date.now()}`,
               role: 'assistant',
-              text: 'Hola, soy **Gema**. Tengo presentes tus reglas de publicación y el estado en vivo de tus páginas. ¿Qué planeamos hoy?',
+              text: 'Hola, soy **Gema**. Tengo presentes tus reglas de publicaciÃ³n y el estado en vivo de tus pÃ¡ginas. Â¿QuÃ© planeamos hoy?',
               created_at: new Date().toISOString(),
             },
           ],
@@ -575,7 +575,7 @@ class MockBackend {
       const id = path.split('/')[4]
       const conv = this.state.conversations.find((c) => c.id === id)
       if (method === 'GET') {
-        if (!conv) return { ok: false, data: { error: 'Conversación no encontrada' } }
+        if (!conv) return { ok: false, data: { error: 'ConversaciÃ³n no encontrada' } }
         this.state.currentConversationId = id
         this.save()
         return { ok: true, data: conv }
@@ -600,7 +600,7 @@ class MockBackend {
       return { ok: true, data: { ok: true, title: conv?.title } }
     }
 
-    // Enviar mensaje a la conversación de Gema
+    // Enviar mensaje a la conversaciÃ³n de Gema
     if (path.match(/\/api\/gema\/conversations\/[a-zA-Z0-9_-]+\/message/)) {
       const convId = path.split('/')[4]
       const conv = this.state.conversations.find((c) => c.id === convId) || this.state.conversations[0]
@@ -615,43 +615,43 @@ class MockBackend {
         created_at: new Date().toISOString(),
       })
 
-      // Generar título automático si es el segundo mensaje
+      // Generar tÃ­tulo automÃ¡tico si es el segundo mensaje
       if (conv.messages.length === 2) {
-        conv.title = userText.slice(0, 36) + (userText.length > 36 ? '…' : '')
+        conv.title = userText.slice(0, 36) + (userText.length > 36 ? 'â€¦' : '')
       }
 
-      // Analizar intención y reglas
+      // Analizar intenciÃ³n y reglas
       let replyText = ''
       let planObj = null
       let cancelObj = null
       let noteLearned = null
       const lower = userText.toLowerCase()
 
-      // 1. Detección de aprendizaje de notas permanentes (Fase 3.4)
+      // 1. DetecciÃ³n de aprendizaje de notas permanentes (Fase 3.4)
       if (lower.startsWith('recuerda que') || lower.startsWith('aprende que') || lower.includes('siempre debes')) {
         const cleanNote = userText.replace(/^(recuerda que|aprende que|siempre debes)\s*/i, '').trim()
         noteLearned = { id: `n_${Date.now()}`, text: cleanNote, created_at: new Date().toISOString().slice(0, 10) }
         this.state.notes.push(noteLearned)
-        replyText = `He guardado esta nueva regla en mi memoria permanente:\n\n> «${cleanNote}»\n\nA partir de ahora la tendré en cuenta en todas las sugerencias y planes de publicación.`
+        replyText = `He guardado esta nueva regla en mi memoria permanente:\n\n> Â«${cleanNote}Â»\n\nA partir de ahora la tendrÃ© en cuenta en todas las sugerencias y planes de publicaciÃ³n.`
       }
-      // 2. ¿Qué falta publicar o plan de hoy?
-      else if (lower.includes('falta') || lower.includes('hago hoy') || lower.includes('donde') || lower.includes('dónde') || lower.includes('hoy') || lower.includes('plan')) {
+      // 2. Â¿QuÃ© falta publicar o plan de hoy?
+      else if (lower.includes('falta') || lower.includes('hago hoy') || lower.includes('donde') || lower.includes('dÃ³nde') || lower.includes('hoy') || lower.includes('plan')) {
         const nextTimeFb = new Date(nowMs + 7200000).toISOString().slice(11, 16)
         const nextTimeYt = new Date(nowMs + 10800000).toISOString().slice(11, 16)
         const nextDate = new Date(nowMs + 86400000).toISOString().slice(0, 10)
 
         planObj = {
           plan_id: `plan_${nowMs}`,
-          summary: 'Plan multirred propuesto según tus reglas y el semáforo de días cubiertos',
+          summary: 'Plan multirred propuesto segÃºn tus reglas y el semÃ¡foro de dÃ­as cubiertos',
           dry_run: this.state.dryRun,
           steps: [
             {
               id: 'st_1',
               red: 'facebook',
-              pagina: 'Así Se Hace',
+              pagina: 'AsÃ­ Se Hace',
               page_id: '101',
-              title: 'Guía rápida: Truco para afilar brocas en 30 segundos',
-              description: 'Ángulo a 59 grados y uso de lima diamantada para perforar metal sin que patine. #herramientas #taller #diy',
+              title: 'GuÃ­a rÃ¡pida: Truco para afilar brocas en 30 segundos',
+              description: 'Ãngulo a 59 grados y uso de lima diamantada para perforar metal sin que patine. #herramientas #taller #diy',
               content_type: 'video',
               scheduled_at: `${new Date().toISOString().slice(0, 10)}T${nextTimeFb}:00Z`,
               collab_page_name: 'Dedika Studio',
@@ -659,10 +659,10 @@ class MockBackend {
             {
               id: 'st_2',
               red: 'youtube',
-              pagina: 'Así Se Hace Oficial',
+              pagina: 'AsÃ­ Se Hace Oficial',
               page_id: 'yt_101',
-              title: 'Afila tus brocas como profesional (Técnica tradicional)',
-              description: 'El método rápido de taller para no quemar el filo al taladrar hierro.',
+              title: 'Afila tus brocas como profesional (TÃ©cnica tradicional)',
+              description: 'El mÃ©todo rÃ¡pido de taller para no quemar el filo al taladrar hierro.',
               tags: ['diy', 'taller', 'carpinteria', 'herramientas'],
               privacy: 'public',
               scheduled_at: `${new Date().toISOString().slice(0, 10)}T${nextTimeYt}:00Z`,
@@ -671,7 +671,7 @@ class MockBackend {
               id: 'st_3',
               red: 'tiktok',
               pagina: '@asisehace.diy',
-              title: 'Mini tutorial: ángulo perfecto para brocas gastadas',
+              title: 'Mini tutorial: Ã¡ngulo perfecto para brocas gastadas',
               archivo: 'truco_carpinteria_viral.mp4',
               manual_reminder: true,
               scheduled_at: `${new Date().toISOString().slice(0, 10)}T13:17:00Z`,
@@ -679,58 +679,58 @@ class MockBackend {
             {
               id: 'st_4',
               red: 'facebook',
-              pagina: 'La Receta del Día',
+              pagina: 'La Receta del DÃ­a',
               page_id: '107',
               title: 'Salsa verde cremosa taquera SIN aguacate',
-              description: 'El emulsionado secreto de calabacita y chile jalapeño que usan las mejores taquerías. #recetas #cocina #salsas',
+              description: 'El emulsionado secreto de calabacita y chile jalapeÃ±o que usan las mejores taquerÃ­as. #recetas #cocina #salsas',
               content_type: 'video',
               scheduled_at: `${new Date().toISOString().slice(0, 10)}T15:43:00Z`,
             },
           ],
         }
 
-        replyText = `He elaborado una propuesta completa equilibrando tus páginas:\n\n` +
-          `• **Así Se Hace**: Reel con invitación de colaboración a *Dedika Studio* y su versión en Shorts para YouTube.\n` +
-          `• **TikTok**: Recordatorio manual para @asisehace.diy a las 13:17 hrs.\n` +
-          `• **La Receta del Día**: Reel programado a las 15:43 hrs respetando tu regla de tarde.\n\n` +
-          `Puedes **editar los títulos y descripciones directamente en la tarjeta** antes de confirmar. Pulsa el botón cuando estés de acuerdo.`
+        replyText = `He elaborado una propuesta completa equilibrando tus pÃ¡ginas:\n\n` +
+          `â€¢ **AsÃ­ Se Hace**: Reel con invitaciÃ³n de colaboraciÃ³n a *Dedika Studio* y su versiÃ³n en Shorts para YouTube.\n` +
+          `â€¢ **TikTok**: Recordatorio manual para @asisehace.diy a las 13:17 hrs.\n` +
+          `â€¢ **La Receta del DÃ­a**: Reel programado a las 15:43 hrs respetando tu regla de tarde.\n\n` +
+          `Puedes **editar los tÃ­tulos y descripciones directamente en la tarjeta** antes de confirmar. Pulsa el botÃ³n cuando estÃ©s de acuerdo.`
       }
       // 3. Cancelar publicaciones programadas
       else if (lower.includes('cancela') || lower.includes('cancelar') || lower.includes('borra programado')) {
         cancelObj = {
           cancel_id: `canc_${nowMs}`,
-          summary: 'Propuesta de cancelación de publicaciones agendadas',
+          summary: 'Propuesta de cancelaciÃ³n de publicaciones agendadas',
           items: [
             {
               id: 'canc_1',
-              title: 'Top 5 películas de ciencia ficción',
+              title: 'Top 5 pelÃ­culas de ciencia ficciÃ³n',
               red: 'facebook',
               pagina: 'Cine Express',
-              scheduled_at: 'Mañana a las 18:00 hrs',
+              scheduled_at: 'MaÃ±ana a las 18:00 hrs',
             },
             {
               id: 'canc_2',
-              title: 'Pan rústico en sartén de hierro',
+              title: 'Pan rÃºstico en sartÃ©n de hierro',
               red: 'facebook',
-              pagina: 'La Receta del Día',
-              scheduled_at: 'Pasado mañana a las 14:30 hrs',
+              pagina: 'La Receta del DÃ­a',
+              scheduled_at: 'Pasado maÃ±ana a las 14:30 hrs',
             },
           ],
         }
-        replyText = `He localizado 2 publicaciones programadas en cola. Revisa la lista y confirma la cancelación si deseas removerlas de la programación:`
+        replyText = `He localizado 2 publicaciones programadas en cola. Revisa la lista y confirma la cancelaciÃ³n si deseas removerlas de la programaciÃ³n:`
       }
-      // 4. ¿Qué falló? o reporte de salud
-      else if (lower.includes('falló') || lower.includes('fallo') || lower.includes('error') || lower.includes('ayer')) {
-        replyText = `Revisión del registro de eventos recientes:\n\n` +
-          `• **Último lote (3 videos)**: Completado con 100% de éxito en modo simulación.\n` +
-          `• **Facebook Graph API**: Hubo una latencia leve hace unas horas, pero el reintento automático lo resolvió sin intervención.\n` +
-          `• **Cuentas y tokens**: Las 6 páginas principales tienen tokens permanentes activos.\n` +
-          `• **Cuota YouTube**: 16% consumida (8,400 unidades disponibles hoy).\n\n` +
-          `El sistema se encuentra en estado óptimo.`
+      // 4. Â¿QuÃ© fallÃ³? o reporte de salud
+      else if (lower.includes('fallÃ³') || lower.includes('fallo') || lower.includes('error') || lower.includes('ayer')) {
+        replyText = `RevisiÃ³n del registro de eventos recientes:\n\n` +
+          `â€¢ **Ãšltimo lote (3 videos)**: Completado con 100% de Ã©xito en modo simulaciÃ³n.\n` +
+          `â€¢ **Facebook Graph API**: Hubo una latencia leve hace unas horas, pero el reintento automÃ¡tico lo resolviÃ³ sin intervenciÃ³n.\n` +
+          `â€¢ **Cuentas y tokens**: Las 6 pÃ¡ginas principales tienen tokens permanentes activos.\n` +
+          `â€¢ **Cuota YouTube**: 16% consumida (8,400 unidades disponibles hoy).\n\n` +
+          `El sistema se encuentra en estado Ã³ptimo.`
       }
       // 5. Respuesta conversacional general
       else {
-        replyText = `Entendido: "${userText}". Veo que tienes ${this.state.notes.length} reglas permanentes activas y el modo ${this.state.dryRun ? 'SIMULACIÓN (DRY_RUN)' : 'PRODUCCIÓN EN VIVO'} configurado.\n\n¿Quieres que preparemos un plan para alguna red en particular, o revisemos el stock de videos pendientes?`
+        replyText = `Entendido: "${userText}". Veo que tienes ${this.state.notes.length} reglas permanentes activas y el modo ${this.state.dryRun ? 'SIMULACIÃ“N (DRY_RUN)' : 'PRODUCCIÃ“N EN VIVO'} configurado.\n\nÂ¿Quieres que preparemos un plan para alguna red en particular, o revisemos el stock de videos pendientes?`
       }
 
       const assistantMsg = {
@@ -791,7 +791,7 @@ class MockBackend {
       return { ok: true, data: job }
     }
 
-    // Reintentar un paso individual que falló (Fase 1.3: un fallo no tumba el lote)
+    // Reintentar un paso individual que fallÃ³ (Fase 1.3: un fallo no tumba el lote)
     if (path.match(/\/api\/jobs\/[a-zA-Z0-9_-]+\/retry-step/)) {
       const jobId = path.split('/')[3]
       const stepId = body?.step_id
@@ -806,7 +806,7 @@ class MockBackend {
 
           setTimeout(() => {
             step.status = 'completed'
-            step.message = 'Reintento completado con éxito.'
+            step.message = 'Reintento completado con Ã©xito.'
             if (job.steps.every((s) => s.status === 'completed')) {
               job.status = 'completed'
             }
@@ -829,14 +829,14 @@ class MockBackend {
         red: st.red,
         pagina: st.pagina,
         status: idx === 0 ? 'validating' : 'pending',
-        message: idx === 0 ? 'Descargando y verificando archivo de Drive…' : 'En cola de ejecución',
+        message: idx === 0 ? 'Descargando y verificando archivo de Driveâ€¦' : 'En cola de ejecuciÃ³n',
         attempts: 1,
         error: null,
       }))
 
       const newJob = {
         id: jobId,
-        title: plan?.summary || 'Ejecución de plan multirred',
+        title: plan?.summary || 'EjecuciÃ³n de plan multirred',
         type: 'plan_apply',
         status: 'running',
         dry_run: isDry,
@@ -849,7 +849,7 @@ class MockBackend {
       this.save()
 
       // Simular progreso en segundo plano paso a paso
-      // Incluso si la pestaña se refresca, el trabajo sigue vivo en state/localStorage
+      // Incluso si la pestaÃ±a se refresca, el trabajo sigue vivo en state/localStorage
       let currentStepIdx = 0
       const runInterval = setInterval(() => {
         if (!newJob || currentStepIdx >= steps.length) {
@@ -872,17 +872,17 @@ class MockBackend {
         } else if (step.status === 'publishing') {
           step.status = 'completed'
           step.message = isDry
-            ? `Validado con éxito [Simulación DRY_RUN]. Registro anotado.`
-            : `Publicado y sincronizado con éxito.`
+            ? `Validado con Ã©xito [SimulaciÃ³n DRY_RUN]. Registro anotado.`
+            : `Publicado y sincronizado con Ã©xito.`
           currentStepIdx++
           if (currentStepIdx < steps.length) {
             steps[currentStepIdx].status = 'validating'
-            steps[currentStepIdx].message = 'Validando formato y duración...'
+            steps[currentStepIdx].message = 'Validando formato y duraciÃ³n...'
           }
           this.save()
         } else if (step.status === 'pending') {
           step.status = 'validating'
-          step.message = 'Iniciando verificación de video...'
+          step.message = 'Iniciando verificaciÃ³n de video...'
           this.save()
         }
       }, 1200)
@@ -893,20 +893,20 @@ class MockBackend {
           ok: true,
           job_id: jobId,
           message: isDry
-            ? 'Trabajo iniciado en modo simulación (DRY_RUN).'
+            ? 'Trabajo iniciado en modo simulaciÃ³n (DRY_RUN).'
             : 'Trabajo iniciado en segundo plano.',
         },
       }
     }
 
-    // Confirmar cancelación en segundo plano (Fase 1.2)
+    // Confirmar cancelaciÃ³n en segundo plano (Fase 1.2)
     if (path === '/api/gema/apply-cancel') {
       const cancelId = body?.cancel_id
       return {
         ok: true,
         data: {
           ok: true,
-          message: 'Se cancelaron las publicaciones programadas y se actualizó el calendario.',
+          message: 'Se cancelaron las publicaciones programadas y se actualizÃ³ el calendario.',
         },
       }
     }
@@ -965,10 +965,10 @@ class MockBackend {
       return { ok: true, data: { ok: true } }
     }
     if (path.match(/\/api\/auth\/users\/\d+\/reset-password/)) {
-      return { ok: true, data: { ok: true, message: 'Contraseña restablecida con éxito.' } }
+      return { ok: true, data: { ok: true, message: 'ContraseÃ±a restablecida con Ã©xito.' } }
     }
     if (path === '/api/auth/password') {
-      return { ok: true, data: { ok: true, message: 'Contraseña actualizada.' } }
+      return { ok: true, data: { ok: true, message: 'ContraseÃ±a actualizada.' } }
     }
 
     // Tokens
@@ -1063,12 +1063,12 @@ class MockBackend {
         this.save()
       }, 2500)
       this.save()
-      return { ok: true, data: { ok: true, message: 'Publicando historias en segundo plano…' } }
+      return { ok: true, data: { ok: true, message: 'Publicando historias en segundo planoâ€¦' } }
     }
     if (path === '/api/stories/overdue/discard') {
       this.state.overdueStories = []
       this.save()
-      return { ok: true, data: { ok: true, message: 'Historias vencidas descartadas con éxito.' } }
+      return { ok: true, data: { ok: true, message: 'Historias vencidas descartadas con Ã©xito.' } }
     }
 
     // Publications
@@ -1123,7 +1123,7 @@ class MockBackend {
       return { ok: true, data: { ok: true } }
     }
 
-    // Super Gema Clásica
+    // Super Gema ClÃ¡sica
     if (path === '/api/super/library') {
       return { ok: true, data: this.state.library }
     }
@@ -1139,7 +1139,7 @@ class MockBackend {
       const msg = body?.message || ''
       const assistantMsg = {
         role: 'assistant',
-        text: `Super Gema (Clásica): Procesé tu consulta sobre "${msg}". Se recomienda dar prioridad a las páginas con menos de 3 días de cobertura.`,
+        text: `Super Gema (ClÃ¡sica): ProcesÃ© tu consulta sobre "${msg}". Se recomienda dar prioridad a las pÃ¡ginas con menos de 3 dÃ­as de cobertura.`,
       }
       this.state.superHistory.push({ role: 'user', text: msg })
       this.state.superHistory.push(assistantMsg)
@@ -1166,10 +1166,10 @@ class MockBackend {
         ok: true,
         data: {
           items: [
-            { id: 'cal_1', title: 'Top 5 películas de ciencia ficción', red: 'facebook', page_name: 'Cine Express', scheduled_at: d1, status: 'programado', content_type: 'video', description: 'Reel con recomendaciones' },
-            { id: 'cal_2', title: 'Afilado de herramientas en taller', red: 'youtube', page_name: 'Así Se Hace Oficial', scheduled_at: d2, status: 'programado', content_type: 'video', description: 'Short didáctico' },
-            { id: 'cal_3', title: 'Pan rústico en sartén de hierro', red: 'facebook', page_name: 'La Receta del Día', scheduled_at: d3, status: 'programado', content_type: 'video', description: 'Receta paso a paso' },
-            { id: 'cal_4', title: 'Éter reto de baile urbano', red: 'tiktok', page_name: 'ÉTER: K-Pop Mexicano', scheduled_at: dPast, status: 'publicado', content_type: 'video', description: 'Video musical' },
+            { id: 'cal_1', title: 'Top 5 pelÃ­culas de ciencia ficciÃ³n', red: 'facebook', page_name: 'Cine Express', scheduled_at: d1, status: 'programado', content_type: 'video', description: 'Reel con recomendaciones' },
+            { id: 'cal_2', title: 'Afilado de herramientas en taller', red: 'youtube', page_name: 'AsÃ­ Se Hace Oficial', scheduled_at: d2, status: 'programado', content_type: 'video', description: 'Short didÃ¡ctico' },
+            { id: 'cal_3', title: 'Pan rÃºstico en sartÃ©n de hierro', red: 'facebook', page_name: 'La Receta del DÃ­a', scheduled_at: d3, status: 'programado', content_type: 'video', description: 'Receta paso a paso' },
+            { id: 'cal_4', title: 'Ã‰ter reto de baile urbano', red: 'tiktok', page_name: 'Ã‰TER: K-Pop Mexicano', scheduled_at: dPast, status: 'publicado', content_type: 'video', description: 'Video musical' },
           ],
         },
       }
@@ -1187,9 +1187,9 @@ class MockBackend {
             tiktok: { views: 943000, reach: 810000, followers: 231000, followers_gain: 12400, likes: 89400, posts_count: 62 },
           },
           top_content: [
-            { title: 'Cine Express - Secretos de Producción', red: 'youtube', views: 89000, engagement: 6400, date: '2026-10-11' },
-            { title: 'Así Se Hace - Restaurar Mesa Antigua', red: 'facebook', views: 76500, engagement: 5800, date: '2026-10-09' },
-            { title: 'Éter Dance Challenge #4', red: 'tiktok', views: 142000, engagement: 18400, date: '2026-10-13' },
+            { title: 'Cine Express - Secretos de ProducciÃ³n', red: 'youtube', views: 89000, engagement: 6400, date: '2026-10-11' },
+            { title: 'AsÃ­ Se Hace - Restaurar Mesa Antigua', red: 'facebook', views: 76500, engagement: 5800, date: '2026-10-09' },
+            { title: 'Ã‰ter Dance Challenge #4', red: 'tiktok', views: 142000, engagement: 18400, date: '2026-10-13' },
           ],
         },
       }
@@ -1209,7 +1209,7 @@ class MockBackend {
           },
           rankings: this.state.publications.map((p, idx) => ({
             rank: idx + 1,
-            title: p.description.slice(0, 45) + '…',
+            title: p.description.slice(0, 45) + 'â€¦',
             page_name: p.page_name,
             plays: p.metrics_plays,
             reach: p.metrics_reach,
@@ -1220,14 +1220,14 @@ class MockBackend {
           stories: {
             items: [
               { id: 'st_1', page_name: 'Cine Express', reach: 3400, views: 4900, replies: 38, shares: 14, published_at: new Date(Date.now() - 36000000).toISOString() },
-              { id: 'st_2', page_name: 'Así Se Hace', reach: 4100, views: 5600, replies: 52, shares: 20, published_at: new Date(Date.now() - 72000000).toISOString() },
+              { id: 'st_2', page_name: 'AsÃ­ Se Hace', reach: 4100, views: 5600, replies: 52, shares: 20, published_at: new Date(Date.now() - 72000000).toISOString() },
             ],
           },
         },
       }
     }
     if (path === '/api/analytics/refresh') {
-      return { ok: true, data: { ok: true, message: 'Estadísticas actualizadas con éxito.' } }
+      return { ok: true, data: { ok: true, message: 'EstadÃ­sticas actualizadas con Ã©xito.' } }
     }
 
     if (path === '/api/compare') {
@@ -1245,12 +1245,12 @@ class MockBackend {
           pages: [
             {
               page_id: '101',
-              page_name: 'Así Se Hace',
+              page_name: 'AsÃ­ Se Hace',
               followers: 84200,
               series,
               totals: { reach: 142000, views: 189000, new_followers: 1840, lost_followers: 210, engagements: 16800 },
-              best_times: { hours: [14, 18, 20], days: ['Miércoles', 'Viernes', 'Domingo'] },
-              audience: { top_cities: [{ city: 'Ciudad de México', percent: 28 }, { city: 'Guadalajara', percent: 14 }, { city: 'Monterrey', percent: 11 }] },
+              best_times: { hours: [14, 18, 20], days: ['MiÃ©rcoles', 'Viernes', 'Domingo'] },
+              audience: { top_cities: [{ city: 'Ciudad de MÃ©xico', percent: 28 }, { city: 'Guadalajara', percent: 14 }, { city: 'Monterrey', percent: 11 }] },
             },
             {
               page_id: '102',
@@ -1258,8 +1258,8 @@ class MockBackend {
               followers: 112000,
               series: series.map((s) => ({ ...s, followers: s.followers + 28000 })),
               totals: { reach: 210000, views: 275000, new_followers: 2450, lost_followers: 320, engagements: 28400 },
-              best_times: { hours: [12, 17, 21], days: ['Jueves', 'Sábado', 'Domingo'] },
-              audience: { top_cities: [{ city: 'Ciudad de México', percent: 32 }, { city: 'Bogotá', percent: 12 }, { city: 'Lima', percent: 10 }] },
+              best_times: { hours: [12, 17, 21], days: ['Jueves', 'SÃ¡bado', 'Domingo'] },
+              audience: { top_cities: [{ city: 'Ciudad de MÃ©xico', percent: 32 }, { city: 'BogotÃ¡', percent: 12 }, { city: 'Lima', percent: 10 }] },
             },
           ],
         },
@@ -1275,33 +1275,33 @@ class MockBackend {
         ok: true,
         data: {
           headline: 'Crecimiento sostenido en Reels y Shorts; oportunidad clave en horarios vespertinos',
-          summary: 'El ecosistema multirred muestra una tracción sólida en contenidos de formato corto (menos de 60s). Facebook destaca en retención y comentarios constructivos, mientras que TikTok y YouTube impulsan el descubrimiento masivo de nuevos seguidores.',
+          summary: 'El ecosistema multirred muestra una tracciÃ³n sÃ³lida en contenidos de formato corto (menos de 60s). Facebook destaca en retenciÃ³n y comentarios constructivos, mientras que TikTok y YouTube impulsan el descubrimiento masivo de nuevos seguidores.',
           kpis: [
             { label: 'Alcance acumulado', value: '1.88M', change: '+18.4%' },
             { label: 'Reproducciones totales', value: '2.1M', change: '+24.1%' },
             { label: 'Nuevos seguidores', value: '+23,370', change: '+12.6%' },
-            { label: 'Tasa de interacción', value: '7.8%', change: '+0.9%' },
+            { label: 'Tasa de interacciÃ³n', value: '7.8%', change: '+0.9%' },
           ],
           sections: [
             {
               title: 'Rendimiento por formato',
-              text: 'Los Reels de proceso y tutoriales prácticos superan en un 42% el promedio de vistas. Se recomienda priorizar ganchos visuales claros en los primeros 3 segundos.',
+              text: 'Los Reels de proceso y tutoriales prÃ¡cticos superan en un 42% el promedio de vistas. Se recomienda priorizar ganchos visuales claros en los primeros 3 segundos.',
             },
             {
-              title: 'Horarios óptimos de publicación',
+              title: 'Horarios Ã³ptimos de publicaciÃ³n',
               text: 'El mayor pico de audiencia se concentra de 18:00 a 21:00 horas (hora central), con un segundo pico secundario a las 13:00 horas.',
             },
             {
               title: 'Sinergia entre redes',
-              text: 'Las publicaciones que enlazan Reels en Facebook con Shorts en YouTube logran un 28% más de retención promedio.',
+              text: 'Las publicaciones que enlazan Reels en Facebook con Shorts en YouTube logran un 28% mÃ¡s de retenciÃ³n promedio.',
             },
           ],
           recommendations: [
             'Aumentar frecuencia de historias interactivas (encuestas y preguntas) en Facebook para calentar el algoritmo antes de los Reels principales.',
-            'Enlazar y sincronizar videos de YouTube Shorts con llamadas a la acción claras para suscribirse al canal.',
-            'Mantener el ritmo mínimo de 1 video diario en TikTok y 2 publicaciones diarias en Facebook y YouTube.',
+            'Enlazar y sincronizar videos de YouTube Shorts con llamadas a la acciÃ³n claras para suscribirse al canal.',
+            'Mantener el ritmo mÃ­nimo de 1 video diario en TikTok y 2 publicaciones diarias en Facebook y YouTube.',
           ],
-          caveats: 'Las métricas de historias tienen una ventana de medición de 24 horas y reflejan únicamente datos consolidados.',
+          caveats: 'Las mÃ©tricas de historias tienen una ventana de mediciÃ³n de 24 horas y reflejan Ãºnicamente datos consolidados.',
         },
       }
     }
@@ -1409,8 +1409,8 @@ class MockBackend {
       return {
         ok: true,
         data: {
-          headline: 'TikTok: Alto potencial de viralización en trends y ganchos de 2 segundos',
-          summary: 'La cuenta @cineexpress mantiene la mayor tasa de interacción por video, mientras que @asisehace.diy tiene un crecimiento orgánico de seguidores acelerado.',
+          headline: 'TikTok: Alto potencial de viralizaciÃ³n en trends y ganchos de 2 segundos',
+          summary: 'La cuenta @cineexpress mantiene la mayor tasa de interacciÃ³n por video, mientras que @asisehace.diy tiene un crecimiento orgÃ¡nico de seguidores acelerado.',
           kpis: [
             { label: 'Vistas totales', value: '943K', change: '+31.2%' },
             { label: 'Likes recibidos', value: '89.4K', change: '+22.0%' },
@@ -1418,7 +1418,7 @@ class MockBackend {
           ],
           recommendations: [
             'Aprovechar audios en tendencia en las primeras 48 horas de su lanzamiento.',
-            'Mantener la edición ágil con cambios de toma cada 2.5 segundos.',
+            'Mantener la ediciÃ³n Ã¡gil con cambios de toma cada 2.5 segundos.',
           ],
         },
       }
@@ -1467,7 +1467,7 @@ class MockBackend {
       }
     }
     if (path === '/api/cache/clear') {
-      return { ok: true, data: { ok: true, message: 'Caché de Drive vaciado correctamente.' } }
+      return { ok: true, data: { ok: true, message: 'CachÃ© de Drive vaciado correctamente.' } }
     }
 
     // Publish form endpoint
@@ -1476,7 +1476,7 @@ class MockBackend {
         ok: true,
         data: {
           ok: true,
-          message: 'Publicación enviada exitosamente a Facebook.',
+          message: 'PublicaciÃ³n enviada exitosamente a Facebook.',
           post_id: `pub_${Date.now()}`,
         },
       }
@@ -1498,7 +1498,7 @@ class MockBackend {
 }
 
 // Los datos simulados SOLO se usan si se compila con VITE_USE_MOCK=true.
-// Por defecto (producción y uso real) todo va al backend de verdad.
+// Por defecto (producciÃ³n y uso real) todo va al backend de verdad.
 const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
 
 export async function appFetch(input, init) {
