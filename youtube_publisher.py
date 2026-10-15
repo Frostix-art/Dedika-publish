@@ -25,6 +25,8 @@ from urllib.parse import urlencode
 import requests
 from flask import Blueprint, jsonify, request
 
+import crypto_tokens
+
 bp = Blueprint("youtube", __name__)
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -160,12 +162,14 @@ def _valid_token(channel_id):
         row = conn.execute("SELECT * FROM youtube_channels WHERE channel_id=?", (channel_id,)).fetchone()
         if not row:
             raise RuntimeError("Ese canal de YouTube no esta conectado")
-        if row["access_token"] and (row["access_expires_at"] or 0) - 120 > time.time():
-            return row["access_token"]
-        if not row["refresh_token"]:
+        access = crypto_tokens.decrypt(row["access_token"])
+        refresh = crypto_tokens.decrypt(row["refresh_token"])
+        if access and (row["access_expires_at"] or 0) - 120 > time.time():
+            return access
+        if not refresh:
             raise RuntimeError("Este canal necesita reconectarse (no hay permiso guardado).")
         try:
-            j = _token_call({"grant_type": "refresh_token", "refresh_token": row["refresh_token"]})
+            j = _token_call({"grant_type": "refresh_token", "refresh_token": refresh})
         except RuntimeError as e:
             if "revocada" in str(e):
                 conn.execute("UPDATE youtube_channels SET refresh_token='', access_token='' WHERE channel_id=?",
@@ -173,7 +177,8 @@ def _valid_token(channel_id):
                 conn.commit()
             raise
         conn.execute("UPDATE youtube_channels SET access_token=?, access_expires_at=? WHERE channel_id=?",
-                     (j["access_token"], time.time() + int(j.get("expires_in", 3600)), channel_id))
+                     (crypto_tokens.encrypt(j["access_token"]), time.time() + int(j.get("expires_in", 3600)),
+                      channel_id))
         conn.commit()
         return j["access_token"]
     finally:
@@ -309,15 +314,17 @@ def youtube_callback():
         now = time.time()
         conn = _ctx["get_db"]()
         old = conn.execute("SELECT refresh_token FROM youtube_channels WHERE channel_id=?", (ch["channel_id"],)).fetchone()
-        refresh = j.get("refresh_token") or (old["refresh_token"] if old else "") or ""
+        refresh = (j.get("refresh_token") or (crypto_tokens.decrypt(old["refresh_token"]) if old else "")
+                   or "")
         conn.execute(
             "INSERT INTO youtube_channels (channel_id, title, thumbnail, custom_url, subscribers, access_token, "
             "refresh_token, access_expires_at, scope, added_at) VALUES (?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(channel_id) DO UPDATE SET title=excluded.title, thumbnail=excluded.thumbnail, "
             "custom_url=excluded.custom_url, subscribers=excluded.subscribers, access_token=excluded.access_token, "
             "refresh_token=excluded.refresh_token, access_expires_at=excluded.access_expires_at, scope=excluded.scope",
-            (ch["channel_id"], ch["title"], ch["thumbnail"], ch["custom_url"], ch["subscribers"], j["access_token"],
-             refresh, now + int(j.get("expires_in", 3600)), j.get("scope"), time.strftime("%Y-%m-%dT%H:%M:%S")))
+            (ch["channel_id"], ch["title"], ch["thumbnail"], ch["custom_url"], ch["subscribers"],
+             crypto_tokens.encrypt(j["access_token"]),
+             crypto_tokens.encrypt(refresh), now + int(j.get("expires_in", 3600)), j.get("scope"), time.strftime("%Y-%m-%dT%H:%M:%S")))
         conn.commit()
         conn.close()
         if page and _reg:

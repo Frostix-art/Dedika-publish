@@ -17,6 +17,8 @@ from pathlib import Path
 import requests
 from flask import Blueprint, jsonify, request
 
+import crypto_tokens
+
 bp = Blueprint("tiktok", __name__)
 
 API = "https://open.tiktokapis.com"
@@ -127,7 +129,8 @@ def _save_tokens(conn, open_id, j):
     conn.execute(
         "UPDATE tiktok_accounts SET access_token=?, refresh_token=?, access_expires_at=?, "
         "refresh_expires_at=?, scope=? WHERE open_id=?",
-        (j["access_token"], j.get("refresh_token"), now + int(j.get("expires_in", 86400)),
+        (crypto_tokens.encrypt(j["access_token"]), crypto_tokens.encrypt(j.get("refresh_token")),
+         now + int(j.get("expires_in", 86400)),
          now + int(j.get("refresh_expires_in", 31536000)), j.get("scope"), open_id))
 
 
@@ -138,8 +141,9 @@ def _valid_token(open_id):
         if not row:
             raise RuntimeError("Esa cuenta de TikTok no esta conectada")
         if (row["access_expires_at"] or 0) - 300 > time.time():
-            return row["access_token"]
-        j = _token_call({"grant_type": "refresh_token", "refresh_token": row["refresh_token"]})
+            return crypto_tokens.decrypt(row["access_token"])
+        j = _token_call({"grant_type": "refresh_token",
+                         "refresh_token": crypto_tokens.decrypt(row["refresh_token"])})
         _save_tokens(conn, open_id, j)
         conn.commit()
         return j["access_token"]
