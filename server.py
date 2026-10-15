@@ -4312,12 +4312,16 @@ auth.init(app, get_db, BASE_DIR)
 
 import tiktok_publisher
 tiktok_publisher.init(app, get_db, BASE_DIR, LIBRARY_DIR, gemini=call_gemini, pages=load_accounts)
+import tiktok_bulkpublish
+tiktok_bulkpublish.init(app, get_db, BASE_DIR)
 import youtube_publisher
 youtube_publisher.init(app, get_db, BASE_DIR, gemini=call_gemini)
 import super_gema
 super_gema.init(app, get_db, call_gemini, load_accounts, compute_pages_health, health_context_text,
                 schedule_library_item, scan_library, sync_facebook_registro, bulk_delay=BULK_PUBLISH_DELAY_SECONDS,
-                cancel_library_item=cancel_library_item)
+                cancel_library_item=cancel_library_item, mark_published=mark_library_item_published,
+                story_pool={"scan": scan_story_pool, "page_ids": story_pool_page_ids,
+                            "available": story_pool_available, "instantiate": instantiate_story_pool_clip})
 import gema_nueva
 gema_nueva.init(app, get_db, call_gemini, load_accounts)
 import global_stats

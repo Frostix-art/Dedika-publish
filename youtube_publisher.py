@@ -769,6 +769,11 @@ def _upload_worker(job_id, channel_id, path, meta):
 
 def _start_upload(channel_id, file_name, title, description, privacy, tags, publish_at=None):
     """Valida y arranca una subida. Devuelve (job_id, history_id, error, http_status)."""
+    if publish_at:
+        # Regla del proyecto: ninguna red programa por su lado. La programacion vive
+        # en local (cola de Super Gema) y el video se sube a su hora como uno normal.
+        return None, None, ("YouTube ya no programa dentro de la red: la app guarda la programacion "
+                            "en local y sube el video cuando llega la hora."), 400
     conn = _ctx["get_db"]()
     ch = conn.execute("SELECT channel_id, title, refresh_token FROM youtube_channels WHERE channel_id=?",
                       (channel_id,)).fetchone()

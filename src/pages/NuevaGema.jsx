@@ -42,7 +42,9 @@ import {
   deleteGemaNote,
   applyGemaPlan,
   applyGemaCancel,
+  applyGemaMark,
   getJob,
+  getJobs,
   retryJobStep,
   toggleDryRun,
   getSalud,
@@ -86,6 +88,12 @@ export default function NuevaGema() {
 
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
+  const aliveRef = useRef(true)
+
+  useEffect(() => {
+    aliveRef.current = true
+    return () => { aliveRef.current = false }
+  }, [])
 
   // Carga inicial
   const loadInitial = useCallback(async () => {
@@ -254,30 +262,55 @@ export default function NuevaGema() {
   async function handleConfirmPlan(plan) {
     try {
       const res = await applyGemaPlan(plan)
-      const jobId = res.job_id
-      pollJobProgress(jobId)
+      pollJobProgress(res.job_id, plan.plan_id)
     } catch (err) {
       alert(err.message)
     }
   }
 
-  function pollJobProgress(jobId) {
+  // El avance se guarda por plan_id (así lo busca la tarjeta del plan) y se consulta cada segundo
+  // mientras el trabajo corre. Si la consulta falla, la tarjeta lo AVISA y se sigue intentando.
+  function pollJobProgress(jobId, planId) {
     const check = async () => {
+      if (!aliveRef.current) return
+      let wait = 0
       try {
         const jobData = await getJob(jobId)
-        setActiveJobs((prev) => ({ ...prev, [jobId]: jobData }))
-        if (jobData.status === 'running') {
-          setTimeout(check, 1000)
-        }
-      } catch { /* ignore */ }
+        setActiveJobs((prev) => ({ ...prev, [planId || jobData.plan_id || jobId]: jobData }))
+        if (jobData.status === 'running') wait = 1000
+      } catch {
+        const key = planId || jobId
+        setActiveJobs((prev) => ({
+          ...prev,
+          [key]: {
+            ...(prev[key] || { id: jobId, status: 'running', steps: [] }),
+            pollError: 'No pude consultar el avance (¿se cayó la conexión?). Sigo intentando; lo que ya salió sigue publicado en la red.',
+          },
+        }))
+        wait = 3000
+      }
+      if (wait) setTimeout(check, wait)
     }
     check()
   }
 
+  // Al abrir la pantalla se recuperan los trabajos guardados, para ver el avance aunque se haya recargado.
+  useEffect(() => {
+    getJobs()
+      .then((jobs) => {
+        const porPlan = {}
+        for (const jb of jobs) if (jb.plan_id && !porPlan[jb.plan_id]) porPlan[jb.plan_id] = jb
+        setActiveJobs((prev) => ({ ...porPlan, ...prev }))
+        jobs.filter((jb) => jb.status === 'running' && jb.plan_id).forEach((jb) => pollJobProgress(jb.id, jb.plan_id))
+      })
+      .catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   async function handleRetryStep(jobId, stepId) {
     try {
       await retryJobStep(jobId, stepId)
-      pollJobProgress(jobId)
+      pollJobProgress(jobId, Object.keys(activeJobs).find((k) => activeJobs[k]?.id === jobId))
     } catch (err) {
       alert(err.message)
     }
@@ -289,6 +322,17 @@ export default function NuevaGema() {
       alert(res.message || 'Cancelación aplicada con éxito.')
     } catch (err) {
       alert(err.message)
+    }
+  }
+
+  async function handleConfirmMark(markId) {
+    try {
+      const res = await applyGemaMark(markId)
+      alert(res.message || 'Marca aplicada con éxito.')
+      return !res.fallidos
+    } catch (err) {
+      alert(err.message)
+      return false
     }
   }
 
@@ -680,6 +724,11 @@ export default function NuevaGema() {
                           <CancelCard cancel={msg.cancel} onConfirm={handleConfirmCancel} />
                         )}
 
+                        {/* Tarjeta de «Ya publicado» */}
+                        {msg.mark && (
+                          <MarkCard mark={msg.mark} onConfirm={handleConfirmMark} />
+                        )}
+
                         {/* Banner de regla aprendida */}
                         {msg.note_learned && (
                           <div className="rounded-2xl border border-[#8ab4f8]/30 bg-[#1e1f20] p-3.5 text-xs text-[#8ab4f8] flex items-start gap-2.5">
@@ -888,10 +937,15 @@ export default function NuevaGema() {
 
 function PlanCard({ plan, dryRun, onConfirm, activeJob, onRetryStep }) {
   const [steps, setSteps] = useState(plan.steps || [])
-  const [confirmed, setConfirmed] = useState(false)
+  const [confirmedLocal, setConfirmed] = useState(false)
+  const confirmed = confirmedLocal || Boolean(activeJob)
+  const jobSteps = activeJob?.steps || []
+  const nOk = jobSteps.filter((s) => s.status === 'completed').length
+  const nErr = jobSteps.filter((s) => s.status === 'error').length
+  const nUnc = jobSteps.filter((s) => s.status === 'unconfirmed').length
   const isRunning = activeJob?.status === 'running'
   const isCompleted = activeJob?.status === 'completed'
-  const isWarning = activeJob?.status === 'warning'
+  const isWarning = activeJob?.status === 'warning' || activeJob?.status === 'failed'
 
   function updateStepText(stepId, field, val) {
     setSteps((prev) =>
@@ -919,6 +973,12 @@ function PlanCard({ plan, dryRun, onConfirm, activeJob, onRetryStep }) {
       </div>
 
       <p className="mt-2.5 text-xs text-[#c4c7c5] leading-relaxed">{plan.summary}</p>
+      {jobSteps.length > 0 && (
+        <p className="mt-1 text-[11px] text-[#8e918f]">
+          {nOk} de {jobSteps.length} listos · {nErr} con error · {nUnc} sin confirmar
+        </p>
+      )}
+      {activeJob?.pollError && <p className="mt-1 text-[11px] text-[#fdd663]">{activeJob.pollError}</p>}
 
       {/* Lista de Pasos editables */}
       <div className="mt-4 space-y-3">
@@ -935,6 +995,9 @@ function PlanCard({ plan, dryRun, onConfirm, activeJob, onRetryStep }) {
                     <Icon size={11} /> {cfg.label}
                   </span>
                   <span className="font-medium text-[#e3e3e3]">{st.pagina}</span>
+                  {st.content_type === 'historia' && (
+                    <span className="text-[10px] text-[#c2e7ff]">Historia{st.story_media_type ? ` (${st.story_media_type})` : ''}</span>
+                  )}
                   {st.collab_page_name && (
                     <span className="text-[10px] text-[#fdd663]">
                       + Colaboración: {st.collab_page_name}
@@ -943,7 +1006,11 @@ function PlanCard({ plan, dryRun, onConfirm, activeJob, onRetryStep }) {
                 </div>
 
                 <div className="text-[10px] text-[#8e918f]">
-                  {st.scheduled_at ? new Date(st.scheduled_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Hora óptima'}
+                  {st.mode === 'now'
+                    ? 'Ahora mismo (real)'
+                    : st.scheduled_at
+                      ? new Date(st.scheduled_at).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                      : 'Sin hora'}
                 </div>
               </div>
 
@@ -957,7 +1024,7 @@ function PlanCard({ plan, dryRun, onConfirm, activeJob, onRetryStep }) {
                     placeholder="Título de la publicación…"
                     className="w-full rounded-lg border border-[#282a2c] bg-[#1e1f20] px-3 py-1.5 text-xs text-[#e3e3e3] focus:border-[#8ab4f8] outline-none"
                   />
-                  {st.description !== undefined && (
+                  {st.description !== undefined && st.content_type !== 'historia' && (
                     <textarea
                       value={st.description}
                       onChange={(e) => updateStepText(st.id, 'description', e.target.value)}
@@ -982,19 +1049,20 @@ function PlanCard({ plan, dryRun, onConfirm, activeJob, onRetryStep }) {
                     {jobStep.status === 'publishing' && <Loader2 size={13} className="animate-spin text-[#8ab4f8]" />}
                     {jobStep.status === 'validating' && <RefreshCw size={13} className="animate-spin text-[#c2e7ff]" />}
                     {jobStep.status === 'error' && <AlertTriangle size={13} className="text-[#f28b82]" />}
+                    {jobStep.status === 'unconfirmed' && <AlertTriangle size={13} className="text-[#fdd663]" />}
                     {jobStep.status === 'pending' && <Clock3 size={13} className="text-[#8e918f]" />}
 
-                    <span className={jobStep.status === 'error' ? 'text-[#f28b82]' : 'text-[#e3e3e3]'}>
+                    <span className={jobStep.status === 'error' ? 'text-[#f28b82]' : jobStep.status === 'unconfirmed' ? 'text-[#fdd663]' : 'text-[#e3e3e3]'}>
                       {jobStep.message}
                     </span>
                   </div>
 
-                  {jobStep.status === 'error' && (
+                  {(jobStep.status === 'error' || jobStep.status === 'unconfirmed') && (
                     <button
                       onClick={() => onRetryStep(activeJob.id, jobStep.id)}
                       className="rounded-full bg-[#f28b82]/20 px-2.5 py-0.5 text-[10px] text-[#f28b82] hover:bg-[#f28b82]/30"
                     >
-                      Reintentar paso
+                      {jobStep.status === 'unconfirmed' ? 'Ya revisé: reintentar' : 'Reintentar paso'}
                     </button>
                   )}
                 </div>
@@ -1008,11 +1076,13 @@ function PlanCard({ plan, dryRun, onConfirm, activeJob, onRetryStep }) {
       <div className="mt-5 border-t border-[#282a2c] pt-3.5 flex items-center justify-between">
         <span className="text-xs text-[#8e918f]">
           {isCompleted
-            ? '✓ Todas las publicaciones fueron procesadas exitosamente.'
+            ? (activeJob?.dry_run
+              ? '✓ Simulación terminada: no se publicó nada en las redes.'
+              : '✓ Todas las publicaciones quedaron confirmadas.')
             : isRunning
-            ? 'Procesando publicaciones en segundo plano…'
+            ? 'En curso: cada paso se actualiza aquí en vivo.'
             : isWarning
-            ? 'El lote concluyó con advertencias en algunos pasos.'
+            ? 'Terminó, pero hay pasos con error o sin confirmar: revísalos arriba.'
             : 'Revisa los textos y confirma cuando estés de acuerdo.'}
         </span>
 
@@ -1028,6 +1098,53 @@ function PlanCard({ plan, dryRun, onConfirm, activeJob, onRetryStep }) {
             {isRunning && <Loader2 size={14} className="animate-spin" />}
             <span>{isCompleted ? 'Completado' : isRunning ? 'Ejecutando…' : 'En proceso'}</span>
           </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function MarkCard({ mark, onConfirm }) {
+  const [state, setState] = useState('idle') // idle | working | done
+
+  async function handleAction() {
+    setState('working')
+    const ok = await onConfirm(mark.mark_id)
+    setState(ok ? 'done' : 'idle')
+  }
+
+  return (
+    <div className="rounded-2xl border border-[#8ab4f8]/30 bg-[#1e1f20] p-5 shadow-lg">
+      <div className="flex items-center gap-2 border-b border-[#282a2c] pb-3">
+        <CheckCircle2 size={16} className="text-[#8ab4f8]" />
+        <span className="text-sm font-medium text-[#8ab4f8]">Confirmar «Ya publicado»</span>
+      </div>
+
+      <p className="mt-2.5 text-xs text-[#c4c7c5] leading-relaxed">{mark.summary}</p>
+
+      <div className="mt-3 space-y-2">
+        {mark.items?.map((it) => (
+          <div key={it.id} className="rounded-xl border border-[#282a2c] bg-[#131314] p-3 text-xs flex justify-between items-center">
+            <div>
+              <p className="font-medium text-[#e3e3e3]">{it.title}</p>
+              <p className="text-[10px] text-[#8e918f]">{it.pagina}</p>
+            </div>
+            <span className="text-[10px] text-[#8ab4f8]">{it.red}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-4 border-t border-[#282a2c] pt-3 flex justify-end">
+        {state === 'done' ? (
+          <span className="text-xs text-[#81c995]">✓ Marcado como publicado</span>
+        ) : (
+          <button
+            onClick={handleAction}
+            disabled={state === 'working'}
+            className="rounded-full bg-[#8ab4f8] px-4 py-1.5 text-xs font-medium text-[#062e6f] hover:bg-[#aecbfa] disabled:opacity-60"
+          >
+            {state === 'working' ? 'Marcando…' : 'Confirmar marca'}
+          </button>
         )}
       </div>
     </div>

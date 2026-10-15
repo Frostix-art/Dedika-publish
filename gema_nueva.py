@@ -24,7 +24,7 @@ SALUDO = ("Hola, soy **Gema**. Tengo presentes tus reglas de publicación y el e
           "¿Qué planeamos hoy?")
 PREFIJOS_NOTA = ("recuerda que ", "aprende que ", "siempre debes ")
 ESTADO_SG = {"espera": "pending", "enviando": "publishing", "listo": "completed", "error": "error",
-             "manual": "completed"}
+             "manual": "completed", "unconfirmed": "unconfirmed"}
 
 
 def _now():
@@ -56,10 +56,10 @@ def init(app, get_db, gemini, load_accounts):
     for q in ddl:
         conn.execute(q)
     # Lo que quedo a medias al cerrar la app no se puede dar por bueno: se marca para que el usuario lo revise.
-    aviso = "Se interrumpió al reiniciar la app. Revisa el calendario antes de reintentar."
-    conn.execute("UPDATE job_steps SET status='error', message=?, error=? WHERE status IN "
+    aviso = "Se interrumpió al reiniciar la app. No sé si salió: revisa en la red antes de reintentar."
+    conn.execute("UPDATE job_steps SET status='unconfirmed', message=?, error=NULL WHERE status IN "
                  "('pending','validating','publishing') AND job_id IN (SELECT id FROM jobs WHERE status='running')",
-                 (aviso, aviso))
+                 (aviso,))
     conn.execute("UPDATE jobs SET status='warning', updated_at=? WHERE status='running'", (_now(),))
     conn.commit()
     conn.close()
@@ -100,10 +100,10 @@ def _event(level, source, message):
 def _msg_out(conn, r):
     extra = json.loads(r["extra"]) if r["extra"] else {}
     texto = r["text"]
-    for clave in ("plan", "cancel"):
+    for clave in ("plan", "cancel", "mark"):
         card = extra.get(clave)
         if card:
-            pid = card.get("plan_id") or card.get("cancel_id")
+            pid = card.get("plan_id") or card.get("cancel_id") or card.get("mark_id")
             usado = conn.execute("SELECT used FROM gema_plans WHERE plan_id=?", (pid,)).fetchone()
             if not usado or usado["used"]:  # ya se ejecuto (o ya no existe): no se vuelve a ofrecer el boton
                 extra.pop(clave)
@@ -249,11 +249,16 @@ def _plan_a_pasos(plan):
             if red == "facebook":
                 f = it["facebook"]
                 st.update(description=f["description"], content_type=f.get("content_type"), mode=f["mode"],
-                          scheduled_at=f["scheduled_at"] if f["mode"] != "now" else None)
+                          scheduled_at=f["scheduled_at"] if f["mode"] != "now" else None,
+                          collab_page_name=f.get("colaborador"), story_media_type=f.get("story_media_type"))
             elif red == "youtube":
                 y = it["youtube"]
                 st.update(title=y["title"], description=y["description"], tags=y.get("tags"),
                           privacy=y["privacy"], scheduled_at=y.get("scheduled_at"))
+            elif it.get("tiktok"):
+                t = it["tiktok"]
+                st.update(description=t["caption"], mode=t["mode"],
+                          scheduled_at=t["scheduled_at"] if t["mode"] != "now" else None, tiktok_cuenta=t["cuenta"])
             else:
                 st.update(manual_reminder=True)
             pasos.append(st)
@@ -336,21 +341,29 @@ def conv_message(cid):
             salida, error = _ctx["gemini"](prompt, texto, history=historial)
             if error:
                 return jsonify({"error": error}), 502
-            respuesta, plan, cancel = sg.parse_reply(salida)
+            respuesta, plan, cancel, mark = sg.parse_reply_full(salida)
             if plan:
                 pid = "plan_" + secrets.token_hex(6)
                 pasos, mapa = _plan_a_pasos(plan)
                 _guardar_plan(pid, "plan", {"plan": plan, "map": mapa})
                 extra["plan"] = {"plan_id": pid, "dry_run": dry_run(), "steps": pasos,
-                                 "summary": "%d video(s) en %d publicación(es)" % (len(plan), len(pasos))}
+                                 "summary": "%d elemento(s) en %d publicación(es)" % (len(plan), len(pasos))}
             if cancel:
                 cid_c = "canc_" + secrets.token_hex(6)
                 _guardar_plan(cid_c, "cancel", {"items": cancel})
                 extra["cancel"] = {
                     "cancel_id": cid_c,
                     "summary": "%d publicación(es) programada(s) que se quitarían del calendario" % len(cancel),
-                    "items": [{"id": "canc_%d" % (k + 1), "title": it["archivo"], "red": it["red"],
+                    "items": [{"id": "canc_%d" % (k + 1), "title": it["archivo"], "red": it["red"] + (" · historia" if it.get("tipo") == "historia" else ""),
                                "pagina": it["pagina"], "scheduled_at": it["cuando"]} for k, it in enumerate(cancel)]}
+            if mark:
+                mid_m = "mark_" + secrets.token_hex(6)
+                _guardar_plan(mid_m, "mark", {"items": mark})
+                extra["mark"] = {
+                    "mark_id": mid_m,
+                    "summary": "%d video(s) que se marcarían como ya publicados (no se publica nada)" % len(mark),
+                    "items": [{"id": "mark_%d" % (k + 1), "title": it["archivo"], "red": it["red"],
+                               "pagina": it["pagina"]} for k, it in enumerate(mark)]}
         mid = _add_msg(conn, cid, "assistant", respuesta, extra or None)
         conn.commit()
         fila = conn.execute("SELECT * FROM gema_messages WHERE mid=?", (mid,)).fetchone()
@@ -363,7 +376,7 @@ def conv_message(cid):
 # ---------------------------------------------------------------- trabajos (jobs) y sus pasos
 def _job_out(conn, j):
     pasos = conn.execute("SELECT * FROM job_steps WHERE job_id=? ORDER BY seq", (j["id"],)).fetchall()
-    return {"id": j["id"], "title": j["title"], "type": j["type"], "status": j["status"],
+    return {"id": j["id"], "plan_id": j["plan_id"], "title": j["title"], "type": j["type"], "status": j["status"],
             "dry_run": bool(j["dry_run"]), "created_at": j["created_at"], "updated_at": j["updated_at"],
             "steps": [{"id": p["step_id"], "video_title": p["video_title"], "red": p["red"], "pagina": p["pagina"],
                        "status": p["status"], "message": p["message"], "attempts": p["attempts"],
@@ -409,7 +422,7 @@ def _cerrar_job(jid):
         j = conn.execute("SELECT title, dry_run FROM jobs WHERE id=?", (jid,)).fetchone()
         if any(s in ("pending", "validating", "publishing") for s in est):
             nuevo = "running"
-        elif any(s == "error" for s in est):
+        elif any(s in ("error", "unconfirmed") for s in est):
             nuevo = "failed" if all(s == "error" for s in est) else "warning"
         else:
             nuevo = "completed"
@@ -426,20 +439,39 @@ def _cerrar_job(jid):
 def _validar(it, red):
     """Revision que si es real incluso en simulacion: que el video siga disponible."""
     if red == "facebook":
+        f = it["facebook"]
+        if f.get("banco"):
+            sp = sg._ctx.get("story_pool")
+            conn = _db()
+            try:
+                libres = {c["id"] for c in sp["available"](conn, f["page_id"])} if sp else set()
+            finally:
+                conn.close()
+            if f["pool_id"] not in libres:
+                return "Ese clip del banco ya no está disponible (se movió o ya está programado)."
+            return None
         conn = _db()
         try:
-            r = conn.execute("SELECT status FROM media_library WHERE id=?", (it["facebook"]["media_id"],)).fetchone()
+            r = conn.execute("SELECT status FROM media_library WHERE id=?", (f["media_id"],)).fetchone()
         finally:
             conn.close()
         if not r or r["status"] not in ("pendiente", "fallido"):
             return "Ese video ya no está pendiente en la biblioteca (¿ya se programó o publicó?)."
+    if red == "tiktok" and it.get("tiktok"):
+        t = it["tiktok"]
+        tb = sg._tb()
+        if not tb:
+            return "El módulo de TikTok no está disponible."
+        dia = str(t["scheduled_at"] or tb._iso(tb._now()))[:10]
+        if not tb.estado_dia(t["cuenta_id"], dia)["libre"]:
+            return "La cuenta de TikTok «%s» ya tiene su publicación del %s (solo se permite una por día)." % (t["cuenta"], dia)
     return None
 
 
 def _simular(jid, plan, filas):
     for r in filas:
         sid, red = r["step_id"], r["red"]
-        if red == "tiktok":
+        if red == "tiktok" and not plan[r["item"]].get("tiktok"):
             _set_step(jid, sid, status="completed", error=None,
                       message="Recordatorio: este video lo subes tú a mano a TikTok.")
             continue
@@ -460,10 +492,10 @@ def _ejecutar_real(jid, plan, filas):
     pasos = []
     for r in filas:
         it = plan[r["item"]]
-        tt = r["red"] == "tiktok"
+        tt = r["red"] == "tiktok" and not it.get("tiktok")
         pasos.append({"item": r["item"], "archivo": it["archivo"], "pagina": it["pagina"], "clave": it["clave"],
                       "red": r["red"], "state": "manual" if tt else "espera", "progress": 0, "url": None,
-                      "message": "Súbelo tú a TikTok (la API sigue en revisión)." if tt else ""})
+                      "message": "Súbelo tú a TikTok (esta página no tiene cuenta conectada por BulkPublish)." if tt else ""})
     sjid = secrets.token_hex(6)
     sg._jobs[sjid] = {"steps": pasos, "done": False}
     hilo = threading.Thread(target=sg._run, args=(sjid, plan), daemon=True)
@@ -474,9 +506,10 @@ def _ejecutar_real(jid, plan, filas):
             vivo = hilo.is_alive()
             for k, st in enumerate(pasos):
                 estado = ESTADO_SG.get(st["state"], "pending")
-                if not vivo and estado in ("pending", "publishing") and st["red"] != "tiktok":
-                    st["state"], st["message"] = "error", st.get("message") or "Se interrumpió sin terminar."
-                    estado = "error"
+                if not vivo and estado in ("pending", "publishing") and st["state"] != "manual":
+                    st["state"] = "unconfirmed"
+                    st["message"] = "Se perdió el seguimiento antes de terminar. No sé si salió: revisa en la red antes de reintentar."
+                    estado = "unconfirmed"
                 nuevo = (estado, st.get("message") or "")
                 if nuevo != ultimo[k]:
                     ultimo[k] = nuevo
@@ -489,12 +522,24 @@ def _ejecutar_real(jid, plan, filas):
         sg._jobs.pop(sjid, None)
 
 
+def _estado_paso(jid, step_id):
+    conn = _db()
+    try:
+        r = conn.execute("SELECT status FROM job_steps WHERE job_id=? AND step_id=?", (jid, step_id)).fetchone()
+        return r["status"] if r else None
+    finally:
+        conn.close()
+
+
 def _correr(jid, plan, filas, simulacion):
     try:
         (_simular if simulacion else _ejecutar_real)(jid, plan, filas)
     except Exception as exc:  # noqa: BLE001
         for r in filas:
-            _set_step(jid, r["step_id"], status="error", message="Falló: %s" % exc, error=str(exc))
+            if _estado_paso(jid, r["step_id"]) in ("completed", "error", "unconfirmed"):
+                continue  # lo ya resuelto no se pisa con un fallo del seguimiento
+            _set_step(jid, r["step_id"], status="unconfirmed", error=None,
+                      message="Se perdió el seguimiento (%s). No sé si salió: revisa en la red antes de reintentar." % exc)
     _cerrar_job(jid)
 
 
@@ -578,8 +623,8 @@ def retry_step(jid):
         fila = conn.execute("SELECT * FROM job_steps WHERE job_id=? AND step_id=?", (jid, sid)).fetchone()
         if not j or not fila:
             return jsonify({"error": "Ese paso no existe."}), 404
-        if fila["status"] != "error":
-            return jsonify({"error": "Solo se pueden reintentar los pasos con error."}), 409
+        if fila["status"] not in ("error", "unconfirmed"):
+            return jsonify({"error": "Solo se pueden reintentar los pasos con error o sin confirmar."}), 409
         guardado = conn.execute("SELECT payload FROM gema_plans WHERE plan_id=?", (j["plan_id"],)).fetchone()
         if not guardado:
             return jsonify({"error": "No encontré el plan original de este trabajo."}), 404
@@ -619,6 +664,29 @@ def apply_cancel():
            "Se cancelaron %d y fallaron %d." % (res["cancelados"], res["fallidos"]))
     res["message"] = "Se cancelaron %d publicación(es)%s." % (
         res["cancelados"], (" y %d no se pudieron cancelar" % res["fallidos"]) if res["fallidos"] else "")
+    return jsonify(res)
+
+
+@bp.post("/api/gema/apply-mark")
+def apply_mark():
+    """Ejecuta una marca de 'ya publicado' que el usuario confirmo con el boton. No publica ni llama a ninguna red:
+    solo pone al dia el registro (TikTok) o la biblioteca (Facebook). Lo que se marca es la lista que calculo la app."""
+    mid = (request.get_json(force=True, silent=True) or {}).get("mark_id")
+    guardado = _reclamar(mid, "mark") if mid else None
+    if not guardado:
+        return jsonify({"error": "Esa marca ya no está disponible (ya se ejecutó o se perdió). "
+                                 "Pídesela otra vez a Gema."}), 404
+    items = guardado["items"]
+    if dry_run():
+        _event("info", "Marcas", "Marca de %d video(s) como publicados simulada (no se tocó nada)." % len(items))
+        return jsonify({"ok": True, "simulacion": True, "marcados": 0, "fallidos": 0,
+                        "message": "[Simulación DRY_RUN] No se marcó nada. Apaga el modo simulación en Salud "
+                                   "para marcar de verdad."})
+    res = sg.apply_mark_items(items)
+    _event("info" if not res["fallidos"] else "warning", "Marcas",
+           "Se marcaron %d video(s) como publicados y fallaron %d." % (res["marcados"], res["fallidos"]))
+    res["message"] = "Se marcaron %d video(s) como ya publicados%s." % (
+        res["marcados"], (" y %d no se pudieron marcar" % res["fallidos"]) if res["fallidos"] else "")
     return jsonify(res)
 
 

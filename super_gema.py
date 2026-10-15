@@ -7,6 +7,7 @@ Super Gema solo lo recuerda y, cuando el usuario lo avisa, anota el video como p
 Las Gema de cada red (Facebook, YouTube) siguen siendo independientes y solo publican en su red.
 """
 import json
+import random
 import re
 import secrets
 import threading
@@ -24,16 +25,19 @@ _ctx = {}
 _jobs = {}
 _plans = {}
 PRIVACIES = ("private", "unlisted", "public")
-MAX_ITEMS = 12
+MAX_ITEMS = 30
 
 
 def init(app, get_db, gemini, load_accounts, compute_pages_health, health_text, schedule_library_item,
-         scan_library, sync_facebook_registro, bulk_delay=30, cancel_library_item=None):
+         scan_library, sync_facebook_registro, bulk_delay=30, cancel_library_item=None, story_pool=None,
+         mark_published=None):
     _ctx.update(get_db=get_db, gemini=gemini, load_accounts=load_accounts,
                 compute_pages_health=compute_pages_health, health_text=health_text,
                 schedule_library_item=schedule_library_item, scan_library=scan_library,
                 sync_facebook_registro=sync_facebook_registro, bulk_delay=bulk_delay,
-                cancel_library_item=cancel_library_item)
+                cancel_library_item=cancel_library_item, mark_published=mark_published,
+                # Banco de historias reutilizables: dict con scan, page_ids, available, instantiate (o None si no hay).
+                story_pool=story_pool)
     conn = get_db()
     conn.execute("CREATE TABLE IF NOT EXISTS super_chat (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                  "role TEXT, content TEXT, created_at TEXT)")
@@ -123,6 +127,36 @@ def _estado_txt(b):
     return e + (" " + str(b["fecha"]) if b.get("fecha") and e in ("publicado", "programado", "manual") else "")
 
 
+def _tb():
+    """Modulo de TikTok por BulkPublish (None si todavia no esta cargado)."""
+    try:
+        import tiktok_bulkpublish as tb
+        return tb if tb._ctx.get("get_db") else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _tt_estado(clave, cp):
+    """Texto de TikTok para Gema: si la app lo publica (BulkPublish) y si la cuenta ya uso su dia."""
+    manual = "TikTok=%s (MANUAL: la app no lo publica)" % cp.get("tiktok", "pendiente")
+    tb = _tb()
+    if not tb:
+        return manual
+    try:
+        c = tb.cuenta_de_pagina(clave)
+        if not c:
+            return manual
+        hoy = tb.estado_dia(c["id"])
+        ocupados = [d for d in tb.dias_ocupados(c["id"]) if d != hoy["dia"]]
+    except Exception as exc:  # noqa: BLE001
+        print(f"[super gema] no pude leer TikTok BulkPublish: {exc}")
+        return manual
+    txt = "TikTok=conectado (BulkPublish, cuenta «%s»): hoy %s" % (c["nombre"], "LIBRE" if hoy["libre"] else "YA USÓ SU PUBLICACIÓN")
+    if ocupados:
+        txt += " | días futuros ya ocupados: " + ", ".join(ocupados[:15])
+    return txt + " | máximo 1 publicación por día"
+
+
 def _context():
     _asegurar_codigos()
     conn = _ctx["get_db"]()
@@ -134,8 +168,8 @@ def _context():
     for clave, cp in _paginas():
         nombre = cp.get("nombre", clave)
         lines.append("\n=== PÁGINA: %s ===" % nombre)
-        lines.append("Cuentas: Facebook=%s | YouTube=%s | TikTok=%s (TikTok siempre es manual por ahora)" % (
-            cp.get("facebook", "pendiente"), cp.get("youtube", "pendiente"), cp.get("tiktok", "pendiente")))
+        lines.append("Cuentas: Facebook=%s | YouTube=%s | %s" % (
+            cp.get("facebook", "pendiente"), cp.get("youtube", "pendiente"), _tt_estado(clave, cp)))
         h = health.get(_norm(nombre))
         if h:
             lines.append("Facebook · " + _ctx["health_text"](h))
@@ -154,7 +188,31 @@ def _context():
                 v.get("codigo") or "-", v.get("archivo"), _estado_txt(v.get("facebook")), _estado_txt(v.get("youtube")), _estado_txt(v.get("tiktok"))))
         if len(vids) > 80:
             lines.append("  (y %d más sin listar)" % (len(vids) - 80))
+    lines.extend(_banco_lineas())
     return "\n".join(lines) + "\n" + _plan_section()
+
+
+def _banco_lineas():
+    """Una linea por pagina con banco de historias: cuantos clips quedan disponibles hoy."""
+    sp = _ctx.get("story_pool")
+    if not sp:
+        return []
+    out = []
+    try:
+        conn = _ctx["get_db"]()
+        try:
+            sp["scan"](conn)
+            ids = sp["page_ids"](conn)
+            for a in _ctx["load_accounts"]():
+                if a["id"] in ids:
+                    out.append("BANCO DE HISTORIAS REUTILIZABLES de %s: %d clips de video disponibles." % (
+                        a["name"], len(sp["available"](conn, a["id"]))))
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[super gema] no pude leer el banco de historias: {exc}")
+        return []
+    return (["\n=== BANCOS DE HISTORIAS ==="] + out) if out else []
 
 
 SUPER_PROMPT = """Te llamas Gema y aquí trabajas en MODO GLOBAL (la llaman "Super Gema"). Eres la asistente de "Eter \
@@ -174,26 +232,47 @@ Si el usuario pide "qué hago hoy", resume el estado por página y red, de lo m�
 Reglas:
 - TÚ NO PUBLICAS NADA. Solo propones; la app publica cuando el usuario confirma con un botón. Nunca digas "ya \
 publiqué"; di que dejaste la propuesta lista.
-- TikTok es MANUAL: no tiene API todavía. Si el usuario quiere un video también en TikTok, inclúyelo en "redes" \
-solo para dejar el recordatorio; la app no lo sube. Nunca prometas publicar en TikTok.
+- TikTok: si arriba la página dice "TikTok=conectado (BulkPublish)", la app SÍ lo publica: inclúyelo en "redes" con su \
+objeto "tiktok". La programación queda guardada en la app (nunca dentro de TikTok) y se publica sola a su hora. Cada \
+cuenta de TikTok admite UNA sola publicación por día: el estado de arriba dice qué cuentas ya usaron su día; no propongas \
+una segunda para el mismo día ni para una cuenta ocupada. Si la página NO dice "conectado", TikTok sigue siendo MANUAL: \
+inclúyelo en "redes" solo como recordatorio, sin objeto "tiktok", y nunca prometas publicarlo.
 - Usa SOLO videos de la lista y la página exacta bajo la que aparecen. Cada video tiene un "codigo" fijo (por ejemplo \
 CE-014): identifícalo SIEMPRE por su código, cópialo tal cual de la lista, y pon también el nombre de archivo. Si el \
 usuario dice "el video 14 de Cine Express" o "CE-014", busca ese código en la lista de esa página. No propongas una \
 red donde el video ya está publicado o programado, salvo que el usuario lo pida expresamente. Si una red no tiene \
 cuenta ("pendiente") o el canal necesita reconectarse, no la incluyas y dilo.
 - Si el usuario no aclara página o red y hay varias posibles, pregunta antes de armar el plan.
-- Las historias y las colaboraciones de Reels se manejan en la pantalla de Facebook, no aquí.
+- HISTORIAS de Facebook: si el usuario pide historias, en el objeto "facebook" agrega "content_type": "historia"; la app \
+detecta sola si es video o foto. Las historias solo van en Facebook (redes: ["facebook"]) y no llevan descripción. \
+"mode" funciona igual que en un video ("now" o "later"), pero una historia programada NO queda dentro de Facebook: la app \
+la sube a su hora y tiene que estar en línea. Si el usuario no dice "historia", "content_type" es "video".
+- HISTORIAS DEL BANCO: si arriba aparece "BANCO DE HISTORIAS REUTILIZABLES" para una página, esos clips son solo para \
+historias y se reutilizan (no se acaban ni se marcan como publicados). Cuando el usuario pida historias de esa página \
+(por ejemplo "publica 5 historias hoy y programa 5 para mañana"), NO escojas clips: pon UNA acción por historia con \
+{"banco": true, "pagina": "Nombre exacto de la página", "redes": ["facebook"], "facebook": {"content_type": "historia", \
+"mode": "now" o "later", "scheduled_at": ...}} sin "codigo" ni "archivo"; la app sortea los clips al azar y los muestra \
+en la tarjeta. No pidas más historias que los clips disponibles que indica el banco; si piden más, dilo y no armes el plan. \
+Para páginas con banco usa siempre el banco, salvo que el usuario pida un video concreto.
+- REEL CON PÁGINA COLABORADORA: en el objeto "facebook" de un video (nunca de una historia) agrega "colaborador": \
+"Nombre exacto de la otra página". Esa página debe aceptar la invitación en Facebook.
 - Cuando el usuario pida publicar o programar, responde con 1-3 líneas diciendo qué página, qué videos y en qué \
 redes, y al final agrega, en su propio bloque (sin texto extra dentro):
 
 <SUPER_PLAN>
 [{"codigo": "CE-014", "archivo": "nombre.mp4", "pagina": "Nombre exacto de la página", "redes": ["facebook", "youtube", "tiktok"], \
 "facebook": {"mode": "later", "scheduled_at": "2026-10-12T17:07:00", "description": "texto"}, \
-"youtube": {"titulo": "Título", "description": "Descripción", "privacidad": "public", "tags": ["tag1"], "scheduled_at": null}}]
+"youtube": {"titulo": "Título", "description": "Descripción", "privacidad": "public", "tags": ["tag1"], "scheduled_at": null}, \
+"tiktok": {"mode": "later", "scheduled_at": "2026-10-12T13:41:00", "caption": "texto"}}]
 </SUPER_PLAN>
 
   - "redes" lista solo las redes de ese video. Incluye el objeto "facebook" solo si "facebook" está en "redes", y \
-"youtube" solo si "youtube" está en "redes". Para tiktok no hay objeto.
+"youtube" solo si "youtube" está en "redes". "tiktok" solo si "tiktok" está en "redes" Y la página dice «TikTok=conectado»; \
+si es manual no lleva objeto.
+  - TikTok (solo cuentas conectadas): "mode" es "now" (solo si el usuario lo pide) o "later" con "scheduled_at" ISO local entre \
+13:00 y 15:00, minutos no redondos, mínimo 5 minutos en el futuro. "caption" máximo 2200 caracteres: redáctalo con la GUÍA DE \
+TEXTOS (como Facebook, sin enlaces). UNA sola publicación por cuenta por día y nunca dos videos de la misma página el mismo \
+día en TikTok. Si el usuario pidió programar, nunca lo dejes sin hora.
   - Facebook: "mode" es "now" (publica ya, no se puede deshacer; solo si el usuario lo pide: ya / ahora mismo) o \
 "later" con "scheduled_at" ISO YYYY-MM-DDTHH:MM:SS (hora local). Con "now" pon "scheduled_at": null. Nunca uses \
 minutos redondos (:00, :30) salvo que el usuario lo pida; varía los minutos entre publicaciones y no repitas el mismo minuto seguido.
@@ -201,7 +280,7 @@ minutos redondos (:00, :30) salvo que el usuario lo pida; varía los minutos ent
 defecto (el usuario publica todo en público; "unlisted" o "private" solo si lo pide, y entonces no se puede programar con hora); "tags" opcional. Respeta la cuota: si piden más de las que quedan hoy, propón las que caben y dilo.
   - Si el usuario no da título ni descripción, redáctalos tú siguiendo la GUÍA DE TEXTOS (al final) y el tema del \
 título. El usuario los revisa en la tarjeta del plan antes de confirmar; no le pidas que los escriba él.
-  - Máximo 12 videos por plan. Si no pidió publicar ni programar nada, NO incluyas el bloque <SUPER_PLAN>.
+  - Máximo 30 elementos por plan (videos o historias). Si no pidió publicar ni programar nada, NO incluyas el bloque <SUPER_PLAN>.
 
 CANCELAR PROGRAMADOS (solo si el usuario lo pide con claridad: "cancela", "quita lo programado", "borra las programadas"):
 - TÚ NO CANCELAS NADA. La app calcula qué se cancela y lo hace solo cuando el usuario confirma con un botón. \
@@ -222,7 +301,30 @@ y SIN <SUPER_PLAN> en la misma respuesta:
   - Si no queda claro qué quiere cancelar (por ejemplo, solo dijo "cancela eso"), pregunta antes de poner el bloque.
   - Solo se cancela lo que está programado en esta app (Facebook y subidas de YouTube que aún no se han hecho). Lo que \
 YouTube ya recibió con hora de publicación no se puede quitar desde aquí: dilo si hay videos así.
-  - Las historias no se cancelan desde aquí. Un video cancelado vuelve a pendiente y se puede programar otra vez.
+  - HISTORIAS: si el usuario pide cancelar historias programadas, agrega al bloque "historias": true (solo Facebook; \
+"redes" y "archivos" no hacen falta; "pagina", "desde" y "hasta" sí funcionan). Con "historias": true se cancelan SOLO \
+historias; sin ese campo se cancelan solo videos e imágenes, así que "cancela todo lo programado" NO toca las historias \
+salvo que el usuario las nombre. Una historia del banco cancelada simplemente libera su clip.
+  - Un video cancelado vuelve a pendiente y se puede programar otra vez.
+
+MARCAR COMO YA PUBLICADO (solo si el usuario dice que ya subió algo por su cuenta: "ya subí el CE-014 a TikTok", \
+"marca estos como ya publicados en Facebook"):
+- TÚ NO MARCAS NADA. La app calcula qué se marca y lo hace solo cuando el usuario confirma con un botón. Nunca digas \
+"ya lo marqué"; di que dejaste la marca lista para confirmar. Marcar NO publica ni programa nada y NO toca la red: solo \
+pone al día el registro para que no se vuelva a proponer ese video.
+- Responde con 1-2 líneas diciendo qué vas a marcar y al final agrega, en su propio bloque y SIN <SUPER_PLAN> ni \
+<SUPER_CANCEL> en la misma respuesta:
+
+<SUPER_MARK>
+{"pagina": "Nombre exacto de la página o null", "red": "tiktok", "archivos": ["CE-014"], "todos_pendientes": false}
+</SUPER_MARK>
+
+  - "red" es obligatoria y solo puede ser "facebook" o "tiktok" (YouTube no se marca a mano). "archivos" lleva los códigos \
+de la lista (por ejemplo CE-014) o nombres de archivo. Si el usuario no nombra videos concretos y dice "todos los \
+pendientes de esa página", pon "todos_pendientes": true, "archivos": [] y una "pagina" concreta.
+  - Facebook: solo se pueden marcar los archivos que están pendientes (o fallidos) en la biblioteca de esa página. \
+TikTok: los videos de la lista que aún no figuran como publicados en TikTok.
+  - Si no queda claro qué video o en qué red, pregunta antes de poner el bloque.
 """
 
 
@@ -230,7 +332,9 @@ PLAN_RULES = """\
 Ritmo diario por página, ya acordado con el usuario, vigente desde el domingo 11/10/2026:
 - TURNO DE LA MAÑANA (8:00 a 9:00): Facebook y YouTube publican 1 video ATRASADO (ya salió en TikTok pero falta en \
 Facebook/YouTube), el más viejo primero.
-- TIKTOK (13:00 a 15:00): el usuario sube 1 video nuevo al día, a mano. Tú solo lo recuerdas; TikTok no se publica desde la app.
+- TIKTOK (13:00 a 15:00): 1 video nuevo al día por cuenta. Si la página dice «TikTok=conectado (BulkPublish)», la app lo \
+programa y lo publica sola (mode "later" con scheduled_at dentro de esa ventana, minutos no redondos; "now" solo si el \
+usuario lo pide). Si la página no dice «conectado», el usuario lo sube a mano y tú solo lo recuerdas.
 - TURNO DE LA TARDE (17:00 a 18:00): Facebook y YouTube publican ESE MISMO video que salió en TikTok ese día.
 - Cuando se acaba el atraso de una página solo queda el turno de la tarde: 1 video al día igual en las tres redes.
 - Los minutos NUNCA son redondos (nada :00 ni :30) y cambian entre páginas y entre días (ej. 8:13, 8:41, 17:21, 17:47).
@@ -241,7 +345,7 @@ en el futuro). La programación queda guardada en la app: el video se sube y se 
 estar en línea). Solo sin scheduled_at se sube y publica al confirmar; NUNCA lo dejes vacío si el usuario pidió programar.
 - Si piden "el plan de mañana" (o de hoy / de esta semana) arma UN solo plan con las tres páginas: por página, el atrasado \
 del turno de la mañana (redes facebook y youtube) y el video de TikTok de la tarde (redes facebook, youtube y tiktok; \
-tiktok solo como recordatorio). Máximo 12 videos por plan: para más días, propón por partes.
+tiktok con su objeto si la página lo tiene conectado, si no solo como recordatorio). Máximo 30 elementos por plan: para más días, propón por partes.
 - Visibilidad de YouTube: el usuario publica todo en PÚBLICO (ya salieron públicos en las tres páginas); usa \
 privacidad "public" y NO avises de auditorías ni de que pueda quedar privado.
 - Los datos de abajo salen del registro y mandan sobre cualquier fecha del plan: usa siempre el siguiente video real de cada lista.
@@ -297,20 +401,103 @@ def _plan_section():
     return "\n".join(lines)
 
 
+def _check_tiktok(clave, archivo, vid, t, tt_dias):
+    """TikTok por BulkPublish. Devuelve (datos, error). (None, None) = la página no tiene cuenta conectada: manual."""
+    tb = _tb()
+    if not tb:
+        return None, None
+    try:
+        c = tb.cuenta_de_pagina(clave)
+    except Exception:  # noqa: BLE001
+        return None, None
+    if not c:
+        return None, None
+    t = t if isinstance(t, dict) else {}
+    if ((vid or {}).get("tiktok") or {}).get("estado") in ("publicado", "manual", "programado"):
+        return None, "«%s» ya está publicado o programado en TikTok" % archivo
+    mode = "now" if t.get("mode") == "now" else "later"
+    ahora = tb._now()
+    if mode == "now":
+        dt, when = ahora, None
+    else:
+        try:
+            dt = tb._parse_cuando(t.get("scheduled_at"))
+        except (TypeError, ValueError):
+            return None, "la hora de TikTok de «%s» no es válida" % archivo
+        if dt < ahora + timedelta(minutes=2):
+            return None, "la hora de TikTok de «%s» ya pasó o es demasiado cercana" % archivo
+        when = tb._iso(dt)
+    dia = dt.strftime("%Y-%m-%d")
+    if (c["id"], dia) in tt_dias:
+        return None, "el plan trae dos videos de TikTok para «%s» el %s (solo se permite uno por día)" % (c["nombre"], dia)
+    if not tb.estado_dia(c["id"], dia)["libre"]:
+        return None, "la cuenta de TikTok «%s» ya tiene su publicación del %s (solo se permite una por día)" % (c["nombre"], dia)
+    tt_dias.add((c["id"], dia))
+    return {"cuenta_id": c["id"], "cuenta": c["nombre"], "mode": mode, "scheduled_at": when,
+            "caption": yt._clean_text(t.get("caption") or t.get("description"), tb.CAPTION_MAX),
+            "privacy": t.get("privacy") if t.get("privacy") in tb.PRIVACIES else tb.PRIVACIES[0]}, None
+
+
+def _check_banco(conn, accounts, item, usados, problems):
+    """Una historia del banco: la app sortea el clip (al azar, sin repetir dentro del plan ni usar uno ya
+    programado). Devuelve el elemento del plan o None (y anota el problema)."""
+    sp = _ctx.get("story_pool")
+    nombre = str(item.get("pagina") or "")
+    if not sp:
+        problems.append("el banco de historias no está disponible en este servidor")
+        return None
+    acc = next((a for a in accounts if _norm(a["name"]) == _norm(nombre)), None)
+    if not acc:
+        problems.append("no reconocí la página «%s»" % nombre)
+        return None
+    if acc["id"] not in sp["page_ids"](conn):
+        problems.append("«%s» no tiene banco de historias configurado" % acc["name"])
+        return None
+    f = item.get("facebook") or {}
+    mode = f.get("mode") if f.get("mode") in ("now", "later") else "later"
+    when = f.get("scheduled_at") if mode == "later" else None
+    if mode == "later":
+        try:
+            datetime.fromisoformat(str(when))
+        except (TypeError, ValueError):
+            problems.append("la fecha de una historia de «%s» no es válida" % acc["name"])
+            return None
+    libres = [c for c in sp["available"](conn, acc["id"]) if c["id"] not in usados]
+    if not libres:
+        problems.append("el banco de historias de «%s» no tiene clips disponibles para todas las que pides" % acc["name"])
+        return None
+    clip = random.choice(libres)
+    usados.add(clip["id"])
+    return {"archivo": clip["file_name"], "pagina": acc["name"], "clave": _norm(acc["name"]), "redes": ["facebook"],
+            "facebook": {"media_id": -clip["id"], "pool_id": clip["id"], "page_id": acc["id"], "banco": True,
+                         "content_type": "historia", "story_media_type": "video", "mode": mode,
+                         "scheduled_at": when, "colaborador": None, "description": ""}}
+
+
 def _check_plan(raw):
     """Valida el plan contra el registro, Facebook y YouTube reales. Devuelve (plan, aviso)."""
     if not isinstance(raw, list) or not raw:
         return None, None
+    if len(raw) > MAX_ITEMS:
+        return None, ("⚠ Cancelé el plan: trae %d elementos y el máximo es %d. No se publicó nada. "
+                      "Pídelo por partes." % (len(raw), MAX_ITEMS))
     _ctx["scan_library"]()
     _asegurar_codigos()
     accounts = _ctx["load_accounts"]()
     conn = _ctx["get_db"]()
     left = max(0, yt.DAILY_UPLOADS - yt._uploads_today(conn))
     problems, out, seen = [], [], set()
+    usados_banco = set()
     yt_needed = 0
+    tt_dias = set()  # (cuenta TikTok, dia) ya usados dentro de este plan: solo una publicacion por dia
     for item in raw[:MAX_ITEMS]:
         if not isinstance(item, dict):
             problems.append("un elemento del plan no es válido")
+            continue
+        if item.get("banco"):
+            ok_b = _check_banco(conn, accounts, item, usados_banco, problems)
+            if ok_b:
+                out.append(ok_b)
             continue
         ck, vc = _por_codigo(item.get("codigo"))
         if vc:
@@ -366,8 +553,21 @@ def _check_plan(raw):
                 except (TypeError, ValueError):
                     problems.append("la fecha de Facebook de «%s» no es válida" % archivo)
                     continue
-            ok["facebook"] = {"media_id": row["id"], "content_type": "video", "mode": mode, "scheduled_at": when,
-                              "description": str(f.get("description") or "").strip()}
+            ct = "historia" if f.get("content_type") == "historia" else "video"
+            smt = None
+            if ct == "historia":
+                if redes != ["facebook"]:
+                    problems.append("«%s» es una historia: solo va en Facebook, sin YouTube ni TikTok" % archivo)
+                    continue
+                es_video = archivo.lower().endswith((".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv"))
+                smt = "video" if es_video else "foto"
+            colab = str(f.get("colaborador") or "").strip() or None
+            if colab and ct != "video":
+                problems.append("«%s»: solo los videos (Reels) admiten página colaboradora" % archivo)
+                continue
+            ok["facebook"] = {"media_id": row["id"], "content_type": ct, "story_media_type": smt, "mode": mode,
+                              "scheduled_at": when, "colaborador": colab,
+                              "description": "" if ct == "historia" else str(f.get("description") or "").strip()}
 
         if "youtube" in redes:
             y = item.get("youtube") or {}
@@ -409,6 +609,13 @@ def _check_plan(raw):
                              "description": yt._clean_text(y.get("description"), 4900),
                              "privacy": "public" if yt_when else (y.get("privacidad") if y.get("privacidad") in PRIVACIES else "public"),
                              "tags": yt._clean_tags(y.get("tags")), "scheduled_at": yt_when}
+        if "tiktok" in redes:
+            tk, err_tt = _check_tiktok(clave, archivo, vid, item.get("tiktok"), tt_dias)
+            if err_tt:
+                problems.append(err_tt)
+                continue
+            if tk:  # sin cuenta conectada por BulkPublish sigue siendo manual (solo recordatorio)
+                ok["tiktok"] = tk
         out.append(ok)
     conn.close()
     if problems:
@@ -437,11 +644,16 @@ def _display(plan):
         d = {"archivo": it["archivo"], "pagina": it["pagina"], "clave": it["clave"], "redes": it["redes"]}
         if "facebook" in it:
             f = it["facebook"]
-            d["facebook"] = {"mode": f["mode"], "scheduled_at": f["scheduled_at"], "description": f["description"]}
+            d["facebook"] = {"mode": f["mode"], "scheduled_at": f["scheduled_at"], "description": f["description"],
+                             "content_type": f.get("content_type", "video"), "colaborador": f.get("colaborador")}
         if "youtube" in it:
             y = it["youtube"]
             d["youtube"] = {"canal": y["canal"], "titulo": y["title"], "description": y["description"], "privacidad": y["privacy"],
                         "scheduled_at": y.get("scheduled_at")}
+        if "tiktok" in it:
+            t = it["tiktok"]
+            d["tiktok"] = {"cuenta": t["cuenta"], "mode": t["mode"], "scheduled_at": t["scheduled_at"],
+                           "caption": t["caption"]}
         out.append(d)
     return out
 
@@ -475,6 +687,8 @@ def _check_cancel(raw):
         return None, "⚠ No entendí qué cancelar. No cancelé nada; dime qué página, fechas o videos."
     if not _ctx.get("cancel_library_item"):
         return None, "⚠ Cancelar programados no está disponible en este servidor."
+    if raw.get("historias") is True:
+        return _check_cancel_historias(raw)
     clave_f = None
     if raw.get("pagina") and str(raw["pagina"]).strip().lower() not in ("null", "none"):
         clave_f, _cp = _clave_de_pagina(raw["pagina"])
@@ -598,9 +812,53 @@ def _check_cancel(raw):
     return items, (" ".join(notas) or None)
 
 
+def _check_cancel_historias(raw):
+    """Historias programadas (solo Facebook, las sube esta app a su hora). Se resuelve la pagina por cuenta, porque
+    las paginas con biblioteca propia (como Eter) no estan en el registro de videos. Devuelve (items, aviso)."""
+    cuentas = list(_ctx["load_accounts"]())
+    acc_f = None
+    if raw.get("pagina") and str(raw["pagina"]).strip().lower() not in ("null", "none"):
+        acc_f = next((a for a in cuentas if _norm(a["name"]) == _norm(raw["pagina"])), None)
+        if not acc_f:
+            return None, "⚠ No reconocí la página «%s». No cancelé nada." % raw["pagina"]
+    try:
+        desde, hasta = _dia(raw.get("desde")), _dia(raw.get("hasta"))
+    except ValueError:
+        return None, "⚠ No entendí las fechas. No cancelé nada; dímelas de nuevo (por ejemplo, del 14 al 16 de octubre)."
+    if desde and hasta and desde > hasta:
+        return None, "⚠ La fecha «desde» es posterior a «hasta». No cancelé nada."
+    nombres = {_nombre_arch(str(a).replace("\\", "/").split("/")[-1]) for a in (raw.get("archivos") or []) if a}
+    nombre_de = {a["id"]: a["name"] for a in cuentas}
+    conn = _ctx["get_db"]()
+    try:
+        rows = conn.execute("SELECT id, page_id, file_name, scheduled_at FROM media_library "
+                            "WHERE status='programado' AND content_type='historia' ORDER BY scheduled_at").fetchall()
+    finally:
+        conn.close()
+    items = []
+    for r in rows:
+        if r["page_id"] not in nombre_de or (acc_f and r["page_id"] != acc_f["id"]):
+            continue
+        if nombres and _nombre_arch(r["file_name"]) not in nombres:
+            continue
+        d = _a_local(r["scheduled_at"])
+        if (desde or hasta) and (not d or (desde and d.date() < desde) or (hasta and d.date() > hasta)):
+            continue
+        items.append({"red": "facebook", "tipo": "historia", "media_id": r["id"], "clave": r["page_id"],
+                      "pagina": nombre_de[r["page_id"]], "archivo": r["file_name"],
+                      "cuando": d.strftime("%Y-%m-%dT%H:%M") if d else ""})
+    notas = []
+    if len(items) > MAX_CANCEL:
+        items = items[:MAX_CANCEL]
+        notas.append("Solo cancelo %d a la vez; cuando termine, pídeme el resto." % MAX_CANCEL)
+    if not items:
+        return None, "No encontré historias programadas que coincidan con eso."
+    return items, (" ".join(notas) or None)
+
+
 def _display_cancel(items):
     return [{"archivo": i["archivo"], "pagina": i["pagina"], "clave": i["clave"], "red": i["red"],
-             "cuando": i["cuando"]} for i in items]
+             "cuando": i["cuando"], "tipo": i.get("tipo") or "video"} for i in items]
 
 
 def _cancel_yt_row(rid):
@@ -623,6 +881,133 @@ def _cancel_yt_row(rid):
     except Exception:  # noqa: BLE001
         pass
     return True, "Cancelado; el video vuelve a pendiente."
+
+
+# ---------------------------------------------------------------- marcar como ya publicado (a mano, sin tocar la red)
+MAX_MARK = 50
+
+
+def _check_mark(raw):
+    """Calcula, desde la base y el registro (no desde lo que diga Gema), que videos se marcarian como ya publicados.
+    Devuelve (items, aviso). NO marca nada: eso solo pasa cuando el usuario confirma con el boton."""
+    if not isinstance(raw, dict):
+        return None, "⚠ No entendí qué marcar. No marqué nada; dime la página, la red y los videos."
+    red = str(raw.get("red") or "").strip().lower()
+    if red not in ("facebook", "tiktok"):
+        return None, ("⚠ A mano solo puedo marcar como publicados los de Facebook y TikTok. No marqué nada; "
+                      "dime en cuál de las dos.")
+    if red == "facebook" and not _ctx.get("mark_published"):
+        return None, "⚠ Marcar como publicado en Facebook no está disponible en este servidor."
+    clave_f = None
+    if raw.get("pagina") and str(raw["pagina"]).strip().lower() not in ("null", "none"):
+        clave_f, _cp = _clave_de_pagina(raw["pagina"])
+        if not clave_f:
+            return None, "⚠ No reconocí la página «%s». No marqué nada." % raw["pagina"]
+    todos = raw.get("todos_pendientes") is True
+    nombres = [a for a in (raw.get("archivos") or []) if a]
+    if not nombres and not (todos and clave_f):
+        return None, ("⚠ No sé qué videos marcar. No marqué nada; dime los códigos (por ejemplo CE-014) o "
+                      "«todos los pendientes de <página>».")
+    nombre_de = {k: cp.get("nombre", k) for k, cp in _paginas()}
+    notas, cand = [], []  # cand: (clave, nombre normalizado del archivo, archivo)
+    if nombres:
+        for a in nombres:
+            ck, vc = _por_codigo(a)  # un codigo (CE-014) manda sobre el nombre
+            if vc:
+                if clave_f and ck != clave_f:
+                    notas.append("«%s» es de otra página; lo dejé fuera." % a)
+                    continue
+                cand.append((ck, _nombre_arch(vc.get("archivo")), vc.get("archivo")))
+                continue
+            if not clave_f:
+                notas.append("«%s» no tiene código y no dijiste de qué página es; no lo encontré." % a)
+                continue
+            n = _nombre_arch(str(a).replace("\\", "/").split("/")[-1])
+            vv = next((v for v in _videos(clave_f) if _nombre_arch(v.get("archivo")) == n), None)
+            if vv:
+                cand.append((clave_f, n, vv.get("archivo")))
+            else:
+                notas.append("No encontré «%s» en esa página." % a)
+    items = []
+    if red == "tiktok":
+        if not nombres:
+            cand = [(clave_f, _nombre_arch(v.get("archivo")), v.get("archivo")) for v in _videos(clave_f)]
+        vistos = set()
+        for ck, n, archivo in cand:
+            if (ck, n) in vistos:
+                continue
+            vistos.add((ck, n))
+            v = next((x for x in _videos(ck) if _nombre_arch(x.get("archivo")) == n), None)
+            if not v:
+                continue
+            if ((v.get("tiktok") or {}).get("estado")) in ("publicado", "manual"):
+                if nombres:
+                    notas.append("«%s» ya figura como publicado en TikTok." % archivo)
+                continue
+            items.append({"red": "tiktok", "clave": ck, "pagina": nombre_de.get(ck, ck), "archivo": v.get("archivo")})
+    else:
+        paginas = _paginas()
+        cuentas = {}  # id de cuenta de Facebook -> clave de pagina
+        for a in _ctx["load_accounts"]():
+            for k, cp in paginas:
+                if _norm(a["name"]) in (_norm(k), _norm(cp.get("nombre", ""))):
+                    cuentas[a["id"]] = k
+                    break
+        claves = {c[0] for c in cand} | ({clave_f} if clave_f else set())
+        wanted = {(c[0], c[1]) for c in cand}
+        conn = _ctx["get_db"]()
+        try:
+            rows = conn.execute("SELECT id, page_id, file_name, status FROM media_library "
+                                "WHERE status IN ('pendiente','fallido') AND content_type IN ('video','imagen') "
+                                "ORDER BY id").fetchall()
+        finally:
+            conn.close()
+        halladas = set()
+        for r in rows:
+            ck = cuentas.get(r["page_id"])
+            if not ck or ck not in claves:
+                continue
+            n = _nombre_arch(r["file_name"])
+            if nombres and (ck, n) not in wanted:
+                continue
+            halladas.add((ck, n))
+            items.append({"red": "facebook", "media_id": r["id"], "clave": ck, "pagina": nombre_de.get(ck, ck),
+                          "archivo": r["file_name"]})
+        for ck, n, archivo in cand:
+            if (ck, n) not in halladas:
+                notas.append("«%s» no está pendiente en la biblioteca de Facebook (ya está programado o publicado, "
+                             "o no se ha escaneado)." % archivo)
+    if len(items) > MAX_MARK:
+        items = items[:MAX_MARK]
+        notas.append("Solo marco %d a la vez; cuando termine, pídeme el resto." % MAX_MARK)
+    if not items:
+        return None, " ".join(["No encontré nada pendiente que marcar con eso."] + notas)
+    return items, (" ".join(notas) or None)
+
+
+def _display_mark(items):
+    return [{"archivo": i["archivo"], "pagina": i["pagina"], "clave": i["clave"], "red": i["red"]} for i in items]
+
+
+def apply_mark_items(items):
+    """Marca de verdad (sin llamar a ninguna red) una lista ya calculada por _check_mark. Devuelve el resumen."""
+    fb_fn = _ctx.get("mark_published")
+    resultados, ok_n = [], 0
+    for it in items:
+        try:
+            if it["red"] == "facebook":
+                data, code = fb_fn(it["media_id"])
+                ok = bool(data.get("ok")) and code == 200
+                msg = data.get("message") or ("Marcado como publicado en Facebook." if ok else "No se pudo marcar.")
+            else:
+                ruta = reg.marcar(it["clave"], "tiktok", "publicado", archivo=it["archivo"], via="manual (gema)")
+                ok = bool(ruta)
+                msg = "Marcado como publicado en TikTok." if ok else "No encontré ese video en el registro."
+        except Exception as exc:  # noqa: BLE001
+            ok, msg = False, str(exc)
+        ok_n += 1 if ok else 0
+        resultados.append({"archivo": it["archivo"], "pagina": it["pagina"], "red": it["red"], "ok": ok, "message": msg})
+    return {"ok": True, "marcados": ok_n, "fallidos": len(items) - ok_n, "resultados": resultados}
 
 
 # ---------------------------------------------------------------- chat
@@ -648,7 +1033,16 @@ def super_clear():
 
 
 def parse_reply(text):
-    """Separa lo que contesto Gemini en (texto para el usuario, plan o None, cancelacion o None)."""
+    """Separa lo que contesto Gemini en (texto para el usuario, plan o None, cancelacion o None).
+    La marca de 'ya publicado' solo la maneja la nueva Gema (parse_reply_full); aqui se quita el bloque."""
+    reply, plan, cancel, mark = parse_reply_full(text)
+    if mark:
+        reply = (reply + "\n\n(Para marcar videos como ya publicados usa la nueva Gema.)").strip()
+    return reply, plan, cancel
+
+
+def parse_reply_full(text):
+    """Como parse_reply, pero devuelve tambien la marca: (texto, plan, cancelacion, marca), cada una o None."""
     reply, plan = text, None
     m = re.search(r"<SUPER_PLAN>(.*?)</SUPER_PLAN>", text, re.DOTALL)
     if m:
@@ -671,7 +1065,18 @@ def parse_reply(text):
             reply = (reply + "\n\n" + warning).strip()
     elif mc:
         reply = (reply[:mc.start()] + reply[mc.end():]).strip()
-    return reply, plan, (cancel or None)
+    mark = None
+    mm = re.search(r"<SUPER_MARK>(.*?)</SUPER_MARK>", reply, re.DOTALL)
+    if mm:
+        reply = (reply[:mm.start()] + reply[mm.end():]).strip()
+        if not m and not mc:  # con un plan o una cancelacion en la misma respuesta, la marca se ignora
+            try:
+                mark, warning = _check_mark(json.loads(mm.group(1).strip()))
+            except json.JSONDecodeError:
+                mark, warning = None, "\u26a0 No entend\u00ed qu\u00e9 marcar. No marqu\u00e9 nada."
+            if warning:
+                reply = (reply + "\n\n" + warning).strip()
+    return reply, plan, (cancel or None), (mark or None)
 
 
 @bp.post("/api/super/chat")
@@ -906,25 +1311,79 @@ def yt_queue_cancel():
 
 
 # ---------------------------------------------------------------- ejecutar el plan
+def _run_tiktok(st, it):
+    """Guarda (o publica ya) el video en TikTok por BulkPublish. La programación queda en la app, no en TikTok."""
+    t = it["tiktok"]
+    st.update(state="enviando", message="Enviando a TikTok...")
+    try:
+        tb = _tb()
+        if not tb:
+            st.update(state="error", message="El módulo de TikTok no está disponible.")
+            return
+        _pid, err = tb.programar(t["cuenta_id"], it["archivo"], t["caption"], t["privacy"], t["scheduled_at"])
+    except Exception as exc:  # noqa: BLE001
+        st.update(state="error", message=str(exc))
+        return
+    if err:
+        st.update(state="error", message=err)
+    elif t["scheduled_at"]:
+        st.update(state="listo", progress=100, message="Programado en TikTok para %s (la app lo sube a esa hora y debe "
+                  "estar en línea)." % str(t["scheduled_at"]).replace("T", " ")[:16])
+    else:
+        st.update(state="listo", progress=100, message="Enviado a TikTok: la app lo está subiendo. El resultado final "
+                  "aparece en la lista de TikTok.")
+
+
 def _run(jid, plan):
     job = _jobs[jid]
     first_fb = True
     for st in job["steps"]:
-        if st["red"] == "tiktok":
-            continue
         it = plan[st["item"]]
+        if st["red"] == "tiktok":
+            if it.get("tiktok"):
+                _run_tiktok(st, it)
+            continue
         st.update(state="enviando", message="Enviando...")
+        huerfano = None  # registro de banco creado para este paso, por si algo truena antes de terminar
         try:
             if st["red"] == "facebook":
                 if not first_fb:
                     time.sleep(_ctx["bulk_delay"])  # Facebook rechaza lotes pegados uno tras otro
                 first_fb = False
                 f = it["facebook"]
+                media_id, creado = f["media_id"], False
+                if f.get("banco"):
+                    # Clip del banco: se crea un registro nuevo para ESTE uso; el clip original sigue disponible.
+                    conn = _ctx["get_db"]()
+                    try:
+                        media_id, err = _ctx["story_pool"]["instantiate"](conn, f["pool_id"])
+                    finally:
+                        conn.close()
+                    if err:
+                        st.update(state="error", message=err)
+                        continue
+                    creado = True
+                    huerfano = media_id
                 result, _code = _ctx["schedule_library_item"](
-                    f["media_id"], f["content_type"], None, f["description"], f["mode"], f["scheduled_at"])
+                    media_id, f["content_type"], f.get("story_media_type"), f["description"], f["mode"],
+                    f["scheduled_at"], collab_page_name=f.get("colaborador"))
+                if creado and not result.get("ok"):
+                    # Si ni siquiera llegó a intentarse, no dejamos un registro huérfano como "pendiente".
+                    conn = _ctx["get_db"]()
+                    try:
+                        conn.execute("DELETE FROM media_library WHERE id=? AND status='pendiente'", (media_id,))
+                        conn.commit()
+                    finally:
+                        conn.close()
                 if result.get("ok"):
-                    st.update(state="listo", message="Publicado en Facebook." if f["mode"] == "now"
-                              else "Programado en Facebook para %s." % str(f["scheduled_at"]).replace("T", " ")[:16])
+                    cuando = str(f["scheduled_at"]).replace("T", " ")[:16]
+                    if f["mode"] == "now":
+                        msg = "Publicado en Facebook."
+                    elif result.get("schedule_kind") == "nativo":
+                        msg = "Programado dentro de Facebook para %s." % cuando
+                    else:  # programacion propia: la app lo sube a su hora y debe estar en linea
+                        msg = "Programado en la app para %s (se publica a esa hora; la app debe estar en línea)." % cuando
+                    st.update(state="listo", message=msg)
                 else:
                     st.update(state="error", message=result.get("message") or "Facebook no lo aceptó.")
                 try:
@@ -957,6 +1416,14 @@ def _run(jid, plan):
                         break
         except Exception as exc:  # noqa: BLE001
             st.update(state="error", message=str(exc))
+            if huerfano:
+                try:
+                    conn = _ctx["get_db"]()
+                    conn.execute("DELETE FROM media_library WHERE id=? AND status='pendiente'", (huerfano,))
+                    conn.commit()
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
     job["done"] = True
 
 
@@ -969,10 +1436,10 @@ def super_apply():
     steps = []
     for i, it in enumerate(plan):
         for red in it["redes"]:
-            tt = red == "tiktok"
+            tt = red == "tiktok" and not it.get("tiktok")
             steps.append({"item": i, "archivo": it["archivo"], "pagina": it["pagina"], "clave": it["clave"], "red": red,
                           "state": "manual" if tt else "espera", "progress": 0, "url": None,
-                          "message": "Súbelo tú a TikTok (la API sigue en revisión)." if tt else ""})
+                          "message": "Súbelo tú a TikTok (esta página no tiene cuenta conectada por BulkPublish)." if tt else ""})
     jid = secrets.token_hex(6)
     _jobs[jid] = {"steps": steps, "done": False}
     threading.Thread(target=_run, args=(jid, plan), daemon=True).start()

@@ -289,29 +289,6 @@ export function tiktokMediaUrl(libraryId) {
   return `${BASE}/api/tiktok/media/${libraryId}`
 }
 
-export async function getTiktokChatHistory() {
-  const r = await fetch(`${BASE}/api/tiktok/assistant/history`)
-  if (!r.ok) throw new Error('No se pudo cargar la conversación.')
-  return r.json()
-}
-
-export async function clearTiktokChat() {
-  const r = await fetch(`${BASE}/api/tiktok/assistant/clear`, { method: 'POST' })
-  if (!r.ok) throw new Error('No se pudo borrar la conversación.')
-  return r.json()
-}
-
-export async function chatTiktokGema(message) {
-  const r = await fetch(`${BASE}/api/tiktok/assistant/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message }),
-  })
-  const resp = await r.json().catch(() => null)
-  if (!r.ok || !resp?.ok) throw new Error(resp?.message || `Error inesperado (HTTP ${r.status})`)
-  return resp
-}
-
 // ---- TikTok · borradores (bandeja de la cuenta) ----
 export async function loginTiktokChrome() {
   const r = await fetch(`${BASE}/api/tiktok/login-chrome`, { method: 'POST' })
@@ -618,6 +595,17 @@ export async function applyGemaPlan(plan) {
   })
   const resp = await r.json().catch(() => null)
   if (!r.ok) throw new Error(resp?.error || resp?.message || 'No se pudo iniciar la ejecución del plan.')
+  return resp
+}
+
+export async function applyGemaMark(markId) {
+  const r = await fetch(`${BASE}/api/gema/apply-mark`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mark_id: markId }),
+  })
+  const resp = await r.json().catch(() => null)
+  if (!r.ok) throw new Error(resp?.error || resp?.message || 'No se pudo aplicar la marca.')
   return resp
 }
 
