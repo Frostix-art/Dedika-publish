@@ -5,6 +5,8 @@ import re
 import shutil
 import sqlite3
 import db as dbmod
+import crypto_tokens
+import process_lock
 import subprocess
 import threading
 import time
@@ -560,6 +562,9 @@ def registro_loop():
     los archivos en la biblioteca de Facebook; cada minuto pasa el estado de Facebook al JSON."""
     tick = 0
     while True:
+        if not process_lock.is_holder():  # otra instancia es la duena de los bucles
+            time.sleep(10)
+            continue
         try:
             if tick % 5 == 0:
                 r = registro_videos.escanear()
@@ -2029,6 +2034,9 @@ def local_scheduler_loop():
     que el estado local se mantenga al día sin depender de que alguien
     entre a la pestaña de Análisis y le dé a "Refrescar"."""
     while True:
+        if not process_lock.is_holder():  # otra instancia es la duena de los bucles
+            time.sleep(10)
+            continue
         try:
             sync_scheduled_publications()
         except Exception as exc:
@@ -3991,6 +3999,9 @@ def compare_refresh_loop():
     horas para que el historial siga creciendo aunque nadie abra el apartado."""
     time.sleep(120)  # deja arrancar el servidor primero
     while True:
+        if not process_lock.is_holder():  # otra instancia es la duena de los bucles
+            time.sleep(10)
+            continue
         try:
             refresh_compare()
         except Exception as exc:
@@ -4318,6 +4329,11 @@ paginas.init(app, get_db, load_accounts)
 _background_started = False
 
 
+def _on_lock_acquired():
+    """Corre UNA vez al obtener el candado, antes de que los bucles empiecen a trabajar."""
+    print("[cifrado]", crypto_tokens.migrate_tokens_once(get_db), flush=True)
+
+
 def start_background():
     """Arranca los programadores de fondo (historias, publicaciones, registro, Drive).
     Solo lo llama el punto de entrada de produccion (wsgi.py); una sola vez por proceso.
@@ -4326,6 +4342,10 @@ def start_background():
     if _background_started:
         return
     _background_started = True
+    print("[cifrado]", crypto_tokens.check_config(), flush=True)
+    # El candado NO bloquea el arranque web. Los bucles arrancan siempre pero solo trabajan
+    # cuando process_lock.is_holder() es True (ver el inicio de cada bucle).
+    process_lock.start(on_acquire=_on_lock_acquired)
     threading.Thread(target=local_scheduler_loop, daemon=True).start()
     threading.Thread(target=compare_refresh_loop, daemon=True).start()
     threading.Thread(target=registro_loop, daemon=True).start()

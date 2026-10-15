@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 
 from flask import Blueprint, jsonify, request
 
+import process_lock
 import registro_videos as reg
 import youtube_publisher as yt
 
@@ -858,6 +859,9 @@ def _queue_tick():
 
 def _queue_loop():
     while True:
+        if not process_lock.is_holder():  # cola de YouTube: solo la instancia duena del candado
+            time.sleep(20)
+            continue
         try:
             _queue_tick()
         except Exception:  # noqa: BLE001
