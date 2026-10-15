@@ -4,6 +4,7 @@ import {
   Bot, User, Eraser, Film, FolderOpen, Save, ExternalLink, CirclePlay as Youtube,
 } from 'lucide-react'
 import PageHeader from '../PageHeader.jsx'
+import { MOSTRAR_GEMAS_VIEJAS } from '../config.js'
 import YouTubeEstadisticas from './YouTubeEstadisticas.jsx'
 import {
   getYoutubeStatus, getYoutubeHistory, deleteYoutubeHistory, removeYoutubeChannel, setYoutubeFolder,
@@ -267,7 +268,7 @@ export default function YouTube() {
       <PageHeader
         eyebrow="Dedika Studio Publisher · YouTube"
         title="YouTube"
-        description="Sube videos y consulta las estadísticas de tus canales. Conecta solo los canales que quieras, asigna una carpeta de videos a cada uno y pídele a Gema qué subir: tú revisas título, descripción y visibilidad, y confirmas."
+        description={MOSTRAR_GEMAS_VIEJAS ? "Sube videos y consulta las estadísticas de tus canales. Conecta solo los canales que quieras, asigna una carpeta de videos a cada uno y pídele a Gema qué subir: tú revisas título, descripción y visibilidad, y confirmas." : "Consulta las estadísticas de tus canales. Conecta solo los canales que quieras y asigna una carpeta de videos a cada uno. Para subir videos, pídeselo a Gema en la pantalla de inicio: tú revisas y confirmas."}
         action={
           <div className="flex gap-2">
             <button onClick={load} className={btnGhost}><RefreshCw size={14} /> Actualizar</button>
@@ -312,7 +313,8 @@ export default function YouTube() {
             <Stat label="Subidos" value={uploaded} hint="historial reciente" tone="text-ok" />
           </section>
 
-          <div className="mb-5 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-5">
+          <div className={`mb-5 ${MOSTRAR_GEMAS_VIEJAS ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-5' : ''}`}>
+            {MOSTRAR_GEMAS_VIEJAS && (
             <div className={`${card} mb-5 overflow-hidden lg:mb-0`}>
               <div className="flex items-center justify-between border-b border-panel-line bg-bg/50 px-4 py-3">
                 <div className="flex items-center gap-2.5">
@@ -359,6 +361,7 @@ export default function YouTube() {
                 </div>
               </div>
             </div>
+            )}
 
             <aside className="space-y-5">
               <section className={`${card} p-4`}>
