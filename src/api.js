@@ -467,6 +467,25 @@ export async function loginRedParaPagina(red, clave) {
   if (!r.ok || !resp?.url) throw new Error(resp?.error || 'No se pudo iniciar la conexión.')
   return resp.url
 }
+// TikTok por API key (BulkPublish): conecta o REEMPLAZA la cuenta de esa página con una API key nueva.
+export async function conectarTikTokApi(clave, apiKey, reemplazar) {
+  const r = await fetch(`${BASE}/api/tiktok-bp/cuentas`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ clave, api_key: apiKey, reemplazar: !!reemplazar }),
+  })
+  const resp = await r.json().catch(() => null)
+  if (!r.ok || !resp?.ok) throw new Error(resp?.error || 'No se pudo conectar la cuenta de TikTok.')
+  return resp
+}
+// Enlaza (clave) o desenlaza (clave vacía) una cuenta de TikTok por API key ya guardada.
+export async function enlazarTikTokApi(cuentaId, clave) {
+  const r = await fetch(`${BASE}/api/tiktok-bp/cuentas/${cuentaId}/enlazar`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clave: clave || '' }),
+  })
+  const resp = await r.json().catch(() => null)
+  if (!r.ok || !resp?.ok) throw new Error(resp?.error || 'No se pudo guardar el enlace.')
+  return resp
+}
 
 // =========================================================================
 // NUEVA GEMA & CENTRO DE SALUD (Plan 14/10/2026 - Fases 0, 1, 3, 4, 6)

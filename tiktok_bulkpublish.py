@@ -458,32 +458,56 @@ def api_cuenta_conectar():
     except BPError as exc:
         return jsonify({"error": str(exc)}), 400
     huella = hashlib.sha256(key.encode()).hexdigest()[:16]
+    avisos = []
     conn = _ctx["get_db"]()
     try:
         if conn.execute("SELECT id FROM tiktok_bp_cuentas WHERE key_hash=? AND activa=1", (huella,)).fetchone():
             return jsonify({"error": "Esa API key ya esta conectada."}), 409
-        if clave and conn.execute("SELECT id FROM tiktok_bp_cuentas WHERE clave=? AND activa=1", (clave,)).fetchone():
+        previa = conn.execute("SELECT * FROM tiktok_bp_cuentas WHERE clave=? AND activa=1", (clave,)).fetchone() if clave else None
+        if previa and not b.get("reemplazar"):
             return jsonify({"error": "Esa pagina ya tiene una cuenta de TikTok enlazada."}), 409
-        cur = conn.execute(
-            "INSERT INTO tiktok_bp_cuentas (clave, nombre, api_key, key_hash, channel_id, usuario, activa, creada) "
-            "VALUES (?,?,?,?,?,?,1,?)",
-            (clave, str(b.get("nombre") or usuario or "TikTok")[:80], crypto_tokens.encrypt(key), huella,
-             channel_id, usuario, _iso(_now())))
+        cifrada = crypto_tokens.encrypt(key)
+        if previa and previa["channel_id"] == channel_id and (previa["usuario"] or "") == (usuario or ""):
+            # Misma cuenta de TikTok con otra key: solo se cambia la key y se conserva todo lo programado.
+            conn.execute("UPDATE tiktok_bp_cuentas SET api_key=?, key_hash=? WHERE id=?", (cifrada, huella, previa["id"]))
+            cid = previa["id"]
+            avisos.append("API key reemplazada; las publicaciones programadas se conservan.")
+        else:
+            if previa:
+                canc = conn.execute("UPDATE tiktok_bp_posts SET estado='cancelado', mensaje='Se cambio la cuenta de TikTok.' "
+                                    "WHERE cuenta_id=? AND estado IN ('programado','vencido')", (previa["id"],)).rowcount
+                conn.execute("UPDATE tiktok_bp_cuentas SET activa=0, api_key=NULL WHERE id=?", (previa["id"],))
+                avisos.append("Cuenta reemplazada." + (" Se cancelaron %d programadas de la cuenta anterior." % canc if canc else ""))
+            cur = conn.execute(
+                "INSERT INTO tiktok_bp_cuentas (clave, nombre, api_key, key_hash, channel_id, usuario, activa, creada) "
+                "VALUES (?,?,?,?,?,?,1,?)",
+                (clave, str(b.get("nombre") or usuario or "TikTok")[:80], cifrada, huella,
+                 channel_id, usuario, _iso(_now())))
+            cid = cur.lastrowid
         conn.commit()
-        cid = cur.lastrowid
     finally:
         conn.close()
-    return jsonify({"ok": True, "id": cid, "usuario": usuario, "aviso": (
-        "La key trae %d cuentas de TikTok; use la primera." % n) if n > 1 else None})
+    if clave:  # la cuenta del sistema anterior (token) deja de estar enlazada a esa pagina; la cuenta en si no se borra
+        try:
+            reg.enlazar_pagina(clave, "tiktok_open_id", None)
+        except Exception:  # noqa: BLE001
+            pass
+    if n > 1:
+        avisos.append("La key trae %d cuentas de TikTok; use la primera." % n)
+    return jsonify({"ok": True, "id": cid, "usuario": usuario, "aviso": " ".join(avisos) or None})
 
 
 @bp.post("/api/tiktok-bp/cuentas/<int:cid>/enlazar")
 def api_cuenta_enlazar(cid):
     clave = str((request.get_json(force=True, silent=True) or {}).get("clave") or "").strip()
-    if clave not in reg.cargar_paginas():
+    if clave and clave not in reg.cargar_paginas():
         return jsonify({"error": "Esa pagina no existe en el registro."}), 400
     conn = _ctx["get_db"]()
     try:
+        if not clave:  # clave vacia = desenlazar de la pagina (la cuenta y su key se conservan)
+            conn.execute("UPDATE tiktok_bp_cuentas SET clave=NULL WHERE id=?", (cid,))
+            conn.commit()
+            return jsonify({"ok": True})
         if conn.execute("SELECT id FROM tiktok_bp_cuentas WHERE clave=? AND activa=1 AND id<>?", (clave, cid)).fetchone():
             return jsonify({"error": "Esa pagina ya tiene otra cuenta de TikTok enlazada."}), 409
         conn.execute("UPDATE tiktok_bp_cuentas SET clave=? WHERE id=?", (clave, cid))

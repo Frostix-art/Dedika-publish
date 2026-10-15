@@ -1,14 +1,40 @@
-﻿import { useCallback, useEffect, useState } from 'react'
-import { ThumbsUp, CirclePlay as Youtube, Music2, Link2, Unlink, RefreshCw, Check } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { ThumbsUp, CirclePlay as Youtube, Music2, Link2, Unlink, RefreshCw, Check, KeyRound } from 'lucide-react'
 import PageHeader from '../PageHeader.jsx'
-import { getPaginas, enlazarPagina, loginRedParaPagina } from '../api.js'
+import { getPaginas, enlazarPagina, loginRedParaPagina, conectarTikTokApi, enlazarTikTokApi } from '../api.js'
 
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-panel-line px-3 py-1.5 font-grot text-xs font-bold hover:border-aqua hover:text-aqua disabled:opacity-50'
 const btnMain = 'inline-flex items-center gap-1.5 rounded-lg bg-aqua px-3 py-1.5 font-grot text-xs font-bold text-black hover:opacity-90 disabled:opacity-50'
 
-function Red({ red, label, Icon, cuenta, sugerido, libres, clave, busy, onConectar, onEnlazar }) {
+// TikTok se conecta con la API key de BulkPublish: al pulsar Conectar / Cambiar cuenta se pide la key en la misma tarjeta.
+function Red({ red, label, Icon, cuenta, sugerido, libres, clave, busy, onConectar, onEnlazar, onGuardarKey }) {
   const [elegida, setElegida] = useState('')
+  const [pidiendo, setPidiendo] = useState(false)
+  const [key, setKey] = useState('')
+  const porApi = red === 'tiktok'
   const reconectar = cuenta?.necesita_reconectar
+  const iniciar = () => (porApi ? setPidiendo(true) : onConectar(red, clave))
+  async function guardar() {
+    if (await onGuardarKey(clave, key.trim(), !!cuenta)) { setKey(''); setPidiendo(false) }
+  }
+  const formKey = pidiendo && (
+    <div className="space-y-2 rounded-lg border border-aqua/40 bg-black/30 p-3">
+      <label className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-muted"><KeyRound size={12} /> API key de BulkPublish</label>
+      <input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="Pega aquí la API key"
+        className="w-full rounded-lg border border-panel-line bg-transparent px-3 py-2 font-mono text-xs outline-none focus:border-aqua" />
+      <p className="text-[11px] text-muted">
+        {cuenta ? 'Reemplaza la cuenta actual de esta página. Si es otra cuenta de TikTok, se cancelan sus programadas.' : 'Se valida con BulkPublish y queda enlazada a esta página.'}
+      </p>
+      <div className="flex gap-2">
+        <button className={btnMain} disabled={busy || !key.trim()} onClick={guardar}><Check size={12} /> Guardar</button>
+        <button className={btn} disabled={busy} onClick={() => { setPidiendo(false); setKey('') }}>Cancelar</button>
+      </div>
+    </div>
+  )
+  const estado = sugerido ? 'Mismo nombre que la página: confirma el enlace.'
+    : cuenta?.bp ? `Conectada por API · hoy: ${cuenta.libre_hoy ? 'libre' : 'ya publicó'}`
+    : cuenta?.legacy && porApi ? 'Sistema anterior (token). Pulsa Cambiar cuenta para pasarla a API key.'
+    : reconectar ? 'Hay que reconectarla.' : 'Conectada y enlazada.'
   return (
     <div className="rounded-xl border border-panel-line bg-black/20 p-4">
       <div className="mb-3 flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-muted"><Icon size={13} /> {label}</div>
@@ -18,21 +44,21 @@ function Red({ red, label, Icon, cuenta, sugerido, libres, clave, busy, onConect
             {cuenta.avatar ? <img src={cuenta.avatar} alt="" className="h-9 w-9 rounded-full object-cover" /> : <div className="h-9 w-9 rounded-full bg-panel-line" />}
             <div className="min-w-0">
               <div className="truncate font-grot text-sm font-bold">{cuenta.nombre}</div>
-              <div className="text-xs text-muted">
-                {sugerido ? 'Mismo nombre que la página: confirma el enlace.' : reconectar ? 'Hay que reconectarla.' : 'Conectada y enlazada.'}
-              </div>
+              <div className="text-xs text-muted">{estado}</div>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
             {sugerido && <button className={btnMain} disabled={busy} onClick={() => onEnlazar(red, clave, cuenta.id)}><Check size={12} /> Confirmar enlace</button>}
-            <button className={btn} disabled={busy} onClick={() => onConectar(red, clave)}><RefreshCw size={12} /> {reconectar ? 'Reconectar' : 'Cambiar cuenta'}</button>
-            {!sugerido && <button className={btn} disabled={busy} onClick={() => onEnlazar(red, clave, null)}><Unlink size={12} /> Desenlazar</button>}
+            <button className={btn} disabled={busy} onClick={iniciar}><RefreshCw size={12} /> {reconectar && !porApi ? 'Reconectar' : 'Cambiar cuenta'}</button>
+            {!sugerido && <button className={btn} disabled={busy} onClick={() => onEnlazar(red, clave, null, cuenta)}><Unlink size={12} /> Desenlazar</button>}
           </div>
+          {formKey}
         </div>
       ) : (
         <div className="space-y-3">
           <p className="text-xs text-muted">Sin cuenta enlazada a esta página.</p>
-          <button className={btnMain} disabled={busy} onClick={() => onConectar(red, clave)}><Link2 size={12} /> Conectar {label}</button>
+          {!pidiendo && <button className={btnMain} disabled={busy} onClick={iniciar}><Link2 size={12} /> Conectar {label}</button>}
+          {formKey}
           {libres.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               <select value={elegida} onChange={(e) => setElegida(e.target.value)} className="rounded-lg border border-panel-line bg-[#141418] px-2 py-1.5 text-xs">
@@ -62,21 +88,37 @@ export default function Paginas() {
     setBusy(true); setMsg(null)
     try { window.location.href = await loginRedParaPagina(red, clave) } catch (e) { setMsg({ type: 'error', text: e.message }); setBusy(false) }
   }
-  async function enlazar(red, clave, id) {
+  async function enlazar(red, clave, id, actual) {
     setBusy(true); setMsg(null)
-    try { await enlazarPagina(clave, red, id); setMsg({ type: 'ok', text: id ? 'Enlace guardado.' : 'Cuenta desenlazada.' }); await load() }
-    catch (e) { setMsg({ type: 'error', text: e.message }) }
+    try {
+      if (red === 'tiktok' && (actual?.bp || String(id || '').startsWith('bp:'))) {
+        const cid = String(actual?.bp ? actual.id : id).replace('bp:', '')
+        await enlazarTikTokApi(cid, id ? clave : '')
+      } else {
+        await enlazarPagina(clave, red, id)
+      }
+      setMsg({ type: 'ok', text: id ? 'Enlace guardado.' : 'Cuenta desenlazada.' }); await load()
+    } catch (e) { setMsg({ type: 'error', text: e.message }) }
     setBusy(false)
   }
+  async function guardarKey(clave, apiKey, reemplazar) {
+    setBusy(true); setMsg(null)
+    try {
+      const r = await conectarTikTokApi(clave, apiKey, reemplazar)
+      setMsg({ type: 'ok', text: r.aviso || `Cuenta de TikTok conectada${r.usuario ? ': ' + r.usuario : ''}.` }); await load()
+      setBusy(false)
+      return true
+    } catch (e) { setMsg({ type: 'error', text: e.message }); setBusy(false); return false }
+  }
 
-  const norm = (c, k) => (c ? { id: c.id ?? c.open_id, nombre: c.nombre, avatar: c.avatar, necesita_reconectar: c.necesita_reconectar } : null)
+  const norm = (c) => (c ? { id: c.id ?? c.open_id, nombre: c.nombre, avatar: c.avatar, necesita_reconectar: c.necesita_reconectar, bp: c.bp, legacy: c.legacy, libre_hoy: c.libre_hoy } : null)
 
   return (
     <div>
       <PageHeader
         eyebrow="Dedika Studio Publisher · Páginas"
         title="Páginas"
-        description="Cada página de Facebook (la que tiene token) es la principal. A su lado van su YouTube y su TikTok: al conectar desde aquí, la cuenta queda enlazada a esa misma página."
+        description="Cada página de Facebook (la que tiene token) es la principal. A su lado van su YouTube y su TikTok: YouTube se conecta con su cuenta de Google y TikTok con la API key de BulkPublish."
       />
       {msg && <div className={`mb-4 rounded-xl border px-4 py-2.5 text-sm ${msg.type === 'ok' ? 'border-emerald-500/40 text-emerald-300' : 'border-red-500/40 text-red-300'}`}>{msg.text}</div>}
       {!data && !msg && <p className="text-sm text-muted">Cargando…</p>}
@@ -93,7 +135,8 @@ export default function Paginas() {
               <Red red="youtube" label="YouTube" Icon={Youtube} clave={p.clave} busy={busy || !p.clave}
                 cuenta={norm(p.youtube.canal)} sugerido={p.youtube.sugerido} libres={data.libres.youtube} onConectar={conectar} onEnlazar={enlazar} />
               <Red red="tiktok" label="TikTok" Icon={Music2} clave={p.clave} busy={busy || !p.clave}
-                cuenta={norm(p.tiktok.cuenta)} sugerido={p.tiktok.sugerido} libres={data.libres.tiktok.map((c) => ({ id: c.open_id, nombre: c.nombre }))} onConectar={conectar} onEnlazar={enlazar} />
+                cuenta={norm(p.tiktok.cuenta)} sugerido={p.tiktok.sugerido} libres={data.libres.tiktok.map((c) => ({ id: c.open_id, nombre: c.nombre }))}
+                onConectar={conectar} onEnlazar={enlazar} onGuardarKey={guardarKey} />
             </div>
           </section>
         ))}

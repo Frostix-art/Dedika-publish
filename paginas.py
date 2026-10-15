@@ -26,6 +26,21 @@ def _tiktok_accounts():
              "necesita_reconectar": (r["refresh_expires_at"] or 0) < now} for r in rows]
 
 
+def _bp_cuentas():
+    """Cuentas de TikTok conectadas por API key (BulkPublish). Vacio si el modulo aun no existe."""
+    try:
+        import tiktok_bulkpublish as tb
+        conn = _ctx["get_db"]()
+        try:
+            rows = conn.execute("SELECT id, clave, nombre, usuario FROM tiktok_bp_cuentas WHERE activa=1 ORDER BY id").fetchall()
+        finally:
+            conn.close()
+        return [{"id": r["id"], "clave": r["clave"] or "", "nombre": r["nombre"] or r["usuario"] or "TikTok",
+                 "libre_hoy": tb.estado_dia(r["id"])["libre"]} for r in rows]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def _canal_json(ch):
     return {"id": ch["channel_id"], "nombre": ch["title"], "avatar": ch.get("thumbnail"),
             "seguidores": ch.get("subscribers"), "necesita_reconectar": not ch.get("refresh_token")}
@@ -47,6 +62,7 @@ def paginas_listar():
     canales = {c["channel_id"]: c for c in yt._channels()}
     cuentas_tt = {c["open_id"]: c for c in _tiktok_accounts()}
     usados_yt, usados_tt = set(), set()
+    bps = _bp_cuentas()
     paginas = []
     for a in accounts:
         clave = reg._clave_pagina(reg.RAIZ, a["name"])
@@ -57,12 +73,20 @@ def paginas_listar():
             ch = next((c for c in canales.values() if c["channel_id"] not in usados_yt and _coincide(c["title"], clave, cp)), None)
             sug_yt = bool(ch)
         tt, sug_tt = cuentas_tt.get(cp.get("tiktok_open_id")), False
-        if not tt and clave:
-            tt = next((c for c in cuentas_tt.values() if c["open_id"] not in usados_tt and _coincide(c["nombre"], clave, cp)), None)
-            sug_tt = bool(tt)
+        bp_cta = next((b for b in bps if clave and b["clave"] == clave), None)
+        if bp_cta:
+            # TikTok por API key: manda sobre la cuenta del sistema anterior (token)
+            tt = {"open_id": "bp:%d" % bp_cta["id"], "nombre": bp_cta["nombre"], "avatar": None,
+                  "necesita_reconectar": False, "bp": True, "libre_hoy": bp_cta["libre_hoy"]}
+        else:
+            if not tt and clave:
+                tt = next((c for c in cuentas_tt.values() if c["open_id"] not in usados_tt and _coincide(c["nombre"], clave, cp)), None)
+                sug_tt = bool(tt)
+            if tt:
+                tt = dict(tt, legacy=True)
         if ch:
             usados_yt.add(ch["channel_id"])
-        if tt:
+        if tt and not tt.get("bp"):
             usados_tt.add(tt["open_id"])
         paginas.append({
             "clave": clave, "nombre": a["name"], "page_id": a["id"],
@@ -70,7 +94,7 @@ def paginas_listar():
             "youtube": {"canal": _canal_json(ch) if ch else None, "sugerido": sug_yt},
             "tiktok": {"cuenta": tt, "sugerido": sug_tt}})
     libres = {"youtube": [_canal_json(c) for k, c in canales.items() if k not in usados_yt],
-              "tiktok": [c for k, c in cuentas_tt.items() if k not in usados_tt]}
+              "tiktok": [{"open_id": "bp:%d" % b["id"], "nombre": b["nombre"]} for b in bps if not b["clave"]]}
     return jsonify({"pages": paginas, "libres": libres})
 
 
