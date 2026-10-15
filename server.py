@@ -4349,6 +4349,8 @@ super_gema.init(app, get_db, call_gemini, load_accounts, compute_pages_health, h
                             "available": story_pool_available, "instantiate": instantiate_story_pool_clip})
 import gema_nueva
 gema_nueva.init(app, get_db, call_gemini, load_accounts)
+import voz_elevenlabs
+voz_elevenlabs.init(app)
 import global_stats
 global_stats.init(app, get_db, load_accounts)
 import tiktok_manual

@@ -29,6 +29,9 @@ import {
   Sparkles,
   Layers,
   Settings,
+  Volume2,
+  VolumeX,
+  Square,
 } from 'lucide-react'
 import {
   getGemaConversations,
@@ -51,6 +54,7 @@ import {
 } from '../api.js'
 
 import { GeminiLogo } from '../GeminiLogo.jsx'
+import { vozEstado, hablar, grabar, transcribir } from '../voz.js'
 export { GeminiLogo }
 
 const RED_ICONS = {
@@ -85,6 +89,21 @@ export default function NuevaGema() {
   const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const [activeJobs, setActiveJobs] = useState({}) // jobId -> job object
   const [copiedId, setCopiedId] = useState(null)
+  // Voz (ElevenLabs): solo aparece si el servidor tiene la clave
+  const [vozOk, setVozOk] = useState(false)
+  const [vozOn, setVozOn] = useState(() => {
+    try {
+      return localStorage.getItem('gema_voz') === '1'
+    } catch {
+      return false
+    }
+  })
+  const [grabando, setGrabando] = useState(false)
+  const [transcribiendo, setTranscribiendo] = useState(false)
+  const [hablando, setHablando] = useState(false)
+  const [vozError, setVozError] = useState('')
+  const grabadoraRef = useRef(null)
+  const vozRef = useRef(null)
 
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
@@ -200,6 +219,74 @@ export default function NuevaGema() {
     }
   }
 
+  useEffect(() => {
+    vozEstado().then((ok) => {
+      if (aliveRef.current) setVozOk(ok)
+    })
+  }, [])
+
+  function callarVoz() {
+    vozRef.current?.stop?.()
+    vozRef.current = null
+    setHablando(false)
+  }
+
+  async function decir(texto) {
+    callarVoz()
+    setVozError('')
+    try {
+      setHablando(true)
+      vozRef.current = await hablar(texto, { onEnd: () => setHablando(false) })
+    } catch (err) {
+      setHablando(false)
+      setVozError(err.message)
+    }
+  }
+
+  function toggleVoz() {
+    if (hablando) {
+      callarVoz()
+      return
+    }
+    const nuevo = !vozOn
+    setVozOn(nuevo)
+    try {
+      localStorage.setItem('gema_voz', nuevo ? '1' : '0')
+    } catch {
+      /* sin almacenamiento: queda solo en esta sesion */
+    }
+    if (!nuevo) callarVoz()
+  }
+
+  // Micro: un clic empieza a grabar, otro clic termina y transcribe. Con la voz activada se envia solo.
+  async function handleMic() {
+    setVozError('')
+    if (grabando) {
+      setGrabando(false)
+      setTranscribiendo(true)
+      try {
+        const blob = await grabadoraRef.current.stop()
+        grabadoraRef.current = null
+        const texto = await transcribir(blob)
+        if (!texto) setVozError('No te escuché. Intenta de nuevo.')
+        else if (vozOn) handleSend(texto)
+        else setInput((p) => (p ? p + ' ' : '') + texto)
+      } catch (err) {
+        setVozError(err.message)
+      } finally {
+        setTranscribiendo(false)
+      }
+      return
+    }
+    callarVoz()
+    try {
+      grabadoraRef.current = await grabar()
+      setGrabando(true)
+    } catch (err) {
+      setVozError(err.message)
+    }
+  }
+
   // Enviar mensaje
   async function handleSend(customText) {
     const textToSend = typeof customText === 'string' ? customText : input
@@ -231,6 +318,7 @@ export default function NuevaGema() {
           getGemaNotes().then(setNotes).catch(() => {})
         }
         getGemaConversations().then((c) => setConversations(c.conversations || []))
+        if (vozOn && vozOk && res.message.text) decir(res.message.text)
       }
     } catch (err) {
       setCurrentConv((prev) => ({
@@ -835,6 +923,29 @@ export default function NuevaGema() {
                 </div>
 
                 <div className="flex items-center gap-2">
+                  {vozOk && (
+                    <>
+                      <button
+                        onClick={toggleVoz}
+                        className={`flex h-9 w-9 items-center justify-center rounded-full transition hover:bg-[#282a2c] ${
+                          vozOn || hablando ? 'text-[#8ab4f8]' : 'text-[#8e918f]'
+                        }`}
+                        title={hablando ? 'Callar a Gema' : vozOn ? 'Gema habla: activado (clic para apagar)' : 'Que Gema hable'}
+                      >
+                        {hablando ? <Square size={15} /> : vozOn ? <Volume2 size={18} /> : <VolumeX size={18} />}
+                      </button>
+                      <button
+                        onClick={handleMic}
+                        disabled={transcribiendo || loading}
+                        className={`flex h-9 w-9 items-center justify-center rounded-full transition disabled:opacity-40 ${
+                          grabando ? 'animate-pulse bg-[#b3261e] text-white' : 'text-[#8e918f] hover:bg-[#282a2c] hover:text-[#e3e3e3]'
+                        }`}
+                        title={grabando ? 'Terminar de grabar' : transcribiendo ? 'Transcribiendo…' : 'Hablarle a Gema'}
+                      >
+                        {transcribiendo ? <Loader2 size={17} className="animate-spin" /> : <Mic size={18} />}
+                      </button>
+                    </>
+                  )}
                   {/* Selector de modelo en píldora idéntico al screenshot */}
                   <div className="flex items-center gap-1 rounded-full bg-[#131314] px-3 py-1 text-xs text-[#c4c7c5]">
                     <span>Gemini Automático</span>
@@ -853,6 +964,7 @@ export default function NuevaGema() {
               </div>
             </div>
 
+            {vozError && <p className="text-center text-[11px] text-[#f2b8b5]">{vozError}</p>}
             <p className="text-center text-[11px] text-[#8e918f]">
               Gema puede mostrar información sobre publicaciones y estadísticas. Confirma siempre antes de publicar.
             </p>
