@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Routes, Route, useLocation } from 'react-router-dom'
+import { NavLink, Routes, Route, useLocation, Navigate } from 'react-router-dom'
 import {
   Radio,
   AlertTriangle,
@@ -35,6 +35,7 @@ import BibliotecaGlobal from './pages/BibliotecaGlobal.jsx'
 import FacebookHub from './pages/FacebookHub.jsx'
 import NuevaGema, { GeminiLogo } from './pages/NuevaGema.jsx'
 import SuperGema from './pages/SuperGema.jsx'
+import { MOSTRAR_GEMAS_VIEJAS } from './config.js'
 import Salud from './pages/Salud.jsx'
 import AnalisisGlobal from './pages/AnalisisGlobal.jsx'
 import ComparadorGlobal from './pages/ComparadorGlobal.jsx'
@@ -61,13 +62,15 @@ const NAV_GLOBAL = [
   { to: '/evaluacion', label: 'Análisis de Claude', icon: Brain, note: 'Facebook · YouTube · TikTok' },
 ]
 
-const NAV_REDES = [
+const NAV_REDES_TODAS = [
   { to: '/facebook', label: 'Facebook', icon: ThumbsUp, note: 'Publicar y análisis' },
   { to: '/youtube', label: 'YouTube', icon: Youtube, note: 'Subir videos y estadísticas' },
   { to: '/tiktok-analisis', label: 'TikTok', icon: Music2, note: 'Análisis' },
   { to: '/tiktok-manual', label: 'TikTok manual', icon: ListChecks, note: 'Pendientes y marcar publicado' },
   { to: '/super-gema-clasica', label: 'Super Gema (Clásica)', icon: Bot, note: 'Gema previa (Fase 5)' },
 ]
+
+const NAV_REDES = MOSTRAR_GEMAS_VIEJAS ? NAV_REDES_TODAS : NAV_REDES_TODAS.filter((n) => n.to !== '/super-gema-clasica')
 
 const NAV_CUENTA = [
   { to: '/equipo', label: 'Equipo', icon: Users, note: 'Cuentas y contraseña' },
@@ -308,7 +311,7 @@ export default function App() {
             <Route path="/" element={<NuevaGema />} />
             <Route path="/gema" element={<NuevaGema />} />
             <Route path="/salud" element={<Salud />} />
-            <Route path="/super-gema-clasica" element={<SuperGema />} />
+            <Route path="/super-gema-clasica" element={MOSTRAR_GEMAS_VIEJAS ? <SuperGema /> : <Navigate to="/" replace />} />
             <Route path="/configuracion" element={<Configuracion />} />
             <Route path="/biblioteca" element={<BibliotecaGlobal />} />
             <Route path="/facebook" element={<FacebookHub />} />
