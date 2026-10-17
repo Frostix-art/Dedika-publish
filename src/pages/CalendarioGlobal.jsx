@@ -118,7 +118,7 @@ export default function CalendarioGlobal() {
           <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] text-muted">
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-muted" /> Publicado</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full border-[1.5px] border-muted" /> Programado</span>
-            <span>TikTok es manual y solo guarda el día.</span>
+            <span>TikTok se publica solo en las páginas con cuenta conectada (API de terceros, BulkPublish); en las demás es manual y solo guarda el día.</span>
           </p>
         </div>
 
