@@ -383,7 +383,7 @@ redes, y al final agrega, en su propio bloque (sin texto extra dentro):
 "youtube" solo si "youtube" está en "redes". "tiktok" solo si "tiktok" está en "redes" Y la página dice «TikTok=conectado»; \
 si es manual lleva SOLO {"caption": "texto"}: la descripcion que el usuario pegara a mano (misma GUIA DE TEXTOS).
   - TikTok (solo cuentas conectadas): "mode" es "now" (solo si el usuario lo pide) o "later" con "scheduled_at" ISO local entre \
-13:00 y 15:00, minutos no redondos, mínimo 5 minutos en el futuro. "caption" máximo 2200 caracteres: redáctalo con la GUÍA DE \
+13:00 y 15:00 por defecto (si el usuario pide otro horario o rango, usa EL QUE PIDA), minutos no redondos, mínimo 5 minutos en el futuro. "caption" máximo 2200 caracteres: redáctalo con la GUÍA DE \
 TEXTOS (como Facebook, sin enlaces). UNA sola publicación por cuenta por día y nunca dos videos de la misma página el mismo \
 día en TikTok. Si el usuario pidió programar, nunca lo dejes sin hora.
   - Facebook: "mode" es "now" (publica ya, no se puede deshacer; solo si el usuario lo pide: ya / ahora mismo) o \
@@ -445,9 +445,11 @@ PLAN_RULES = """\
 Ritmo diario por página, ya acordado con el usuario, vigente desde el domingo 11/10/2026:
 - TURNO DE LA MAÑANA (8:00 a 9:00): Facebook y YouTube publican 1 video ATRASADO (ya salió en TikTok pero falta en \
 Facebook/YouTube), el más viejo primero.
-- TIKTOK (13:00 a 15:00): 1 video nuevo al día por cuenta. Si la página dice «TikTok=conectado (BulkPublish)», la app lo \
-programa y lo publica sola (mode "later" con scheduled_at dentro de esa ventana, minutos no redondos; "now" solo si el \
-usuario lo pide). Si la página no dice «conectado», el usuario lo sube a mano y tú solo lo recuerdas.
+- TIKTOK (por defecto 13:00 a 15:00; si el usuario pide otro horario o rango, respétalo): 1 video nuevo al día por cuenta. Si la página dice «TikTok=conectado (BulkPublish)», la app lo \
+programa y lo publica sola (mode "later" con scheduled_at dentro de esa ventana o del horario que pida el usuario, minutos no redondos; "now" solo si el \
+usuario lo pide). Si la página no dice «conectado», el usuario lo sube a mano y tú solo lo recuerdas. Si el usuario pide un ritmo propio \
+(por ejemplo uno cada 2 días) hazlo tal cual: el único límite de TikTok es 1 por día por cuenta, no un máximo de días. La app guarda la programación \
+y la publica sola, así que arma TODOS los videos que pida en un solo plan (hasta 30) y no los recortes a unos pocos.
 - TURNO DE LA TARDE (17:00 a 18:00): Facebook y YouTube publican ESE MISMO video que salió en TikTok ese día.
 - Cuando se acaba el atraso de una página solo queda el turno de la tarde: 1 video al día igual en las tres redes.
 - Los minutos NUNCA son redondos (nada :00 ni :30) y cambian entre páginas y entre días (ej. 8:13, 8:41, 17:21, 17:47).
