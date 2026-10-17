@@ -1589,7 +1589,7 @@ def _reponer_facebook(media_id):
 
 def _run(jid, plan):
     job = _jobs[jid]
-    first_fb = True
+    toco_fb = False  # el paso anterior de Facebook habló de verdad con Facebook (publicó ya o programó dentro de Facebook)
     for st in job["steps"]:
         it = plan[st["item"]]
         if st["red"] == "tiktok":
@@ -1600,9 +1600,8 @@ def _run(jid, plan):
         huerfano = None  # registro de banco creado para este paso, por si algo truena antes de terminar
         try:
             if st["red"] == "facebook":
-                if not first_fb:
-                    time.sleep(_ctx["bulk_delay"])  # Facebook rechaza lotes pegados uno tras otro
-                first_fb = False
+                if toco_fb:
+                    time.sleep(_ctx["bulk_delay"])  # Facebook rechaza lotes pegados: solo se espera si el anterior sí le habló
                 f = it["facebook"]
                 media_id, creado = f["media_id"], False
                 if f.get("banco"):
@@ -1635,6 +1634,9 @@ def _run(jid, plan):
                 result, _code = _ctx["schedule_library_item"](
                     media_id, f["content_type"], f.get("story_media_type"), f["description"], f["mode"],
                     f["scheduled_at"], collab_page_name=f.get("colaborador"))
+                # Programacion propia ("local") no toca Facebook: no hace falta esperar antes del siguiente.
+                # Publicar ya, programar dentro de Facebook o un fallo (no se sabe si llego) si cuentan.
+                toco_fb = f["mode"] == "now" or result.get("schedule_kind") != "local"
                 if creado and not result.get("ok"):
                     # Si ni siquiera llegó a intentarse, no dejamos un registro huérfano como "pendiente".
                     conn = _ctx["get_db"]()
@@ -1736,7 +1738,7 @@ def super_apply():
             tt = red == "tiktok" and not it.get("tiktok")
             steps.append({"item": i, "archivo": it["archivo"], "pagina": it["pagina"], "clave": it["clave"], "red": red,
                           "state": "manual" if tt else "espera", "progress": 0, "url": None,
-                          "message": mensaje_tiktok_manual(it)})
+                          "message": mensaje_tiktok_manual(it) if tt else "En espera."})
     jid = secrets.token_hex(6)
     _jobs[jid] = {"steps": steps, "done": False}
     threading.Thread(target=_run, args=(jid, plan), daemon=True).start()

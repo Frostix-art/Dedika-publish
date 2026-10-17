@@ -499,7 +499,7 @@ def _ejecutar_real(jid, plan, filas):
         tt = r["red"] == "tiktok" and not it.get("tiktok")
         pasos.append({"item": r["item"], "archivo": it["archivo"], "pagina": it["pagina"], "clave": it["clave"],
                       "red": r["red"], "state": "manual" if tt else "espera", "progress": 0, "url": None,
-                      "message": sg.mensaje_tiktok_manual(it)})
+                      "message": sg.mensaje_tiktok_manual(it) if tt else "En espera."})
     sjid = secrets.token_hex(6)
     sg._jobs[sjid] = {"steps": pasos, "done": False}
     hilo = threading.Thread(target=sg._run, args=(sjid, plan), daemon=True)
