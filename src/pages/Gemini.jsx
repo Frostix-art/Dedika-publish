@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, Menu, Mic, Moon, Plus, Settings, Square, Sun, Trash2, Volume2 } from 'lucide-react'
-import { borrarConversacion, confirmarPlan, crearConversacion, descartarPlan, enviarMensaje, guardarContexto, leerContexto, leerConversacion, listarConversaciones, restablecerContexto } from '../api.js'
+import { borrarConversacion, confirmarPlan, crearConversacion, descartarPlan, enviarMensaje, guardarContexto, leerContexto, leerConversacion, listarConversaciones, restablecerContexto, verPlan } from '../api.js'
 import { grabar, hablar, transcribir } from '../voz.js'
 import GeminiLogo from '../components/GeminiLogo.jsx'
 import GeminiConfig from './GeminiConfig.jsx'
@@ -41,7 +41,7 @@ const demoApi = {
     return { conversacion: { id: c.id, titulo: c.titulo, actualizada: c.actualizada }, mensajes }
   },
 }
-const apiPlanes = { confirmar: confirmarPlan, descartar: descartarPlan }
+const apiPlanes = { confirmar: confirmarPlan, descartar: descartarPlan, ver: verPlan }
 const realApi = { listar: listarConversaciones, crear: crearConversacion, leer: leerConversacion, borrar: borrarConversacion, enviar: enviarMensaje }
 
 // Contexto de Gema (nombre, tono, instrucciones). En demo vive en memoria.
@@ -75,6 +75,7 @@ export default function Gemini({ demo, voz }) {
   const [grabando, setGrabando] = useState(false)
   const [transcribiendo, setTranscribiendo] = useState(false)
   const fin = useRef(null)
+  const lista = useRef(null) // la caja de mensajes: es la única que se desplaza (la página y la tarjeta no se mueven)
   const voces = useRef(null)
   const grabadora = useRef(null)
 
@@ -83,7 +84,9 @@ export default function Gemini({ demo, voz }) {
     return () => { voces.current?.stop?.() }
   }, [api])
 
-  useEffect(() => { fin.current?.scrollIntoView({ block: 'end' }) }, [mensajes, enviando])
+  // Al llegar un mensaje (o abrir otra conversación) se baja SOLO la caja de mensajes. Depende del número de mensajes y no de su
+  // contenido: así, cuando la tarjeta de un plan se actualiza sola, no te devuelve al final mientras lees algo anterior.
+  useEffect(() => { const el = lista.current; if (el) el.scrollTop = el.scrollHeight }, [mensajes.length, enviando, activa, cargandoChat])
 
   function cambiarTema() {
     const nuevo = tema === 'oscuro' ? 'claro' : 'oscuro'
@@ -159,7 +162,7 @@ export default function Gemini({ demo, voz }) {
   const vacio = !mensajes.length && !cargandoChat
 
   return (
-    <div className={`${tema === 'oscuro' ? 'gm-oscuro' : 'gm-claro'} relative flex h-[calc(100vh-13rem)] min-h-[480px] w-full flex-1 overflow-hidden bg-[var(--gm-bg)] text-[var(--gm-texto)]`}>
+    <div className={`${tema === 'oscuro' ? 'gm-oscuro' : 'gm-claro'} relative flex h-[calc(100dvh-7rem)] min-h-[480px] w-full shrink-0 grow-0 overflow-hidden bg-[var(--gm-bg)] text-[var(--gm-texto)]`}>
       {/* Historial de conversaciones */}
       <aside aria-label="Historial de conversaciones"
         className={`${verHistorial ? 'flex' : 'hidden'} absolute inset-y-0 left-0 z-20 w-64 shrink-0 flex-col border-r border-[var(--gm-borde)] bg-[var(--gm-panel)] sm:static sm:flex`}>
@@ -197,7 +200,7 @@ export default function Gemini({ demo, voz }) {
       {verHistorial && <button type="button" aria-label="Cerrar historial" onClick={() => setVerHistorial(false)} className="absolute inset-0 z-10 bg-black/30 sm:hidden" />}
 
       {/* Conversación */}
-      <section className="flex min-w-0 flex-1 flex-col" aria-label="Conversación con Gemini">
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Conversación con Gemini">
         <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--gm-borde)] px-4">
           <div className="flex items-center gap-2.5">
             <button type="button" onClick={() => setVerHistorial((v) => !v)} aria-label="Abrir historial"
@@ -215,7 +218,7 @@ export default function Gemini({ demo, voz }) {
         </header>
 
         {verConfig ? <GeminiConfig api={apiContexto} onVolver={() => setVerConfig(false)} /> : (<>
-        <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-8" aria-live="polite">
+        <div ref={lista} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8" aria-live="polite">
           {cargandoChat && <p className="text-center text-xs text-[var(--gm-suave)]">Cargando conversación…</p>}
           {vacio && (
             <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center text-center">

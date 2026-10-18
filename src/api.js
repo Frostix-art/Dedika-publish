@@ -50,6 +50,7 @@ export const enviarMensaje = (id, texto) => pedir(`/api/gemini/conversaciones/${
 // Propuestas de Gema (publicar, cancelar, marcar): Gemini propone y la persona confirma o descarta en la tarjeta.
 export const confirmarPlan = (id, cuerpo = {}) => pedir(`/api/gema/planes/${encodeURIComponent(id)}/confirmar`, enJson('POST', { ...cuerpo, zona: zonaNavegador() }))
 export const descartarPlan = (id) => pedir(`/api/gema/planes/${encodeURIComponent(id)}/descartar`, enJson('POST', {}))
+export const verPlan = (id) => pedir(`/api/gema/planes/${encodeURIComponent(id)}`)
 
 // Drive de cada grupo (obligatorio). La app no guarda archivos: lista Drive en vivo y la subida va directo a Google.
 const g = (id) => encodeURIComponent(id)

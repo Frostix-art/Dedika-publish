@@ -194,10 +194,11 @@ def _validar_tiktok(ctx, g, v, item, usadas):
 
 
 def _ejecutar_tiktok(app, p):
-    _, error = tp.programar(app, p["grupo_id"], p["archivo_id"], p["archivo"], p.get("texto") or "", p.get("privacy"),
+    pid, error = tp.programar(app, p["grupo_id"], p["archivo_id"], p["archivo"], p.get("texto") or "", p.get("privacy"),
                             p.get("cuando") or None, forzar=bool(p.get("forzar")))
     if error:
         return False, error
+    p["post_id"] = pid
     if p.get("cuando"):
         return True, "Programado. Se publica solo a su hora (la app debe estar en línea)."
     return True, "Publicando ahora en TikTok."
@@ -242,10 +243,11 @@ def _validar_youtube(ctx, g, v, item, usadas):
 
 
 def _ejecutar_youtube(app, p):
-    _, error = yt.programar(app, p["grupo_id"], p["archivo_id"], p["archivo"], p.get("titulo") or "", p.get("texto") or "",
+    pid, error = yt.programar(app, p["grupo_id"], p["archivo_id"], p["archivo"], p.get("titulo") or "", p.get("texto") or "",
                             p.get("tags"), p.get("privacy"), p.get("cuando") or None, forzar=bool(p.get("forzar")))
     if error:
         return False, error
+    p["post_id"] = pid
     if p.get("cuando"):
         return True, "Programado. Se publica solo a su hora (la app debe estar en línea)."
     return True, "Publicando ahora en YouTube."
@@ -285,10 +287,11 @@ def _validar_facebook(ctx, g, v, item, usadas):
 
 
 def _ejecutar_facebook(app, p):
-    _, error = fbp.programar(app, p["grupo_id"], p["archivo_id"], p["archivo"], p.get("texto") or "",
+    pid, error = fbp.programar(app, p["grupo_id"], p["archivo_id"], p["archivo"], p.get("texto") or "",
                              p.get("cuando") or None, forzar=bool(p.get("forzar")))
     if error:
         return False, error
+    p["post_id"] = pid
     if p.get("cuando"):
         return True, "Programado. Se publica solo a su hora (la app debe estar en línea)."
     return True, "Publicando ahora en Facebook."
@@ -415,9 +418,10 @@ def _plan_historia(ctx, raw):
 
 
 def _ejecutar_historia(app, p):
-    _, error = fbh.programar(app, p["grupo_id"], p["archivo_id"], p["archivo"], p.get("clip_tipo") or "video", p.get("cuando") or None)
+    pid, error = fbh.programar(app, p["grupo_id"], p["archivo_id"], p["archivo"], p.get("clip_tipo") or "video", p.get("cuando") or None)
     if error:
         return False, error
+    p["post_id"] = pid
     if p.get("cuando"):
         return True, "Programada. Sale sola a su hora (la app debe estar en línea)."
     return True, "Subiendo la historia a Facebook ahora."
@@ -632,7 +636,7 @@ def guardar(db, usuario_id, conversacion_id, mensaje_id, plan):
            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
            (pid, usuario_id, conversacion_id, mensaje_id, plan["tipo"],
             json.dumps({"resumen": plan["resumen"], "pasos": plan["pasos"]}, ensure_ascii=False), "pendiente", hora, hora))
-    return _publico(db.uno("SELECT * FROM gema_planes WHERE id = %s", (pid,)))
+    return _publico(db.uno("SELECT * FROM gema_planes WHERE id = %s", (pid,)), db)
 
 
 def _caducado(f):
@@ -643,8 +647,31 @@ def _caducado(f):
     return datetime.now(timezone.utc) - creado > timedelta(hours=CADUCA_HORAS)
 
 
-def _publico(f):
+TABLAS_VIVAS = {"tiktok": "tiktok_posts", "youtube": "youtube_posts", "facebook": "facebook_posts"}
+
+
+def _vivo(db, p):
+    """Estado real de lo que se encoló al confirmar. `ok` en un paso solo significa que el servidor lo recibió: la publicación
+    corre en segundo plano y puede seguir subiendo, haber salido o haber fallado. Se lee de la tabla de cada red."""
+    if p.get("accion") != "publicar" or p.get("estado") != "ok" or not p.get("post_id"):
+        return None
+    tabla = "facebook_historias" if p.get("tipo") == "historia" else TABLAS_VIVAS.get(p.get("red"))
+    if not tabla:
+        return None
+    try:
+        f = db.uno("SELECT estado, mensaje FROM " + tabla + " WHERE id = %s AND grupo_id = %s", (p["post_id"], p["grupo_id"]))
+    except Exception:  # noqa: BLE001  (si no se puede leer, la tarjeta sigue mostrando "en curso")
+        return None
+    return {"estado": f["estado"], "mensaje": f["mensaje"] or ""} if f else None
+
+
+def _publico(f, db=None):
     d = json.loads(f["datos"])
+    if db is not None:
+        for p in d["pasos"]:
+            v = _vivo(db, p)
+            if v:
+                p["vivo"] = v
     estado = "caducado" if f["estado"] in ("pendiente", "parcial") and _caducado(f) else f["estado"]
     return {"id": f["id"], "tipo": f["tipo"], "estado": estado, "resumen": d.get("resumen", ""), "pasos": d["pasos"]}
 
@@ -652,7 +679,7 @@ def _publico(f):
 def de_conversacion(db, conversacion_id, usuario_id):
     """{mensaje_id: tarjeta} de una conversación, para volver a pintar las tarjetas al reabrirla."""
     filas = db.run("SELECT * FROM gema_planes WHERE conversacion_id = %s AND usuario_id = %s", (conversacion_id, usuario_id))
-    return {f["mensaje_id"]: _publico(f) for f in filas}
+    return {f["mensaje_id"]: _publico(f, db) for f in filas}
 
 
 def borrar_de_conversacion(db, conversacion_id):
@@ -760,7 +787,17 @@ def confirmar(plan_id):
         listo = all(p["estado"] == "ok" for p in d["pasos"])
         db.run("UPDATE gema_planes SET datos = %s, estado = %s, actualizado = %s WHERE id = %s",
                (json.dumps(d, ensure_ascii=False), "terminado" if listo else "parcial", ahora(), plan_id))
-    return jsonify({"plan": _publico(db.uno("SELECT * FROM gema_planes WHERE id = %s", (plan_id,)))})
+    return jsonify({"plan": _publico(db.uno("SELECT * FROM gema_planes WHERE id = %s", (plan_id,)), db)})
+
+
+@bp.get("/api/gema/planes/<plan_id>")
+def ver(plan_id):
+    """La tarjeta con el estado real de cada paso. La pantalla la consulta cada pocos segundos mientras algo sigue publicándose."""
+    db = current_app.config["DB"]
+    f = _mia(db, plan_id)
+    if not f:
+        return _error("Esa propuesta no existe.", 404)
+    return jsonify({"plan": _publico(f, db)})
 
 
 @bp.post("/api/gema/planes/<plan_id>/descartar")
@@ -772,7 +809,7 @@ def descartar(plan_id):
                    "AND estado IN ('pendiente', 'parcial') RETURNING id", (ahora(), plan_id, current_user()["id"]))
     if not hecho:
         return _error("Esta propuesta ya no se puede descartar.", 409)
-    return jsonify({"plan": _publico(_mia(db, plan_id))})
+    return jsonify({"plan": _publico(_mia(db, plan_id), db)})
 
 
 # ---------------------------------------------------------------- lo que Gemini ve: la cola de videos de cada grupo
@@ -830,12 +867,12 @@ def texto_cola(app, usuario_id, zona=None):
             hoy = tp.estado_dia(app, g["id"])
             lineas.append("TikTok de este grupo: hoy (%s, día de la app) %s."
                           % (hoy["dia"], "está libre" if hoy["libre"] else "ya tiene su publicación del día (solo se permite una)"))
-            for p in db.run("SELECT * FROM tiktok_posts WHERE grupo_id = %s AND estado IN ('fallido', 'sin_confirmar', 'vencido') "
+            for p in db.run("SELECT * FROM tiktok_posts WHERE grupo_id = %s AND estado IN ('subiendo', 'publicando', 'fallido', 'sin_confirmar', 'vencido') "
                             "ORDER BY actualizada DESC LIMIT 5", (g["id"],)):
                 lineas.append("  · %s: %s. %s" % (_corto(p["archivo"], 60), p["estado"], _corto(p["mensaje"], 120)))
         if db.uno("SELECT 1 AS hay FROM facebook_cuentas WHERE grupo_id = %s", (g["id"],)):
             lineas.append("Facebook de este grupo: se publica como Reel; no hay límite por día en la app.")
-            for p in db.run("SELECT * FROM facebook_posts WHERE grupo_id = %s AND estado IN ('fallido', 'sin_confirmar', 'vencido') "
+            for p in db.run("SELECT * FROM facebook_posts WHERE grupo_id = %s AND estado IN ('subiendo', 'publicando', 'fallido', 'sin_confirmar', 'vencido') "
                             "ORDER BY actualizada DESC LIMIT 5", (g["id"],)):
                 lineas.append("  • Facebook, %s: %s. %s" % (_corto(p["archivo"], 60), p["estado"], _corto(p["mensaje"], 120)))
         if db.uno("SELECT 1 AS hay FROM facebook_cuentas WHERE grupo_id = %s", (g["id"],)):
@@ -859,7 +896,7 @@ def texto_cola(app, usuario_id, zona=None):
         if db.uno("SELECT 1 AS hay FROM youtube_cuentas WHERE grupo_id = %s", (g["id"],)):
             cuota = yt.estado_cuota(app)
             lineas.append("YouTube de este grupo: sin límite por día en la cuenta; la cuota del proyecto hoy lleva %d de %d subidas." % (cuota["usadas"], cuota["max"]))
-            for p in db.run("SELECT * FROM youtube_posts WHERE grupo_id = %s AND estado IN ('fallido', 'sin_confirmar', 'vencido') "
+            for p in db.run("SELECT * FROM youtube_posts WHERE grupo_id = %s AND estado IN ('subiendo', 'publicando', 'fallido', 'sin_confirmar', 'vencido') "
                             "ORDER BY actualizada DESC LIMIT 5", (g["id"],)):
                 lineas.append("  · YouTube, %s: %s. %s" % (_corto(p["archivo"], 60), p["estado"], _corto(p["mensaje"], 120)))
     return "\n".join(lineas)

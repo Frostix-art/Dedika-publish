@@ -97,7 +97,7 @@ def _publica(c):
     if not c:
         return {"conectado": False}
     return {"conectado": True, "canal_id": c["canal_id"], "titulo": c["titulo"], "usuario": c["usuario"],
-            "estado": c["estado"], "conectado_en": c["conectado"], "verificado": c["verificado"]}
+            "foto": c["foto"], "estado": c["estado"], "conectado_en": c["conectado"], "verificado": c["verificado"]}
 
 
 def _marcar(grupo_id, estado):
@@ -149,7 +149,7 @@ def _traducir(r):
 
 
 def _leer_canal(access_token):
-    """El canal de la cuenta que autorizo: {canal_id, titulo, usuario}. Se sustituye en las pruebas."""
+    """El canal de la cuenta que autorizo: {canal_id, titulo, usuario, foto}. Se sustituye en las pruebas."""
     try:
         r = _http("GET", API + "/channels", headers={"Authorization": "Bearer " + access_token},
                   params={"part": "snippet", "mine": "true"})
@@ -163,7 +163,9 @@ def _leer_canal(access_token):
     if not items:
         raise YoutubeError("Esa cuenta de Google no tiene un canal de YouTube. Al conectar, elige un canal.", 409)
     sn = items[0].get("snippet") or {}
-    return {"canal_id": items[0]["id"], "titulo": sn.get("title") or items[0]["id"], "usuario": sn.get("customUrl")}
+    mini = sn.get("thumbnails") or {}
+    foto = ((mini.get("medium") or mini.get("default") or {}).get("url")) or None
+    return {"canal_id": items[0]["id"], "titulo": sn.get("title") or items[0]["id"], "usuario": sn.get("customUrl"), "foto": foto}
 
 
 # --------------------------------------------------------------------------- conectar
@@ -246,9 +248,9 @@ def retorno():
         return _volver("google_fallo")
     enc = cifrado.cifrar(_cfg(), tok["refresh_token"])
     _db().run("DELETE FROM youtube_cuentas WHERE grupo_id = %s", (grupo_id,))
-    _db().run("INSERT INTO youtube_cuentas (grupo_id, canal_id, titulo, usuario, refresh_enc, estado, conectado, verificado) "
-              "VALUES (%s, %s, %s, %s, %s, 'conectado', %s, %s)",
-              (grupo_id, canal["canal_id"], canal["titulo"], canal["usuario"], enc, ahora(), ahora()))
+    _db().run("INSERT INTO youtube_cuentas (grupo_id, canal_id, titulo, usuario, foto, refresh_enc, estado, conectado, verificado) "
+              "VALUES (%s, %s, %s, %s, %s, %s, 'conectado', %s, %s)",
+              (grupo_id, canal["canal_id"], canal["titulo"], canal["usuario"], canal.get("foto"), enc, ahora(), ahora()))
     _tokens.pop(grupo_id, None)
     return _volver(None, grupo_id)
 
@@ -285,6 +287,6 @@ def estado(grupo_id):
     if canal["canal_id"] != c["canal_id"]:
         _marcar(grupo_id, "reautorizar")
         return jsonify({"estado": "reautorizar", "error": "El permiso guardado ya no apunta al mismo canal."})
-    _db().run("UPDATE youtube_cuentas SET estado = 'conectado', titulo = %s, usuario = %s, verificado = %s WHERE grupo_id = %s",
-              (canal["titulo"], canal["usuario"], ahora(), grupo_id))
+    _db().run("UPDATE youtube_cuentas SET estado = 'conectado', titulo = %s, usuario = %s, foto = %s, verificado = %s WHERE grupo_id = %s",
+              (canal["titulo"], canal["usuario"], canal.get("foto") or c["foto"], ahora(), grupo_id))
     return jsonify({"estado": "conectado", **_publica(_db().uno("SELECT * FROM youtube_cuentas WHERE grupo_id = %s", (grupo_id,)))})

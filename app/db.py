@@ -286,7 +286,18 @@ class Database:
     def crear_esquema(self):
         for sentencia in ESQUEMA:
             self.run(sentencia)
+        # Foto de la cuenta conectada (URL publica de Google); las tablas que ya existian la reciben aqui.
+        for tabla in ("drive_cuentas", "youtube_cuentas"):
+            self._agregar_columna(tabla, "foto", "TEXT")
         self._quitar_instagram_elegido()
+
+    def _agregar_columna(self, tabla, columna, tipo):
+        """Agrega una columna si falta. Es seguro repetirlo en cada arranque (Postgres y SQLite)."""
+        if self._pg is not None:
+            self.run("ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s %s" % (tabla, columna, tipo))
+            return
+        if columna not in [f["name"] for f in self.run("PRAGMA table_info(%s)" % tabla)]:
+            self.run("ALTER TABLE %s ADD COLUMN %s %s" % (tabla, columna, tipo))
 
     def _quitar_instagram_elegido(self):
         """Instagram ya no se elige al crear un grupo: cuelga de la pagina de Facebook. Los grupos que lo tenian elegido

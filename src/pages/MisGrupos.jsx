@@ -12,7 +12,7 @@ const redesDe = (g, driveOk, fbOk, igOk, ytOk, ttOk) => [...REDES_DE_GRUPO.filte
 const BOTON_NEGRO = 'h-12 w-48 bg-black text-xs font-semibold tracking-[0.12em] text-white uppercase transition hover:bg-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black'
 
 // Una sola pantalla: con 1 grupo se ve ampliado y centrado; con 2 o más se apilan en filas. No cambia de pantalla, solo de vista.
-export default function MisGrupos({ grupos, cargando, errorCarga, onNuevo, onGuardar, driveConectado = () => false, onDrive, facebookConectado = () => false, onFacebook, instagramConectado = () => false, youtubeConectado = () => false, onYoutube, tiktokConectado = () => false, onTiktok }) {
+export default function MisGrupos({ grupos, cargando, errorCarga, onNuevo, onGuardar, driveConectado = () => false, onDrive, facebookConectado = () => false, onFacebook, instagramConectado = () => false, youtubeConectado = () => false, onYoutube, tiktokConectado = () => false, onTiktok, fotoDe = () => null }) {
   const [aviso, setAviso] = useState(null)
   const [configId, setConfigId] = useState(null)
   const alPulsar = (red, g) => {
@@ -63,7 +63,7 @@ export default function MisGrupos({ grupos, cargando, errorCarga, onNuevo, onGua
             <h2 className="break-words text-4xl font-medium tracking-tight">{g.nombre}</h2>
             <p className="mt-2 text-base text-muted">Cuentas conectadas</p>
             <div className="mt-8">
-              <FilaRedes redes={redesDe(g, driveConectado(g.id), facebookConectado(g.id), instagramConectado(g.id), youtubeConectado(g.id), tiktokConectado(g.id))} onPulsar={(r) => alPulsar(r, g)} onConfig={() => setConfigId(g.id)} grande />
+              <FilaRedes redes={redesDe(g, driveConectado(g.id), facebookConectado(g.id), instagramConectado(g.id), youtubeConectado(g.id), tiktokConectado(g.id)).map((r) => ({ ...r, foto: fotoDe(g.id, r.id) }))} onPulsar={(r) => alPulsar(r, g)} onConfig={() => setConfigId(g.id)} grande />
             </div>
           </section>
         ))}

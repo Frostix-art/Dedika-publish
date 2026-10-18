@@ -209,7 +209,13 @@ export default function Inicio({ usuario, onSalir }) {
   const tiktokConectado = (grupoId) => cuentasTt.some((c) => c.grupo_id === grupoId && c.conectado && c.estado === 'conectado')
   const irATiktok = (grupoId) => { setTtAbrir(grupoId); setVista('tiktok') }
   // Instagram se marca igual: agregado y con el token de la página aún válido.
-  const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === grupoId && c.conectado && c.estado === 'conectado')
+  // Foto real de la cuenta conectada en cada red (Instagram no tiene: queda su icono). Sin conexion no hay foto.
+const fotoDe = (grupoId, red) => {
+  const lista = { facebook: cuentasFb, youtube: cuentasYt, tiktok: cuentasTt, drive: cuentasDrive }[red]
+  return (lista || []).find((c) => c.grupo_id === grupoId && c.conectado && c.foto)?.foto || null
+}
+
+const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === grupoId && c.conectado && c.estado === 'conectado')
   // Agregar o quitar Instagram cambia las redes del grupo (el servidor ya lo hizo; aquí solo se refleja en pantalla).
   const ponerRedInstagram = (grupoId, activo) => setGrupos((v) => v.map((g) => {
     if (g.id !== grupoId) return g
@@ -291,7 +297,7 @@ export default function Inicio({ usuario, onSalir }) {
             )}
             {vista === 'grupos' && <MisGrupos grupos={grupos} cargando={cargando} errorCarga={errorCarga} onNuevo={() => setVista('crear')} onGuardar={guardarGrupo}
               driveConectado={driveConectado} onDrive={irADrive} facebookConectado={facebookConectado} onFacebook={irAFacebook} instagramConectado={instagramConectado}
-              youtubeConectado={youtubeConectado} onYoutube={irAYoutube} tiktokConectado={tiktokConectado} onTiktok={irATiktok} />}
+              youtubeConectado={youtubeConectado} onYoutube={irAYoutube} tiktokConectado={tiktokConectado} onTiktok={irATiktok} fotoDe={fotoDe} />}
           </main>
         </div>
 

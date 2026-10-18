@@ -245,6 +245,30 @@ class PruebasPlanes(unittest.TestCase):
         lanzar.assert_called_once()
         self.assertEqual(self.posts()[0]["estado"], "subiendo")
 
+    def test_la_tarjeta_muestra_el_estado_real_y_no_solo_que_se_envio(self):
+        c, gid, conv = self.listo()
+        m = self.decir(c, conv, plan([{"grupo": "Uno", "archivo": "video 1.mp4", "redes": ["tiktok"],
+                                        "tiktok": {"mode": "now", "scheduled_at": None, "caption": "ya"}}]))
+        with mock.patch.object(tp, "_lanzar"):
+            paso = self.confirmar(c, m["plan"]["id"]).get_json()["plan"]["pasos"][0]
+        self.assertEqual((paso["estado"], paso["post_id"]), ("ok", self.posts()[0]["id"]))   # ok = el servidor lo recibió
+        self.assertEqual(paso["vivo"]["estado"], "subiendo")                                  # pero todavía no salió
+        # TikTok falla en segundo plano: la tarjeta lo dice al consultarla (antes se quedaba con la palomita verde)
+        self.db.run("UPDATE tiktok_posts SET estado = 'fallido', mensaje = %s WHERE id = %s", ("TikTok no aceptó el video.", paso["post_id"]))
+        vivo = c.get(f"/api/gema/planes/{m['plan']['id']}", headers=ORIGEN).get_json()["plan"]["pasos"][0]["vivo"]
+        self.assertEqual((vivo["estado"], vivo["mensaje"]), ("fallido", "TikTok no aceptó el video."))
+        # al reabrir la conversación también se pinta el estado real
+        msgs = c.get(f"/api/gemini/conversaciones/{conv}", headers=ORIGEN).get_json()["mensajes"]
+        tarjeta = next(x["plan"] for x in msgs if x.get("plan"))
+        self.assertEqual(tarjeta["pasos"][0]["vivo"]["estado"], "fallido")
+        self.assertEqual(c.get("/api/gema/planes/no-existe", headers=ORIGEN).status_code, 404)
+
+    def test_una_programada_aparece_como_programada_y_no_como_publicada(self):
+        c, gid, conv = self.listo()
+        t = self.decir(c, conv, plan([tt("video 1.mp4")]))
+        paso = self.confirmar(c, t["plan"]["id"]).get_json()["plan"]["pasos"][0]
+        self.assertEqual(paso["vivo"]["estado"], "programado")
+
     def test_la_persona_corrige_texto_y_hora_en_la_tarjeta(self):
         c, gid, conv = self.listo()
         t = self.decir(c, conv, plan([tt("video 1.mp4", caption="original")]))

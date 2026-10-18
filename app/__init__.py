@@ -11,7 +11,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 DIST = RAIZ / "static_dist"
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-       "font-src https://fonts.gstatic.com; img-src 'self' data: https://*.googleusercontent.com; media-src 'self' blob:; "
+       "font-src https://fonts.gstatic.com; img-src 'self' data: https://*.googleusercontent.com https://*.ggpht.com https://graph.facebook.com https://*.fbcdn.net; media-src 'self' blob:; "
        "connect-src 'self' https://www.googleapis.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 
 

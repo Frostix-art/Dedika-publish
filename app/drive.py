@@ -100,7 +100,7 @@ def _cuenta(grupo_id):
 def _publica(c):
     if not c:
         return {"conectado": False}
-    return {"conectado": True, "email": c["email"], "estado": c["estado"], "conectado_en": c["conectado"],
+    return {"conectado": True, "email": c["email"], "foto": c["foto"], "estado": c["estado"], "conectado_en": c["conectado"],
             "verificado": c["verificado"]}
 
 
@@ -226,6 +226,23 @@ def _hijos(c, carpeta_id, tope=1000):
     return salida
 
 
+def _foto(c):
+    """Foto de la cuenta de Google de este Drive (la API de Drive la entrega con el permiso que ya tenemos). None si no hay."""
+    try:
+        return (_api(c, "GET", "/about", params={"fields": "user(photoLink)"}).get("user") or {}).get("photoLink") or None
+    except DriveError:
+        return None
+
+
+def _foto_con_token(access_token):
+    """Lo mismo al conectar, cuando todavia no hay cuenta guardada: solo se tiene el access token recien canjeado."""
+    try:
+        r = _http("GET", API + "/about", headers={"Authorization": "Bearer " + access_token}, params={"fields": "user(photoLink)"})
+        return ((r.json() or {}).get("user") or {}).get("photoLink") or None if r.status_code == 200 else None
+    except (requests.RequestException, ValueError):
+        return None
+
+
 def _uso(c):
     j = _api(c, "GET", "/about", params={"fields": "storageQuota"}).get("storageQuota", {})
     limite = j.get("limit")
@@ -324,6 +341,7 @@ def retorno():
         raiz = _buscar_o_crear(tok["access_token"], RAIZ, "root")
         publicados = _buscar_o_crear(tok["access_token"], PUBLICADOS, raiz)
         _buscar_o_crear(tok["access_token"], BANCO_HISTORIAS, raiz)   # el banco de historias nace con el Drive, no a mano
+        foto = _foto_con_token(tok["access_token"])
     except DriveError as e:
         print(f"[drive] no se pudieron preparar las carpetas: {e.mensaje}")
         return _volver("carpetas_fallo")
@@ -332,8 +350,8 @@ def retorno():
         return _volver("google_fallo")
     enc = cifrado.cifrar(_cfg(), tok["refresh_token"])
     _db().run("DELETE FROM drive_cuentas WHERE grupo_id = %s", (grupo_id,))
-    _db().run("INSERT INTO drive_cuentas (grupo_id, email, refresh_enc, estado, root_id, publicados_id, conectado, verificado) "
-              "VALUES (%s, %s, %s, 'conectado', %s, %s, %s, %s)", (grupo_id, email, enc, raiz, publicados, ahora(), ahora()))
+    _db().run("INSERT INTO drive_cuentas (grupo_id, email, foto, refresh_enc, estado, root_id, publicados_id, conectado, verificado) "
+              "VALUES (%s, %s, %s, %s, 'conectado', %s, %s, %s, %s)", (grupo_id, email, foto, enc, raiz, publicados, ahora(), ahora()))
     _tokens.pop(grupo_id, None)
     return _volver(None, grupo_id)
 
@@ -366,7 +384,8 @@ def estado(grupo_id):
         if e.reautorizar:
             return jsonify({"estado": "reautorizar", **_publica(_db().uno("SELECT * FROM drive_cuentas WHERE grupo_id = %s", (grupo_id,)))})
         raise
-    _db().run("UPDATE drive_cuentas SET estado = 'conectado', verificado = %s WHERE grupo_id = %s", (ahora(), grupo_id))
+    _db().run("UPDATE drive_cuentas SET estado = 'conectado', foto = %s, verificado = %s WHERE grupo_id = %s",
+              (_foto(c) or c["foto"], ahora(), grupo_id))
     return jsonify({"estado": "conectado", **uso})
 
 

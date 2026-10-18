@@ -45,6 +45,7 @@ def _publica(f, grupo_id):
     if not f:
         return {"grupo_id": grupo_id, "conectado": False}
     return {"grupo_id": grupo_id, "conectado": True, "nombre": f["nombre"], "pagina_id": f["pagina_id"], "nombre_fb": f["nombre_fb"],
+            "foto": "https://graph.facebook.com/%s/picture?type=large" % f["pagina_id"],  # la foto de una pagina es publica: no hace falta guardarla
             "token_ultimos4": f["ultimos4"], "estado": f["estado"], "conectado_en": f["conectado"], "verificado": f["verificado"]}
 
 
