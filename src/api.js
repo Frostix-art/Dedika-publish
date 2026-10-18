@@ -111,3 +111,5 @@ export const instagramReal = {
   agregar: (grupoId) => pedir(`/api/instagram/cuentas/${g(grupoId)}`, { method: 'PUT' }).then((j) => j.cuenta),
   quitar: (grupoId) => pedir(`/api/instagram/cuentas/${g(grupoId)}`, { method: 'DELETE' }).then((j) => j.cuenta),
 }
+
+export const calendarioReal = (desde, hasta) => pedir(`/api/calendario?desde=${encodeURIComponent(desde)}&hasta=${encodeURIComponent(hasta)}`)

@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Cloud, Ghost, Home as Casa, LogOut, Search, Settings, Sparkles, Users } from 'lucide-react'
-import { cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
+import { CalendarDays, Cloud, Ghost, Home as Casa, LogOut, Search, Settings, Sparkles, Users } from 'lucide-react'
+import { calendarioReal, cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
 import { crearDriveDemo } from '../driveDemo.js'
+import { calendarioDemo } from '../calendarioDemo.js'
 import { crearMetaDemo } from '../facebookDemo.js'
 import { crearTiktokDemo } from '../tiktokDemo.js'
 import { crearYoutubeDemo } from '../youtubeDemo.js'
 import { REDES } from '../components/Iconos.jsx'
 import logoDedika from '../assets/logo-dedika.png'
 import Ajustes from './Ajustes.jsx'
+import Calendario from './Calendario.jsx'
 import Drive from './Drive.jsx'
 import FacebookConfig from './FacebookConfig.jsx'
 import Gemini from './Gemini.jsx'
@@ -80,6 +82,8 @@ export default function Inicio({ usuario, onSalir }) {
   const [cuentasDrive, setCuentasDrive] = useState([])
   const [driveListo, setDriveListo] = useState(!!usuario.demo)
   const [driveAbrir, setDriveAbrir] = useState(null)
+  // Calendario: en demo se inventa a partir de los grupos; en Railway lee la API. Cambia solo si cambian los grupos (en demo).
+  const leerCalendario = useMemo(() => (usuario.demo ? calendarioDemo(grupos) : calendarioReal), [usuario.demo, grupos])
   // Facebook (opcional por grupo): nombre + ID + token de la pagina. Instagram cuelga de esa pagina y usa su token.
   // En demo viven en memoria (comparten estado); en Railway son la API real.
   const meta = useMemo(() => (usuario.demo ? crearMetaDemo() : { facebook: facebookReal, instagram: instagramReal }), [usuario.demo])
@@ -244,6 +248,9 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
           <button type="button" onClick={() => setVista('grupos')} aria-current={enGrupos ? 'page' : undefined} className={itemMenu(enGrupos)}>
             <Users size={20} strokeWidth={1.8} aria-hidden="true" /><span>Mis grupos</span>
           </button>
+          <button type="button" onClick={() => setVista('calendario')} aria-current={vista === 'calendario' ? 'page' : undefined} className={itemMenu(vista === 'calendario')}>
+            <CalendarDays size={20} strokeWidth={1.8} aria-hidden="true" /><span>Calendario</span>
+          </button>
           {/* Drive: obligatorio en cada grupo. El punto avisa que todavía hay grupos sin Drive conectado. */}
           <button type="button" onClick={() => { setDriveAbrir(null); setVista('drive') }} aria-current={vista === 'drive' ? 'page' : undefined} className={itemMenu(vista === 'drive')}>
             <Cloud size={20} strokeWidth={1.8} aria-hidden="true" /><span>Drive</span>
@@ -304,6 +311,10 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             )}
             {vista === 'gemini' && ajustesListos && (gemini.configurada ? <Gemini demo={!!usuario.demo} voz={voz} /> : <GeminiSetup onGuardar={guardarClave} />)}
             {vista === 'home' && <Home grupos={grupos} cargando={cargando} onNuevo={() => setVista('crear')} onVer={() => setVista('grupos')} />}
+            {vista === 'calendario' && (
+              <Calendario grupos={grupos} cargando={cargando} leer={leerCalendario} fotoPagina={fotoPagina}
+                onNueva={() => setVista('gemini')} onNuevoGrupo={() => setVista('crear')} />
+            )}
             {vista === 'drive' && (
               <Drive grupos={grupos} cuentas={cuentasDrive} listo={driveListo && !cargando} onCuentas={setCuentasDrive} api={driveApi} fotoPagina={fotoPagina}
                 abrir={driveAbrir} aviso={driveRetorno} onNuevo={() => setVista('crear')} />
