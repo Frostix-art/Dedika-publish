@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Ghost, HardDrive } from 'lucide-react'
+import { Cloud, Ghost, Home as Casa, LogOut, Search, Settings, Sparkles, Users } from 'lucide-react'
 import { cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
 import { crearDriveDemo } from '../driveDemo.js'
 import { crearMetaDemo } from '../facebookDemo.js'
 import { crearTiktokDemo } from '../tiktokDemo.js'
 import { crearYoutubeDemo } from '../youtubeDemo.js'
-import { REDES, Grupo, Engrane } from '../components/Iconos.jsx'
-import GeminiLogo from '../components/GeminiLogo.jsx'
+import { REDES } from '../components/Iconos.jsx'
+import { LogoDedika } from '../components/MarcasColor.jsx'
 import Ajustes from './Ajustes.jsx'
 import Drive from './Drive.jsx'
 import FacebookConfig from './FacebookConfig.jsx'
@@ -33,16 +33,6 @@ function leerRetornoDrive() {
   return { tipo: estado, grupo: p.get('grupo') || null, motivo: p.get('motivo') || null }
 }
 
-// Icono de la nube con código (marca de la API) que va arriba a la derecha.
-function IconoNube() {
-  return (
-    <svg width="30" height="30" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-      <path d="M11 30 h16 a7 7 0 0 0 1.4 -13.9 a9 9 0 0 0 -17.3 -1.4 A7.4 7.4 0 0 0 11 30 z" stroke="#000" strokeWidth="1.8" strokeLinejoin="round" />
-      <path d="M17 19.5 l-3 3 3 3 M23 19.5 l3 3 -3 3 M20.5 18.5 l-1.5 8" stroke="#000" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
-}
-
 const BOTON_NEGRO = 'h-12 w-48 bg-black text-xs font-semibold tracking-[0.12em] text-white uppercase transition hover:bg-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black'
 
 // Home: bienvenida corta. Con grupos lleva a "Mis grupos"; sin grupos invita a crear el primero.
@@ -62,6 +52,16 @@ function Home({ grupos, cargando, onNuevo, onVer }) {
       </button>
     </div>
   )
+}
+
+// Foto de la cuenta de Google de quien entra; si no hay, su inicial.
+function Avatar({ usuario, size = 40 }) {
+  const [rota, setRota] = useState(false)
+  const letra = String(usuario.nombre || usuario.email || '?').trim()[0]?.toUpperCase() || '?'
+  if (usuario.foto && !rota) {
+    return <img src={usuario.foto} alt="" referrerPolicy="no-referrer" onError={() => setRota(true)} width={size} height={size} className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />
+  }
+  return <span aria-hidden="true" style={{ width: size, height: size }} className="flex shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand">{letra}</span>
 }
 
 export default function Inicio({ usuario, onSalir }) {
@@ -195,7 +195,10 @@ export default function Inicio({ usuario, onSalir }) {
     setGrupos((v) => v.map((x) => (x.id === id ? g : x)))
   }
 
-  const itemMenu = (activo) => `flex w-full items-center gap-3 whitespace-nowrap px-3 py-2.5 text-left text-sm transition ${activo ? 'bg-[#f1f1f1] font-medium' : 'hover:bg-[#f7f7f7]'}`
+  const itemMenu = (activo) => `relative flex shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-4 py-3 text-left text-[15px] transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand lg:w-full ${activo ? 'bg-brand-soft font-semibold text-brand before:absolute before:inset-y-2.5 before:left-0 before:w-1 before:rounded-full before:bg-brand' : 'text-slate hover:bg-canvas hover:text-navy'}`
+  const [busqueda, setBusqueda] = useState('')
+  const alBuscar = (texto) => { setBusqueda(texto); if (texto.trim() && vista !== 'grupos') setVista('grupos') }
+  const enGrupos = vista === 'grupos' || vista === 'crear' || vista === 'facebook' || vista === 'youtube' || vista === 'tiktok'
   const driveConectado = (grupoId) => cuentasDrive.some((c) => c.grupo_id === grupoId && c.conectado)
   const faltaDrive = driveListo && grupos.some((g) => !driveConectado(g.id))
   const irADrive = (grupoId) => { setDriveAbrir(grupoId); setVista('drive') }
@@ -226,48 +229,69 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
   }))
 
   return (
-    <div className="flex min-h-screen flex-col px-4 py-4 sm:px-6">
-      <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-soft">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-line px-6 sm:px-14">
-          <span className="text-sm font-medium tracking-[0.2em]">DEDIKA</span>
-          <div className="flex items-center gap-5">
-            <span className="hidden text-xs text-muted md:inline">{usuario.email}</span>
-            <button onClick={salir} disabled={saliendo}
-              className="h-8 border border-black px-3.5 text-[11px] font-semibold transition hover:bg-black hover:text-white disabled:opacity-50">
-              Salir
+    <div className="flex min-h-screen flex-col bg-canvas text-navy lg:flex-row">
+      <aside className="flex shrink-0 flex-col border-b border-edge bg-white lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:border-b-0 lg:border-r">
+        <div className="flex h-16 items-center gap-3 px-5 lg:h-20 lg:px-6">
+          <LogoDedika size={38} />
+          <span className="text-2xl font-semibold tracking-tight">Dedika</span>
+        </div>
+        <nav aria-label="Menú principal" className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:overflow-visible lg:pt-2">
+          <button type="button" onClick={() => setVista('home')} aria-current={vista === 'home' ? 'page' : undefined} className={itemMenu(vista === 'home')}>
+            <Casa size={20} strokeWidth={1.8} aria-hidden="true" /><span>Inicio</span>
+          </button>
+          <button type="button" onClick={() => setVista('grupos')} aria-current={enGrupos ? 'page' : undefined} className={itemMenu(enGrupos)}>
+            <Users size={20} strokeWidth={1.8} aria-hidden="true" /><span>Mis grupos</span>
+          </button>
+          {/* Drive: obligatorio en cada grupo. El punto avisa que todavía hay grupos sin Drive conectado. */}
+          <button type="button" onClick={() => { setDriveAbrir(null); setVista('drive') }} aria-current={vista === 'drive' ? 'page' : undefined} className={itemMenu(vista === 'drive')}>
+            <Cloud size={20} strokeWidth={1.8} aria-hidden="true" /><span>Drive</span>
+            {faltaDrive && <span role="img" aria-label="Hay grupos sin Drive conectado" title="Hay grupos sin Drive conectado" className="ml-auto h-2 w-2 rounded-full bg-brand" />}
+          </button>
+          {/* Gemini: despierto si hay API key; "fantasmita" apagado si no (al pulsarlo pide la clave). */}
+          <button type="button" onClick={() => setVista('gemini')} aria-current={vista === 'gemini' ? 'page' : undefined}
+            className={`${itemMenu(vista === 'gemini')} ${gemini.configurada ? '' : 'opacity-60'}`}>
+            {gemini.configurada ? <Sparkles size={20} strokeWidth={1.8} aria-hidden="true" /> : <Ghost size={20} strokeWidth={1.8} aria-hidden="true" />}<span>Gemini</span>
+          </button>
+          <button type="button" onClick={() => setVista('ajustes')} aria-current={vista === 'ajustes' ? 'page' : undefined} className={`${itemMenu(vista === 'ajustes')} lg:hidden`}>
+            <Settings size={20} strokeWidth={1.8} aria-hidden="true" /><span>Configuración</span>
+          </button>
+        </nav>
+        <div className="hidden border-t border-edge p-4 lg:block">
+          <div className="flex items-center gap-3 px-2 py-2">
+            <Avatar usuario={usuario} size={40} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold">{usuario.nombre || usuario.email}</p>
+              <p className="truncate text-xs text-slate">{usuario.email}</p>
+            </div>
+            <button type="button" onClick={salir} disabled={saliendo} aria-label="Salir" title="Salir"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate transition hover:bg-canvas hover:text-navy disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+              <LogOut size={18} strokeWidth={1.8} aria-hidden="true" />
             </button>
-            <IconoNube />
+          </div>
+          <button type="button" onClick={() => setVista('ajustes')} aria-current={vista === 'ajustes' ? 'page' : undefined} className={`${itemMenu(vista === 'ajustes')} mt-1 text-sm`}>
+            <Settings size={18} strokeWidth={1.8} aria-hidden="true" /><span>Configuración</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-16 shrink-0 items-center gap-4 border-b border-edge bg-white px-4 sm:px-8">
+          <label className="relative block w-full max-w-xl">
+            <span className="sr-only">Buscar grupos</span>
+            <Search size={18} aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate" />
+            <input type="search" value={busqueda} onChange={(e) => alBuscar(e.target.value)} placeholder="Buscar grupos…"
+              className="h-11 w-full rounded-xl border border-edge bg-white pl-11 pr-4 text-sm placeholder:text-slate/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" />
+          </label>
+          <div className="ml-auto flex items-center gap-3">
+            <button type="button" onClick={salir} disabled={saliendo} aria-label="Salir" title="Salir"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-slate transition hover:bg-canvas lg:hidden disabled:opacity-50">
+              <LogOut size={18} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            <Avatar usuario={usuario} size={40} />
           </div>
         </header>
 
-        <div className="flex flex-1 flex-col sm:flex-row">
-          <nav aria-label="Menú principal"
-            className="flex shrink-0 gap-1 overflow-x-auto border-b border-line px-3 py-2 sm:flex-col sm:overflow-visible sm:border-b-0 sm:border-r sm:px-3 sm:py-6 sm:w-52 lg:w-60">
-            <button type="button" onClick={() => setVista('home')} aria-current={vista === 'home' ? 'page' : undefined}
-              className={`etiqueta ${itemMenu(vista === 'home')} text-[12px]`}>Home</button>
-
-            <button type="button" onClick={() => setVista('grupos')} aria-current={vista === 'grupos' || vista === 'crear' || vista === 'facebook' || vista === 'youtube' || vista === 'tiktok' ? 'page' : undefined}
-              className={itemMenu(vista === 'grupos' || vista === 'crear' || vista === 'facebook' || vista === 'youtube' || vista === 'tiktok')}>
-              <Grupo size={18} /><span>Mis grupos</span>
-            </button>
-            {/* Drive: obligatorio en cada grupo. El punto avisa que todavía hay grupos sin Drive conectado. */}
-            <button type="button" onClick={() => { setDriveAbrir(null); setVista('drive') }} aria-current={vista === 'drive' ? 'page' : undefined}
-              className={itemMenu(vista === 'drive')}>
-              <HardDrive size={18} strokeWidth={1.6} aria-hidden="true" /><span>Drive</span>
-              {faltaDrive && <span role="img" aria-label="Hay grupos sin Drive conectado" title="Hay grupos sin Drive conectado" className="ml-auto h-2 w-2 rounded-full bg-black" />}
-            </button>
-            {/* Gemini: despierto con su logo si hay API key; "fantasmita" apagado si no (al pulsarlo pide la clave). */}
-            <button type="button" onClick={() => setVista('gemini')} aria-current={vista === 'gemini' ? 'page' : undefined}
-              className={`${itemMenu(vista === 'gemini')} ${gemini.configurada ? '' : 'opacity-50'}`}>
-              {gemini.configurada ? <GeminiLogo size={18} /> : <Ghost size={18} strokeWidth={1.6} aria-hidden="true" />}<span>Gemini</span>
-            </button>
-            <button type="button" onClick={() => setVista('ajustes')} aria-current={vista === 'ajustes' ? 'page' : undefined}
-              className={`${itemMenu(vista === 'ajustes')} sm:mt-auto`}>
-              <Engrane size={18} /><span>Configuración general</span>
-            </button>
-          </nav>
-
-          <main className="flex flex-1 flex-col">
+        <main className="flex flex-1 flex-col">
             {vista === 'crear' && ajustesListos && (
               <CrearGrupo primero={!grupos.length} preguntarGemini={!grupos.length && !gemini.configurada}
                 onCrear={crear} onCancelar={() => setVista('grupos')} />
@@ -297,13 +321,8 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             )}
             {vista === 'grupos' && <MisGrupos grupos={grupos} cargando={cargando} errorCarga={errorCarga} onNuevo={() => setVista('crear')} onGuardar={guardarGrupo}
               driveConectado={driveConectado} onDrive={irADrive} facebookConectado={facebookConectado} onFacebook={irAFacebook} instagramConectado={instagramConectado}
-              youtubeConectado={youtubeConectado} onYoutube={irAYoutube} tiktokConectado={tiktokConectado} onTiktok={irATiktok} fotoDe={fotoDe} />}
-          </main>
-        </div>
-
-        <footer className="etiqueta shrink-0 border-t border-soft py-5 text-center text-[10px] text-muted">
-          Tu contenido. En todas partes.
-        </footer>
+              youtubeConectado={youtubeConectado} onYoutube={irAYoutube} tiktokConectado={tiktokConectado} onTiktok={irATiktok} fotoDe={fotoDe} busqueda={busqueda} onBusqueda={setBusqueda} />}
+        </main>
       </div>
     </div>
   )

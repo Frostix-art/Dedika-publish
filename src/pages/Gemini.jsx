@@ -162,7 +162,7 @@ export default function Gemini({ demo, voz }) {
   const vacio = !mensajes.length && !cargandoChat
 
   return (
-    <div className={`${tema === 'oscuro' ? 'gm-oscuro' : 'gm-claro'} relative flex h-[calc(100dvh-7rem)] min-h-[480px] w-full shrink-0 grow-0 overflow-hidden bg-[var(--gm-bg)] text-[var(--gm-texto)]`}>
+    <div className={`${tema === 'oscuro' ? 'gm-oscuro' : 'gm-claro'} relative flex h-[calc(100dvh-4rem)] min-h-[480px] w-full shrink-0 grow-0 overflow-hidden bg-[var(--gm-bg)] text-[var(--gm-texto)]`}>
       {/* Historial de conversaciones */}
       <aside aria-label="Historial de conversaciones"
         className={`${verHistorial ? 'flex' : 'hidden'} absolute inset-y-0 left-0 z-20 w-64 shrink-0 flex-col border-r border-[var(--gm-borde)] bg-[var(--gm-panel)] sm:static sm:flex`}>

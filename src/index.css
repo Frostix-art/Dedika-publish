@@ -12,13 +12,23 @@
   --color-warn: #8a5a00;
   --color-rec: #b3261e;
   --font-sans: 'Poppins', system-ui, sans-serif;
+  /* Estilo del panel (Mis grupos y menu): violeta, fondo lavanda muy claro. */
+  --color-brand: #5b4bea;
+  --color-brand-ink: #4a3bd4;
+  --color-brand-soft: #eeedfd;
+  --color-navy: #17153f;
+  --color-slate: #6a6c8c;
+  --color-canvas: #f8f8fd;
+  --color-edge: #e9e9f4;
+  --color-good: #1b9e6b;
+  --color-good-soft: #e1f5ec;
 }
 
 html, body, #root { min-height: 100%; }
 
 body {
   margin: 0;
-  background: var(--color-bg);
+  background: var(--color-canvas);
   color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;

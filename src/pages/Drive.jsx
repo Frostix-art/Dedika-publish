@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check } from 'lucide-react'
-import { Drive as IconoDrive } from '../components/Iconos.jsx'
+import { Cloud, Database, FolderOpen, HardDrive, PieChart, RefreshCw, Unlink, UserRound, Users } from 'lucide-react'
+import { DriveColor } from '../components/MarcasColor.jsx'
+import GrupoTile from '../components/GrupoTile.jsx'
 import DriveExplorador from '../components/DriveExplorador.jsx'
 import { gb } from '../formato.js'
 
-const BOTON_NEGRO = 'inline-flex h-9 items-center bg-black px-4 text-xs font-semibold text-white transition hover:bg-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-40'
-const BOTON_LINEA = 'inline-flex h-9 items-center border border-black px-4 text-xs font-semibold transition hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-40'
+const FOCO = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
+const SOMBRA = 'shadow-[0_1px_2px_rgba(30,27,75,.05),0_12px_28px_-16px_rgba(30,27,75,.18)]'
+const BTN = `inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${FOCO}`
+const BTN_PRIMARIO = `${BTN} bg-brand font-semibold text-white shadow-[0_10px_22px_-12px_rgba(91,75,234,.85)] hover:bg-brand-ink`
+const BTN_SUAVE = `${BTN} border border-edge bg-canvas text-[#4a4c78] hover:bg-brand-soft`
+const BTN_PELIGRO = `${BTN} border border-[#fbd9de] bg-[#fff5f6] text-rec hover:bg-[#ffe9ec]`
 
 const MOTIVOS = {
   cancelado: 'Cancelaste la autorización. Ese grupo sigue sin Drive.',
@@ -19,15 +24,47 @@ const MOTIVOS = {
   google_fallo: 'Google no pudo completar la autorización. Inténtalo de nuevo.',
 }
 
-function Barra({ usado, limite }) {
-  if (usado == null) return null
-  const pct = limite ? Math.min(100, Math.max(1, (usado / limite) * 100)) : 0
+// Espacio usado: cifra a la izquierda, barra y porcentaje debajo.
+function Espacio({ usado, limite, cargando }) {
+  if (usado == null) {
+    return <p className="text-sm text-slate">{cargando ? 'Comprobando espacio…' : 'Espacio usado: —'}</p>
+  }
+  const pct = limite ? (usado / limite) * 100 : 0
+  const ancho = usado > 0 ? Math.min(100, Math.max(1, pct)) : 0
+  const etiqueta = usado > 0 && pct < 1 ? '<1%' : `${Math.round(pct)}%`
   return (
-    <div className="mt-3 w-full max-w-xs">
-      <div className="h-1 w-full bg-soft" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Espacio usado">
-        <div className="h-full bg-black" style={{ width: `${pct}%` }} />
+    <div>
+      <div className="flex items-baseline justify-between gap-4 text-sm">
+        <span className="text-slate">Espacio usado</span>
+        <span className="font-medium text-navy">{gb(usado)}{limite ? ` de ${gb(limite)}` : ''}</span>
+      </div>
+      <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-brand-soft" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Espacio usado">
+        <div className="h-full rounded-full bg-brand" style={{ width: `${ancho}%` }} />
+      </div>
+      {limite ? <p className="mt-2 text-xs text-slate">{etiqueta}</p> : null}
+    </div>
+  )
+}
+
+function Dato({ icono, tono, cifra, texto }) {
+  return (
+    <div className={`flex items-center gap-4 rounded-2xl border border-edge bg-white px-5 py-5 ${SOMBRA}`}>
+      <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full ${tono}`}>{icono}</span>
+      <div className="min-w-0">
+        <p className="text-2xl font-bold leading-none text-navy">{cifra}</p>
+        <p className="mt-1.5 text-sm text-slate">{texto}</p>
       </div>
     </div>
+  )
+}
+
+function Etiqueta({ tipo, children }) {
+  const estilos = { ok: 'bg-good-soft text-good', aviso: 'bg-[#fff1d6] text-[#9a5b00]', nada: 'bg-canvas text-slate ring-1 ring-edge' }
+  const punto = { ok: 'bg-good', aviso: 'bg-[#e09a1a]', nada: 'bg-[#c4c5d8]' }
+  return (
+    <span className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium ${estilos[tipo]}`}>
+      <span aria-hidden="true" className={`h-2 w-2 rounded-full ${punto[tipo]}`} />{children}
+    </span>
   )
 }
 
@@ -119,111 +156,123 @@ export default function Drive({ grupos, cuentas, listo, onCuentas, api, abrir, a
   if (!grupos.length) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center px-6 py-16 text-center">
-        <h1 className="max-w-md text-3xl font-medium leading-tight tracking-tight sm:text-4xl">Primero crea un grupo</h1>
-        <p className="mt-5 max-w-sm text-sm font-light leading-relaxed text-[#333]">
+        <h1 className="max-w-md text-3xl font-bold leading-tight tracking-tight text-navy sm:text-4xl">Primero crea un grupo</h1>
+        <p className="mt-4 max-w-sm text-sm leading-relaxed text-slate">
           Cada grupo guarda sus archivos en su propia cuenta de Google Drive. Crea tu primer grupo y conecta su Drive.
         </p>
-        <button type="button" onClick={onNuevo} className={`mt-10 h-12 w-48 justify-center text-xs tracking-[0.12em] uppercase ${BOTON_NEGRO}`}>Crear grupo</button>
+        <button type="button" onClick={onNuevo} className={`mt-8 h-12 px-6 ${BTN_PRIMARIO}`}>Crear grupo</button>
       </div>
     )
   }
 
   const faltan = grupos.filter((g) => !cuentaDe(g.id)).length
+  const conectadas = grupos.length - faltan
+  const medidos = grupos.map((g) => (cuentaDe(g.id) ? estados[g.id] : null)).filter((e) => e && e.usado != null)
+  const totalUsado = medidos.reduce((n, e) => n + e.usado, 0)
+  const totalLimite = medidos.reduce((n, e) => n + (e.limite || 0), 0)
 
   return (
-    <div className="w-full px-6 py-12 sm:px-12 sm:py-14">
-      <p className="etiqueta text-muted">Drive</p>
+    <div className="w-full px-4 py-8 sm:px-8 lg:py-10">
+      <div className="flex items-center gap-5">
+        <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#8b7cf6] to-[#5b4bea] text-white shadow-[0_12px_24px_-12px_rgba(91,75,234,.8)]">
+          <Cloud size={30} fill="currentColor" aria-hidden="true" />
+        </span>
+        <div>
+          <h1 className="text-4xl font-bold tracking-tight text-navy">Drive</h1>
+          <p className="mt-1 text-base text-slate">Administra las cuentas de Google Drive de tus marcas.</p>
+        </div>
+      </div>
+
+      <div className="mt-7 grid gap-4 md:grid-cols-3">
+        <Dato icono={<Users size={22} aria-hidden="true" />} tono="bg-good-soft text-good" cifra={conectadas} texto={conectadas === 1 ? 'cuenta conectada' : 'cuentas conectadas'} />
+        <Dato icono={<HardDrive size={22} aria-hidden="true" />} tono="bg-[#e2dffd] text-brand" cifra={totalLimite ? gb(totalLimite) : '—'} texto="almacenamiento total" />
+        <Dato icono={<PieChart size={22} aria-hidden="true" />} tono="bg-[#e2dffd] text-brand" cifra={medidos.length ? gb(totalUsado) : '—'} texto="utilizados" />
+      </div>
 
       {mensaje && (
         <p role={mensaje.tipo === 'error' ? 'alert' : 'status'}
-          className={`mt-6 max-w-xl border px-3.5 py-3 text-xs leading-relaxed ${mensaje.tipo === 'error' ? 'border-rec text-rec' : 'border-black'}`}>
+          className={`mt-6 max-w-2xl rounded-xl border px-4 py-3 text-sm leading-relaxed ${mensaje.tipo === 'error' ? 'border-[#fbd9de] bg-[#fff5f6] text-rec' : 'border-[#cfeedd] bg-good-soft text-[#136d4a]'}`}>
           {mensaje.texto}
         </p>
       )}
       {!mensaje && faltan > 0 && (
-        <p role="status" className="mt-6 max-w-xl border border-black px-3.5 py-3 text-xs leading-relaxed">
+        <p role="status" className="mt-6 max-w-2xl rounded-xl border border-[#ffe2ad] bg-[#fff8e8] px-4 py-3 text-sm leading-relaxed text-[#7a4a00]">
           {faltan === 1 ? 'Falta 1 grupo por conectar su Drive.' : `Faltan ${faltan} grupos por conectar su Drive.`} Sin Drive no se pueden publicar archivos.
         </p>
       )}
 
-      <div className="mt-10 divide-y divide-soft border-b border-soft">
+      <ul className="mt-6 flex flex-col gap-5">
         {grupos.map((g) => {
           const c = cuentaDe(g.id)
           const e = estados[g.id] || {}
           const reautorizar = c?.estado === 'reautorizar'
           const trabajando = ocupado === g.id
           return (
-            <section key={g.id} aria-label={`Drive de ${g.nombre}`} className="py-8 first:pt-0">
-              <h2 className="break-words text-4xl font-medium tracking-tight">{g.nombre}</h2>
-              <p className="mt-2 text-base text-muted">{c ? c.email : 'Drive sin conectar'}</p>
-
-              <div className="mt-8 flex flex-wrap items-start gap-x-12 gap-y-8">
-                <div className="flex items-center gap-3">
-                  <span className="text-base">Drive</span>
-                  <span className="relative">
-                    <span className="flex h-20 w-20 items-center justify-center rounded-full border border-soft bg-[#f1f1f1]"><IconoDrive size={38} /></span>
-                    {c ? (
-                      <span aria-hidden="true" className={`absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border border-soft bg-white shadow-sm ${reautorizar ? 'text-warn' : 'text-ok'}`}>
-                        {reautorizar ? <span className="text-base font-semibold leading-none">!</span> : <Check size={16} strokeWidth={2.4} />}
-                      </span>
-                    ) : (
-                      <button type="button" onClick={() => conectar(g)} disabled={trabajando} aria-label={`Conectar Drive de ${g.nombre}`}
-                        className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border border-soft bg-white text-base leading-none shadow-sm transition hover:border-black hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:opacity-50">
-                        +
-                      </button>
-                    )}
-                  </span>
+            <li key={g.id}>
+              <section aria-label={`Drive de ${g.nombre}`} className={`flex flex-col gap-6 rounded-2xl border border-edge bg-white p-5 xl:flex-row xl:items-center xl:gap-0 ${SOMBRA}`}>
+                <div className="flex items-center gap-5 xl:w-[340px] xl:shrink-0">
+                  <GrupoTile grupo={g} size={84}><DriveColor size={26} /></GrupoTile>
+                  <div className="min-w-0">
+                    <h2 className="break-words text-lg font-bold leading-tight text-navy">{g.nombre}</h2>
+                    <p className="mt-1 break-all text-sm text-slate">{c ? c.email : 'Drive sin conectar'}</p>
+                    <div className="mt-3">
+                      {!c ? <Etiqueta tipo="nada">Sin conectar</Etiqueta>
+                        : reautorizar ? <Etiqueta tipo="aviso">Hay que volver a autorizar</Etiqueta>
+                        : <Etiqueta tipo="ok">Conectado</Etiqueta>}
+                    </div>
+                  </div>
                 </div>
 
                 {!c && (
-                  <div className="max-w-sm">
-                    <p className="text-sm font-light leading-relaxed text-[#333]">
+                  <div className="flex flex-1 flex-col items-start gap-4 xl:border-l xl:border-edge xl:pl-8 sm:flex-row sm:items-center">
+                    <p className="max-w-md text-sm leading-relaxed text-slate">
                       Inicia sesión con la cuenta de Google de este grupo. Se crea la carpeta DEDIKA APP y todo lo que subas ocupa el espacio de esa cuenta.
                     </p>
-                    <button type="button" onClick={() => conectar(g)} disabled={trabajando}
-                      className={`mt-5 h-12 px-6 text-xs tracking-[0.12em] uppercase ${BOTON_NEGRO}`}>
+                    <button type="button" onClick={() => conectar(g)} disabled={trabajando} className={`${BTN_PRIMARIO} h-12 shrink-0 px-6`}>
                       {trabajando ? 'Conectando…' : 'Conectar Drive'}
                     </button>
                   </div>
                 )}
 
                 {c && (
-                  <div className="min-w-0 flex-1 basis-80">
-                    <p className="flex items-center gap-2 text-sm">
-                      <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${reautorizar ? 'bg-warn' : 'bg-ok'}`} />
-                      <span className={`font-medium ${reautorizar ? 'text-warn' : 'text-ok'}`}>{reautorizar ? 'Hay que volver a autorizar' : 'Conectado'}</span>
-                    </p>
-                    <p className="mt-2 text-xs text-muted">
-                      {e.usado != null
-                        ? `Espacio usado: ${gb(e.usado)}${e.limite ? ` de ${gb(e.limite)}` : ''}`
-                        : e.cargando ? 'Comprobando espacio…' : 'Espacio usado: —'}
-                    </p>
-                    <Barra usado={e.usado} limite={e.limite} />
-                    {e.error && <p role="alert" className="mt-3 max-w-md text-xs text-rec">{e.error}</p>}
-
-                    <div className="mt-6 flex flex-wrap items-center gap-2">
-                      <button type="button" onClick={() => setAbierto({ id: g.id, tab: 'archivos' })} disabled={reautorizar} className={BOTON_NEGRO}>Abrir carpeta</button>
-                      <button type="button" onClick={() => setAbierto({ id: g.id, tab: 'almacenamiento' })} disabled={reautorizar} className={BOTON_LINEA}>Almacenamiento</button>
-                      <button type="button" onClick={() => probar(g.id)} disabled={e.cargando} className={BOTON_LINEA}>{e.cargando ? 'Probando…' : 'Probar'}</button>
-                      <button type="button" onClick={() => conectar(g)} disabled={trabajando} className={BOTON_LINEA}>Reautorizar</button>
-                      {confirmar === g.id ? (
-                        <span className="flex flex-wrap items-center gap-3 pl-2 text-xs">
-                          <span>¿Desconectar? No borra nada en Drive.</span>
-                          <button type="button" onClick={() => desconectar(g)} className="font-semibold underline underline-offset-4 hover:text-rec">Sí, desconectar</button>
-                          <button type="button" onClick={() => setConfirmar(null)} className="text-muted underline underline-offset-4 hover:text-black">Cancelar</button>
-                        </span>
-                      ) : (
-                        <button type="button" onClick={() => setConfirmar(g.id)} disabled={trabajando}
-                          className="h-9 px-3 text-xs text-muted underline underline-offset-4 transition hover:text-rec disabled:opacity-40">Desconectar</button>
+                  <>
+                    <div className="min-w-0 xl:flex-1 xl:border-l xl:border-edge xl:px-8">
+                      <Espacio usado={e.usado} limite={e.limite} cargando={e.cargando} />
+                      {e.error && <p role="alert" className="mt-3 max-w-md text-xs text-rec">{e.error}</p>}
+                    </div>
+                    <div className="xl:w-[440px] xl:shrink-0 xl:border-l xl:border-edge xl:pl-8">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button type="button" onClick={() => setAbierto({ id: g.id, tab: 'archivos' })} disabled={reautorizar} className={BTN_PRIMARIO}>
+                          <FolderOpen size={17} aria-hidden="true" /> Abrir carpeta
+                        </button>
+                        <button type="button" onClick={() => setAbierto({ id: g.id, tab: 'almacenamiento' })} disabled={reautorizar} className={BTN_SUAVE}>
+                          <Database size={17} aria-hidden="true" /> Almacenamiento
+                        </button>
+                        <button type="button" onClick={() => probar(g.id)} disabled={e.cargando} className={BTN_SUAVE}>
+                          <RefreshCw size={17} aria-hidden="true" className={e.cargando ? 'animate-spin' : ''} /> {e.cargando ? 'Probando…' : 'Probar'}
+                        </button>
+                        <button type="button" onClick={() => conectar(g)} disabled={trabajando} className={BTN_SUAVE}>
+                          <UserRound size={17} aria-hidden="true" /> Reautorizar
+                        </button>
+                        <button type="button" onClick={() => setConfirmar(g.id)} disabled={trabajando} className={BTN_PELIGRO}>
+                          <Unlink size={17} aria-hidden="true" /> Desconectar
+                        </button>
+                      </div>
+                      {confirmar === g.id && (
+                        <div role="alertdialog" aria-label="Confirmar desconexión" className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-[#fbd9de] bg-[#fff5f6] px-4 py-3 text-sm">
+                          <span className="text-navy">¿Desconectar? No borra nada en Drive.</span>
+                          <button type="button" onClick={() => desconectar(g)} className="font-semibold text-rec underline underline-offset-4">Sí, desconectar</button>
+                          <button type="button" onClick={() => setConfirmar(null)} className="text-slate underline underline-offset-4 hover:text-navy">Cancelar</button>
+                        </div>
                       )}
                     </div>
-                  </div>
+                  </>
                 )}
-              </div>
-            </section>
+              </section>
+            </li>
           )
         })}
-      </div>
+      </ul>
     </div>
   )
 }
