@@ -6,7 +6,7 @@ import { crearMetaDemo } from '../facebookDemo.js'
 import { crearTiktokDemo } from '../tiktokDemo.js'
 import { crearYoutubeDemo } from '../youtubeDemo.js'
 import { REDES } from '../components/Iconos.jsx'
-import { LogoDedika } from '../components/MarcasColor.jsx'
+import logoDedika from '../assets/logo-dedika.png'
 import Ajustes from './Ajustes.jsx'
 import Drive from './Drive.jsx'
 import FacebookConfig from './FacebookConfig.jsx'
@@ -235,8 +235,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
     <div className="flex min-h-screen flex-col bg-canvas text-navy lg:flex-row">
       <aside className="flex shrink-0 flex-col border-b border-edge bg-white lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:border-b-0 lg:border-r">
         <div className="flex h-16 items-center gap-3 px-5 lg:h-20 lg:px-6">
-          <LogoDedika size={38} />
-          <span className="text-2xl font-semibold tracking-tight">Dedika</span>
+          <img src={logoDedika} alt="Dedika Studio" className="h-12 w-auto lg:h-14" />
         </div>
         <nav aria-label="Menú principal" className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:overflow-visible lg:pt-2">
           <button type="button" onClick={() => setVista('home')} aria-current={vista === 'home' ? 'page' : undefined} className={itemMenu(vista === 'home')}>
