@@ -1,0 +1,865 @@
+"""Planes de Gema: publicar, cancelar y marcar como ya publicado. Portado de super_gema.py y gema_nueva.py de la app anterior.
+
+Cómo funciona (igual que en la app anterior):
+1. Gemini escribe, al final de su respuesta, un bloque <SUPER_PLAN>, <SUPER_HISTORIA>, <SUPER_CANCEL> o <SUPER_MARK> con JSON.
+2. El servidor NO se fía de ese JSON: valida cada elemento contra lo real (el grupo es de la persona, el video está en DEDIKA APP,
+   la red está conectada, la hora es futura, una publicación de TikTok por día...) y arma una tarjeta con un paso por red y video.
+3. No ocurre nada hasta que la persona pulsa Confirmar. Entonces cada paso se ejecuta con las funciones reales de la app
+   (tiktok_publicar.programar / cancelar, publicados.marcar) y queda ok o con su error, y se puede reintentar.
+Gema nunca dice «ya publiqué»: solo propone.
+
+Diferencias con la app anterior: ya no hay registro ni biblioteca de videos; la fuente de verdad es el Drive del grupo (los videos
+sueltos en DEDIKA APP), tiktok_posts y video_publicado. Los videos se nombran por su archivo (no hay códigos). Los grupos
+reemplazan a las tres páginas fijas, y la hora que escribe Gemini es la de la persona (se convierte a la hora de la app).
+
+Para sumar una red (YouTube, Facebook...) basta registrar su validador y su ejecutor en REDES_PLAN.
+"""
+import json
+import re
+import unicodedata
+from datetime import datetime, timedelta, timezone
+
+from flask import Blueprint, current_app, jsonify, request
+
+from . import drive, facebook_historias as fbh, facebook_publicar as fbp, gema, publicados, tiktok_publicar as tp, youtube_publicar as yt
+from .auth import current_user
+from .db import ahora, nuevo_id
+
+bp = Blueprint("planes", __name__)
+
+MAX_PUBLICAR, MAX_CANCELAR, MAX_MARCAR = 30, 100, 50
+CADUCA_HORAS = 24            # un plan viejo no se confirma: el estado de las cuentas y los videos pudo cambiar
+VIDEOS_EN_CONTEXTO = 40      # por grupo, en el estado que lee Gemini (cuida el cupo gratis)
+GRUPOS_EN_CONTEXTO = 8
+HISTORIAS_EN_CONTEXTO = 15   # clips libres del banco que se nombran en el estado
+MINUTOS_MIN = 2              # igual que tiktok_publicar.programar
+RE_PLAN = re.compile(r"<SUPER_PLAN>(.*?)</SUPER_PLAN>", re.DOTALL)
+RE_CANCEL = re.compile(r"<SUPER_CANCEL>(.*?)</SUPER_CANCEL>", re.DOTALL)
+RE_MARK = re.compile(r"<SUPER_MARK>(.*?)</SUPER_MARK>", re.DOTALL)
+RE_HIST = re.compile(r"<SUPER_HISTORIA>(.*?)</SUPER_HISTORIA>", re.DOTALL)
+RE_SUELTA = re.compile(r"</?SUPER_(?:PLAN|CANCEL|MARK|HISTORIA)>")
+NOMBRES = publicados.NOMBRES
+
+
+# ---------------------------------------------------------------- utilidades
+def _norm(s):
+    t = unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode().lower()
+    return " ".join(t.split())
+
+
+def _corto(s, largo=60):
+    return " ".join(str(s or "").split())[:largo]
+
+
+def _sin_ext(nombre):
+    n = str(nombre or "").replace("\\", "/").split("/")[-1].strip()
+    for e in tp.EXT_VIDEO:
+        if n.lower().endswith(e):
+            return n[: -len(e)]
+    return n
+
+
+def _clave_arch(nombre):
+    return _norm(_sin_ext(nombre))
+
+
+def _natural(texto):
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", _norm(texto))]
+
+
+def _hora(cfg, tz, valor):
+    """Hora que escribió Gemini (sin zona = zona de la persona) -> (ISO con zona, fecha sin zona en hora de la app)."""
+    t = str(valor or "").strip()
+    if t.endswith("Z"):
+        t = t[:-1] + "+00:00"
+    dt = datetime.fromisoformat(t)
+    if dt.tzinfo is None and tz is not None:
+        dt = dt.replace(tzinfo=tz)
+    iso = dt.isoformat(timespec="seconds")
+    return iso, tp._parse_cuando(cfg, iso)
+
+
+def _a_zona(cfg, tz, iso_local):
+    """Una hora guardada en hora de la app (sin zona) -> 'YYYY-MM-DDTHH:MM' en la zona de la persona."""
+    try:
+        base = tp._tz(cfg)
+        dt = datetime.fromisoformat(str(iso_local))
+        if base is not None and tz is not None:
+            dt = dt.replace(tzinfo=base).astimezone(tz)
+        return dt.strftime("%Y-%m-%dT%H:%M")
+    except (TypeError, ValueError):
+        return str(iso_local)[:16]
+
+
+def _fecha(valor):
+    if valor in (None, "", "null"):
+        return None, None
+    try:
+        return datetime.strptime(str(valor)[:10], "%Y-%m-%d").strftime("%Y-%m-%d"), None
+    except ValueError:
+        return None, "la fecha «%s» no es válida (usa AAAA-MM-DD)" % _corto(valor, 20)
+
+
+class _Ctx:
+    """Todo lo que la validación necesita de una persona, leído una sola vez (grupos y videos de Drive por grupo)."""
+
+    def __init__(self, app, usuario_id, zona=None):
+        self.app, self.db, self.cfg = app, app.config["DB"], app.config["DK"]
+        self.tz = gema.zona_de(zona)
+        self.grupos = self.db.run("SELECT id, nombre, redes FROM grupos WHERE usuario_id = %s ORDER BY creado, id", (usuario_id,))
+        self.problemas = []
+        self._videos = {}
+        self._bancos = {}
+
+    def grupo(self, nombre):
+        """(grupo, None) o (None, motivo). Sin nombre solo vale si la persona tiene un único grupo."""
+        n = _norm(nombre)
+        if not n:
+            return (self.grupos[0], None) if len(self.grupos) == 1 else (None, "falta decir de qué grupo")
+        ok = [g for g in self.grupos if _norm(g["nombre"]) == n or g["id"] == str(nombre)]
+        if len(ok) == 1:
+            return ok[0], None
+        if not ok:
+            return None, "no encontré el grupo «%s»" % _corto(nombre)
+        return None, "hay varios grupos llamados «%s»" % _corto(nombre)
+
+    def videos(self, g):
+        """([{id, nombre, ...}], None) con los videos sueltos en DEDIKA APP del grupo, o (None, motivo)."""
+        if g["id"] not in self._videos:
+            c = self.db.uno("SELECT * FROM drive_cuentas WHERE grupo_id = %s", (g["id"],))
+            if not c:
+                self._videos[g["id"]] = (None, "no tiene Drive conectado")
+            else:
+                try:
+                    lista = [drive._entrada(f) for f in drive._hijos(c, c["root_id"])
+                             if f.get("mimeType") != drive.CARPETA and tp._es_video(f)]
+                    self._videos[g["id"]] = (sorted(lista, key=lambda v: _natural(v["nombre"])), None)
+                except drive.DriveError as e:
+                    self._videos[g["id"]] = (None, "no pude leer su Drive (%s)" % e.mensaje)
+        return self._videos[g["id"]]
+
+    def video(self, lista, nombre):
+        n = _clave_arch(nombre)
+        return next((v for v in lista if n and _clave_arch(v["nombre"]) == n), None) if n else None
+
+    def banco(self, g):
+        """([{id, nombre, tipo}], None) con los clips de BANCO DE HISTORIAS del grupo, o (None, motivo)."""
+        if g["id"] not in self._bancos:
+            clips, _creada, falla = fbh.banco(self.app, g["id"])
+            if falla:
+                self._bancos[g["id"]] = (None, falla)
+            elif clips is None:
+                self._bancos[g["id"]] = (None, "no tiene la carpeta BANCO DE HISTORIAS en su Drive")
+            elif not clips:
+                self._bancos[g["id"]] = (None, "BANCO DE HISTORIAS está vacío")
+            else:
+                self._bancos[g["id"]] = (clips, None)
+        return self._bancos[g["id"]]
+
+
+# ---------------------------------------------------------------- publicar: un validador y un ejecutor por red
+def _validar_tiktok(ctx, g, v, item, usadas):
+    """(datos del paso, None) o (None, motivo). `usadas` = (grupo, dia) que este mismo plan ya ocupa en TikTok."""
+    nombre = "«%s» en TikTok (%s)" % (_corto(v["nombre"]), _corto(g["nombre"]))
+    t = item.get("tiktok") if isinstance(item.get("tiktok"), dict) else {}
+    if not ctx.db.uno("SELECT 1 AS hay FROM tiktok_cuentas WHERE grupo_id = %s", (g["id"],)):
+        return None, "%s: el grupo no tiene TikTok conectado" % nombre
+    caption = str(t.get("caption") or "").strip()
+    if len(caption) > tp.CAPTION_MAX:
+        return None, "%s: el texto pasa de %d caracteres" % (nombre, tp.CAPTION_MAX)
+    forzar = bool(t.get("reintentar") or item.get("reintentar"))
+    ahora_local = tp._now(ctx.cfg)
+    if t.get("mode") == "now":
+        iso, dt = None, ahora_local
+    else:
+        if not t.get("scheduled_at"):
+            return None, "%s: falta la hora de publicación" % nombre
+        try:
+            iso, dt = _hora(ctx.cfg, ctx.tz, t.get("scheduled_at"))
+        except (TypeError, ValueError):
+            return None, "%s: la hora no es válida" % nombre
+        if dt < ahora_local + timedelta(minutes=MINUTOS_MIN):
+            return None, "%s: la hora ya pasó o está a menos de %d minutos" % (nombre, MINUTOS_MIN)
+    dia = dt.strftime("%Y-%m-%d")
+    if not forzar:
+        if (g["id"], dia) in usadas or tp._usadas_dia(ctx.db, g["id"], dia):
+            return None, "%s: esa cuenta ya tiene una publicación el %s (solo una por día)" % (nombre, dia)
+        marcas = ",".join(["%s"] * len(tp.OCUPAN_DIA))
+        if ctx.db.uno("SELECT id FROM tiktok_posts WHERE grupo_id = %s AND archivo_id = %s AND estado IN (" + marcas + ")",
+                      [g["id"], v["id"], *tp.OCUPAN_DIA]):
+            return None, "%s: ya salió o ya está programado (si quieres repetirlo, pídeme reintentar)" % nombre
+    usadas.add((g["id"], dia))
+    privacy = t.get("privacy") if t.get("privacy") in tp.PRIVACIES else tp.PRIVACIES[0]
+    return {"texto": caption, "cuando": iso, "privacy": privacy, "forzar": forzar}, None
+
+
+def _ejecutar_tiktok(app, p):
+    _, error = tp.programar(app, p["grupo_id"], p["archivo_id"], p["archivo"], p.get("texto") or "", p.get("privacy"),
+                            p.get("cuando") or None, forzar=bool(p.get("forzar")))
+    if error:
+        return False, error
+    if p.get("cuando"):
+        return True, "Programado. Se publica solo a su hora (la app debe estar en línea)."
+    return True, "Publicando ahora en TikTok."
+
+
+def _validar_youtube(ctx, g, v, item, usadas):
+    """(datos del paso, None) o (None, motivo). YouTube no tiene límite por día; solo la cuota diaria del proyecto."""
+    nombre = "«%s» en YouTube (%s)" % (_corto(v["nombre"]), _corto(g["nombre"]))
+    y = item.get("youtube") if isinstance(item.get("youtube"), dict) else {}
+    c = ctx.db.uno("SELECT estado FROM youtube_cuentas WHERE grupo_id = %s", (g["id"],))
+    if not c:
+        return None, "%s: el grupo no tiene YouTube conectado" % nombre
+    if c["estado"] != "conectado":
+        return None, "%s: el canal necesita volver a autorizarse (pulsa Probar en la pantalla de YouTube)" % nombre
+    titulo = str(y.get("titulo") or "").strip()
+    if len(titulo) > yt.TITULO_MAX:
+        return None, "%s: el título pasa de %d caracteres" % (nombre, yt.TITULO_MAX)
+    desc = str(y.get("description") or y.get("descripcion") or "").strip()
+    if len(desc) > yt.DESC_MAX:
+        return None, "%s: la descripción pasa de %d caracteres" % (nombre, yt.DESC_MAX)
+    forzar = bool(y.get("reintentar") or item.get("reintentar"))
+    ahora_local = tp._now(ctx.cfg)
+    if y.get("mode") == "now":
+        iso, dt = None, ahora_local
+    else:
+        if not y.get("scheduled_at"):
+            return None, "%s: falta la hora de publicación" % nombre
+        try:
+            iso, dt = _hora(ctx.cfg, ctx.tz, y.get("scheduled_at"))
+        except (TypeError, ValueError):
+            return None, "%s: la hora no es válida" % nombre
+        if dt < ahora_local + timedelta(minutes=MINUTOS_MIN):
+            return None, "%s: la hora ya pasó o está a menos de %d minutos" % (nombre, MINUTOS_MIN)
+    if not forzar:
+        marcas = ",".join(["%s"] * len(yt.OCUPAN))
+        if ctx.db.uno("SELECT id FROM youtube_posts WHERE grupo_id = %s AND archivo_id = %s AND estado IN (" + marcas + ")",
+                      [g["id"], v["id"], *yt.OCUPAN]):
+            return None, "%s: ya salió o ya está programado (si quieres repetirlo, pídeme reintentar)" % nombre
+    privacidad = y.get("privacidad") if y.get("privacidad") in yt.PRIVACIDADES else yt.PRIVACIDADES[0]
+    return {"titulo": yt.limpiar(titulo, yt.TITULO_MAX), "texto": desc, "tags": yt.limpiar_tags(y.get("tags")),
+            "cuando": iso, "privacy": privacidad, "forzar": forzar}, None
+
+
+def _ejecutar_youtube(app, p):
+    _, error = yt.programar(app, p["grupo_id"], p["archivo_id"], p["archivo"], p.get("titulo") or "", p.get("texto") or "",
+                            p.get("tags"), p.get("privacy"), p.get("cuando") or None, forzar=bool(p.get("forzar")))
+    if error:
+        return False, error
+    if p.get("cuando"):
+        return True, "Programado. Se publica solo a su hora (la app debe estar en línea)."
+    return True, "Publicando ahora en YouTube."
+
+
+def _validar_facebook(ctx, g, v, item, usadas):
+    """(datos del paso, None) o (None, motivo). Facebook se publica como Reel; no hay límite por día en la app."""
+    nombre = "«%s» en Facebook (%s)" % (_corto(v["nombre"]), _corto(g["nombre"]))
+    f = item.get("facebook") if isinstance(item.get("facebook"), dict) else {}
+    c = ctx.db.uno("SELECT estado FROM facebook_cuentas WHERE grupo_id = %s", (g["id"],))
+    if not c:
+        return None, "%s: el grupo no tiene Facebook conectado" % nombre
+    if c["estado"] != "conectado":
+        return None, "%s: la página necesita volver a conectarse (pulsa Probar en la pantalla de Facebook)" % nombre
+    desc = str(f.get("description") or f.get("descripcion") or f.get("caption") or "").strip()
+    if len(desc) > fbp.DESC_MAX:
+        return None, "%s: el texto pasa de %d caracteres" % (nombre, fbp.DESC_MAX)
+    forzar = bool(f.get("reintentar") or item.get("reintentar"))
+    ahora_local = tp._now(ctx.cfg)
+    if f.get("mode") == "now":
+        iso, dt = None, ahora_local
+    else:
+        if not f.get("scheduled_at"):
+            return None, "%s: falta la hora de publicación" % nombre
+        try:
+            iso, dt = _hora(ctx.cfg, ctx.tz, f.get("scheduled_at"))
+        except (TypeError, ValueError):
+            return None, "%s: la hora no es válida" % nombre
+        if dt < ahora_local + timedelta(minutes=MINUTOS_MIN):
+            return None, "%s: la hora ya pasó o está a menos de %d minutos" % (nombre, MINUTOS_MIN)
+    if not forzar:
+        marcas = ",".join(["%s"] * len(fbp.OCUPAN))
+        if ctx.db.uno("SELECT id FROM facebook_posts WHERE grupo_id = %s AND archivo_id = %s AND estado IN (" + marcas + ")",
+                      [g["id"], v["id"], *fbp.OCUPAN]):
+            return None, "%s: ya salió o ya está programado (si quieres repetirlo, pídeme reintentar)" % nombre
+    return {"texto": desc, "cuando": iso, "forzar": forzar}, None
+
+
+def _ejecutar_facebook(app, p):
+    _, error = fbp.programar(app, p["grupo_id"], p["archivo_id"], p["archivo"], p.get("texto") or "",
+                             p.get("cuando") or None, forzar=bool(p.get("forzar")))
+    if error:
+        return False, error
+    if p.get("cuando"):
+        return True, "Programado. Se publica solo a su hora (la app debe estar en línea)."
+    return True, "Publicando ahora en Facebook."
+
+
+REDES_PLAN = {"tiktok": {"validar": _validar_tiktok, "ejecutar": _ejecutar_tiktok},
+              "youtube": {"validar": _validar_youtube, "ejecutar": _ejecutar_youtube},
+              "facebook": {"validar": _validar_facebook, "ejecutar": _ejecutar_facebook}}
+
+
+def _plan_publicar(ctx, raw):
+    if not isinstance(raw, list) or not raw:
+        return None, None
+    if len(raw) > MAX_PUBLICAR:
+        return None, "⚠ Cancelé la propuesta: trae %d elementos y el máximo es %d. No se preparó nada. Pídela por partes." % (len(raw), MAX_PUBLICAR)
+    pasos, vistos, usadas = [], set(), set()
+    for it in raw:
+        if not isinstance(it, dict):
+            ctx.problemas.append("un elemento de la propuesta no es válido")
+            continue
+        g, motivo = ctx.grupo(it.get("grupo"))
+        if not g:
+            ctx.problemas.append(motivo)
+            continue
+        lista, motivo = ctx.videos(g)
+        if lista is None:
+            ctx.problemas.append("«%s» %s" % (_corto(g["nombre"]), motivo))
+            continue
+        v = ctx.video(lista, it.get("archivo"))
+        if not v:
+            ctx.problemas.append("«%s» no está en DEDIKA APP de %s (puede que ya esté en YA PUBLICADOS o que el nombre no coincida)"
+                                 % (_corto(it.get("archivo")), _corto(g["nombre"])))
+            continue
+        redes = [r for r in dict.fromkeys(it.get("redes") or []) if r in publicados.REDES_VIDEO]
+        if not redes:
+            ctx.problemas.append("«%s» no trae redes" % _corto(v["nombre"]))
+            continue
+        for red in redes:
+            if (g["id"], v["id"], red) in vistos:
+                continue
+            vistos.add((g["id"], v["id"], red))
+            adaptador = REDES_PLAN.get(red)
+            if not adaptador:
+                ctx.problemas.append("«%s»: %s todavía no se publica desde la app" % (_corto(v["nombre"]), NOMBRES[red]))
+                continue
+            datos, motivo = adaptador["validar"](ctx, g, v, it, usadas)
+            if motivo:
+                ctx.problemas.append(motivo)
+                continue
+            pasos.append(dict(datos, id="p%d" % (len(pasos) + 1), accion="publicar", red=red, grupo_id=g["id"], grupo=g["nombre"],
+                              archivo_id=v["id"], archivo=v["nombre"], estado="pendiente", mensaje=None))
+    if not pasos:
+        return None, _aviso(ctx, "No pude preparar ninguna publicación.")
+    resumen = "%d publicación(es) en %d video(s)" % (len(pasos), len({(p["grupo_id"], p["archivo_id"]) for p in pasos}))
+    return {"tipo": "publicar", "resumen": resumen, "pasos": pasos}, _aviso(ctx)
+
+
+# ---------------------------------------------------------------- historias de Facebook (del BANCO DE HISTORIAS, sin texto)
+def _plan_historia(ctx, raw):
+    if not isinstance(raw, list) or not raw:
+        return None, None
+    if len(raw) > MAX_PUBLICAR:
+        return None, "⚠ Cancelé la propuesta: trae %d historias y el máximo es %d. No se preparó nada. Pídela por partes." % (len(raw), MAX_PUBLICAR)
+    pasos, tomadas = [], set()
+    for it in raw:
+        if not isinstance(it, dict):
+            ctx.problemas.append("un elemento de la propuesta no es válido")
+            continue
+        g, motivo = ctx.grupo(it.get("grupo"))
+        if not g:
+            ctx.problemas.append(motivo)
+            continue
+        nombre = "historia de Facebook (%s)" % _corto(g["nombre"])
+        c = ctx.db.uno("SELECT estado FROM facebook_cuentas WHERE grupo_id = %s", (g["id"],))
+        if not c:
+            ctx.problemas.append("%s: el grupo no tiene Facebook conectado" % nombre)
+            continue
+        if c["estado"] != "conectado":
+            ctx.problemas.append("%s: la página necesita volver a conectarse (pulsa Probar en la pantalla de Facebook)" % nombre)
+            continue
+        clips, motivo = ctx.banco(g)
+        if clips is None:
+            ctx.problemas.append("%s: %s" % (nombre, motivo))
+            continue
+        usados = fbh.en_uso(ctx.db, g["id"]) | {i for (gid, i) in tomadas if gid == g["id"]}
+        pedido = it.get("archivo")
+        if pedido:
+            n = _clave_arch(pedido)
+            clip = next((k for k in clips if n and _clave_arch(k["nombre"]) == n), None)
+            if not clip:
+                ctx.problemas.append("«%s» no está en BANCO DE HISTORIAS de %s" % (_corto(pedido), _corto(g["nombre"])))
+                continue
+            if clip["id"] in usados:
+                ctx.problemas.append("«%s» ya tiene una historia programada o en curso" % _corto(clip["nombre"]))
+                continue
+        else:
+            libres = [k for k in clips if k["id"] not in usados]
+            if not libres:
+                ctx.problemas.append("%s: no quedan clips libres en el banco (todos tienen una historia programada o en curso)" % nombre)
+                continue
+            clip = fbh.sortear(libres)[0]
+        ahora_local = tp._now(ctx.cfg)
+        if it.get("mode") == "now":
+            iso, dt = None, ahora_local
+        else:
+            if not it.get("scheduled_at"):
+                ctx.problemas.append("%s: falta la hora de publicación" % nombre)
+                continue
+            try:
+                iso, dt = _hora(ctx.cfg, ctx.tz, it.get("scheduled_at"))
+            except (TypeError, ValueError):
+                ctx.problemas.append("%s: la hora no es válida" % nombre)
+                continue
+            if dt < ahora_local + timedelta(minutes=MINUTOS_MIN):
+                ctx.problemas.append("%s: la hora ya pasó o está a menos de %d minutos" % (nombre, MINUTOS_MIN))
+                continue
+        tomadas.add((g["id"], clip["id"]))
+        pasos.append(dict(id="p%d" % (len(pasos) + 1), accion="publicar", red="facebook", tipo="historia", clip_tipo=clip["tipo"],
+                          texto="", cuando=iso, grupo_id=g["id"], grupo=g["nombre"], archivo_id=clip["id"], archivo=clip["nombre"],
+                          estado="pendiente", mensaje=None))
+    if not pasos:
+        return None, _aviso(ctx, "No pude preparar ninguna historia.")
+    return {"tipo": "publicar", "resumen": "%d historia(s) de Facebook, sin texto, del banco de historias" % len(pasos), "pasos": pasos}, _aviso(ctx)
+
+
+def _ejecutar_historia(app, p):
+    _, error = fbh.programar(app, p["grupo_id"], p["archivo_id"], p["archivo"], p.get("clip_tipo") or "video", p.get("cuando") or None)
+    if error:
+        return False, error
+    if p.get("cuando"):
+        return True, "Programada. Sale sola a su hora (la app debe estar en línea)."
+    return True, "Subiendo la historia a Facebook ahora."
+
+
+def _cancelables_historias(ctx, grupos, desde, hasta, archivos):
+    if not grupos:
+        return []
+    ids = [g["id"] for g in grupos]
+    nombres = {g["id"]: g["nombre"] for g in grupos}
+    filas = ctx.db.run("SELECT * FROM facebook_historias WHERE grupo_id IN (" + ",".join(["%s"] * len(ids)) + ") "
+                       "AND estado IN ('programado', 'vencido') ORDER BY programada_para", ids)
+    claves = {_clave_arch(a) for a in archivos}
+    out = []
+    for p in filas:
+        dia = str(p["programada_para"])[:10]
+        if (desde and dia < desde) or (hasta and dia > hasta) or (claves and _clave_arch(p["archivo"]) not in claves):
+            continue
+        out.append(dict(accion="cancelar", red="facebook", tipo="historia", grupo_id=p["grupo_id"], grupo=nombres[p["grupo_id"]],
+                        archivo_id=p["archivo_id"], archivo=p["archivo"], post_id=p["id"],
+                        cuando=_a_zona(ctx.cfg, ctx.tz, p["programada_para"]), estado="pendiente", mensaje=None))
+    return out
+
+
+# ---------------------------------------------------------------- cancelar
+def _grupos_filtro(ctx, nombre):
+    if nombre in (None, "", "null"):
+        return ctx.grupos, None
+    g, motivo = ctx.grupo(nombre)
+    return ([g] if g else []), motivo
+
+
+def _cancelables_tiktok(ctx, grupos, desde, hasta, archivos):
+    if not grupos:
+        return []
+    ids = [g["id"] for g in grupos]
+    nombres = {g["id"]: g["nombre"] for g in grupos}
+    filas = ctx.db.run("SELECT * FROM tiktok_posts WHERE grupo_id IN (" + ",".join(["%s"] * len(ids)) + ") "
+                       "AND estado IN ('programado', 'vencido') ORDER BY programada_para", ids)
+    claves = {_clave_arch(a) for a in archivos}
+    out = []
+    for p in filas:
+        dia = str(p["programada_para"])[:10]
+        if (desde and dia < desde) or (hasta and dia > hasta) or (claves and _clave_arch(p["archivo"]) not in claves):
+            continue
+        out.append(dict(accion="cancelar", red="tiktok", grupo_id=p["grupo_id"], grupo=nombres[p["grupo_id"]], archivo_id=p["archivo_id"],
+                        archivo=p["archivo"], post_id=p["id"], cuando=_a_zona(ctx.cfg, ctx.tz, p["programada_para"]),
+                        estado="pendiente", mensaje=None))
+    return out
+
+
+def _cancelables_youtube(ctx, grupos, desde, hasta, archivos):
+    if not grupos:
+        return []
+    ids = [g["id"] for g in grupos]
+    nombres = {g["id"]: g["nombre"] for g in grupos}
+    filas = ctx.db.run("SELECT * FROM youtube_posts WHERE grupo_id IN (" + ",".join(["%s"] * len(ids)) + ") "
+                       "AND estado IN ('programado', 'vencido') ORDER BY programada_para", ids)
+    claves = {_clave_arch(a) for a in archivos}
+    out = []
+    for p in filas:
+        dia = str(p["programada_para"])[:10]
+        if (desde and dia < desde) or (hasta and dia > hasta) or (claves and _clave_arch(p["archivo"]) not in claves):
+            continue
+        out.append(dict(accion="cancelar", red="youtube", grupo_id=p["grupo_id"], grupo=nombres[p["grupo_id"]], archivo_id=p["archivo_id"],
+                        archivo=p["archivo"], post_id=p["id"], cuando=_a_zona(ctx.cfg, ctx.tz, p["programada_para"]),
+                        estado="pendiente", mensaje=None))
+    return out
+
+
+def _cancelables_facebook(ctx, grupos, desde, hasta, archivos):
+    if not grupos:
+        return []
+    ids = [g["id"] for g in grupos]
+    nombres = {g["id"]: g["nombre"] for g in grupos}
+    filas = ctx.db.run("SELECT * FROM facebook_posts WHERE grupo_id IN (" + ",".join(["%s"] * len(ids)) + ") "
+                       "AND estado IN ('programado', 'vencido') ORDER BY programada_para", ids)
+    claves = {_clave_arch(a) for a in archivos}
+    out = []
+    for p in filas:
+        dia = str(p["programada_para"])[:10]
+        if (desde and dia < desde) or (hasta and dia > hasta) or (claves and _clave_arch(p["archivo"]) not in claves):
+            continue
+        out.append(dict(accion="cancelar", red="facebook", grupo_id=p["grupo_id"], grupo=nombres[p["grupo_id"]], archivo_id=p["archivo_id"],
+                        archivo=p["archivo"], post_id=p["id"], cuando=_a_zona(ctx.cfg, ctx.tz, p["programada_para"]),
+                        estado="pendiente", mensaje=None))
+    return out
+
+
+CANCELABLES = {"tiktok": _cancelables_tiktok, "youtube": _cancelables_youtube, "facebook": _cancelables_facebook}
+CANCELADORES = {"tiktok": tp.cancelar, "youtube": yt.cancelar, "facebook": fbp.cancelar}
+
+
+def _plan_cancelar(ctx, raw):
+    if not isinstance(raw, dict):
+        return None, "⚠ No entendí qué cancelar. No cancelé nada."
+    grupos, motivo = _grupos_filtro(ctx, raw.get("grupo"))
+    if motivo:
+        return None, "⚠ No cancelé nada: " + motivo + "."
+    desde, e1 = _fecha(raw.get("desde"))
+    hasta, e2 = _fecha(raw.get("hasta"))
+    if e1 or e2:
+        return None, "⚠ No cancelé nada: " + (e1 or e2) + "."
+    quiere_hist = raw.get("historias") is True
+    if quiere_hist and raw.get("redes") == []:
+        redes = []      # solo historias
+    else:
+        pedidas = [r for r in (raw.get("redes") or list(CANCELABLES)) if r in publicados.REDES_VIDEO]
+        redes = [r for r in pedidas if r in CANCELABLES]
+    if not redes and not quiere_hist:
+        return None, "⚠ Por ahora solo puedo cancelar programadas de TikTok, YouTube y Facebook. No cancelé nada."
+    archivos = [a for a in (raw.get("archivos") or []) if isinstance(a, str)]
+    items = [it for r in redes for it in CANCELABLES[r](ctx, grupos, desde, hasta, archivos)]
+    if quiere_hist:
+        items += _cancelables_historias(ctx, grupos, desde, hasta, archivos)
+    if not items:
+        return None, "No encontré nada programado con ese filtro. No cancelé nada."
+    if len(items) > MAX_CANCELAR:
+        return None, "⚠ Eso son %d publicaciones y el máximo por vez es %d. No cancelé nada: pídelo por partes." % (len(items), MAX_CANCELAR)
+    for i, it in enumerate(items, 1):
+        it["id"] = "p%d" % i
+    return {"tipo": "cancelar", "resumen": "%d publicación(es) programada(s) que se quitarían del calendario" % len(items),
+            "pasos": items}, None
+
+
+# ---------------------------------------------------------------- marcar como ya publicado
+def _plan_marcar(ctx, raw):
+    if not isinstance(raw, dict):
+        return None, "⚠ No entendí qué marcar. No marqué nada."
+    red = raw.get("red")
+    if red not in publicados.REDES_VIDEO:
+        return None, "⚠ No marqué nada: dime en qué red salió (Facebook, YouTube o TikTok)."
+    g, motivo = ctx.grupo(raw.get("grupo"))
+    if not g:
+        return None, "⚠ No marqué nada: " + motivo + "."
+    if red not in publicados.requeridas(ctx.db, g["id"]):
+        return None, "⚠ No marqué nada: %s no usa %s." % (_corto(g["nombre"]), NOMBRES[red])
+    lista, motivo = ctx.videos(g)
+    if lista is None:
+        return None, "⚠ No marqué nada: «%s» %s." % (_corto(g["nombre"]), motivo)
+    ya = {v["id"] for v in lista if red in publicados.publicadas(ctx.db, g["id"], v["id"])}
+    if raw.get("todos_pendientes"):
+        elegidos = [v for v in lista if v["id"] not in ya]
+    else:
+        elegidos = []
+        for nombre in [a for a in (raw.get("archivos") or []) if isinstance(a, str)]:
+            v = ctx.video(lista, nombre)
+            if not v:
+                ctx.problemas.append("«%s» no está en DEDIKA APP de %s" % (_corto(nombre), _corto(g["nombre"])))
+            elif v["id"] in ya:
+                ctx.problemas.append("«%s» ya estaba marcado en %s" % (_corto(v["nombre"]), NOMBRES[red]))
+            elif v not in elegidos:
+                elegidos.append(v)
+    if not elegidos:
+        return None, _aviso(ctx, "No hay nada que marcar.")
+    if len(elegidos) > MAX_MARCAR:
+        return None, "⚠ Son %d videos y el máximo por vez es %d. No marqué nada: pídelo por partes." % (len(elegidos), MAX_MARCAR)
+    pasos = [dict(id="p%d" % i, accion="marcar", red=red, grupo_id=g["id"], grupo=g["nombre"], archivo_id=v["id"], archivo=v["nombre"],
+                  estado="pendiente", mensaje=None) for i, v in enumerate(elegidos, 1)]
+    return {"tipo": "marcar", "resumen": "%d video(s) que se marcarían como ya publicados en %s (no se publica nada)"
+            % (len(pasos), NOMBRES[red]), "pasos": pasos}, _aviso(ctx)
+
+
+def _aviso(ctx, inicio=None):
+    partes = [inicio] if inicio else []
+    if ctx.problemas:
+        partes.append("⚠ No incluí: " + "; ".join(ctx.problemas) + ".")
+    return " ".join(partes) or None
+
+
+# ---------------------------------------------------------------- de la respuesta de Gemini a una tarjeta
+def _sacar(rx, texto):
+    m = rx.search(texto)
+    return ((texto[: m.start()] + texto[m.end():]).strip(), m.group(1).strip()) if m else (texto, None)
+
+
+def interpretar(app, usuario_id, texto, zona=None):
+    """(texto para la persona, plan o None). Quita los bloques de la respuesta; si no son válidos, no se prepara nada.
+    Como en la app anterior, si vienen varios gana el plan, luego cancelar y por último marcar."""
+    resp, crudo_plan = _sacar(RE_PLAN, texto)
+    resp, crudo_hist = _sacar(RE_HIST, resp)
+    resp, crudo_cancel = _sacar(RE_CANCEL, resp)
+    resp, crudo_mark = _sacar(RE_MARK, resp)
+    resp = RE_SUELTA.sub("", resp).strip()
+    if crudo_plan is not None:
+        tipo, crudo, hacer = "plan", crudo_plan, _plan_publicar
+    elif crudo_hist is not None:
+        tipo, crudo, hacer = "historia", crudo_hist, _plan_historia
+    elif crudo_cancel is not None:
+        tipo, crudo, hacer = "cancelar", crudo_cancel, _plan_cancelar
+    elif crudo_mark is not None:
+        tipo, crudo, hacer = "marcar", crudo_mark, _plan_marcar
+    else:
+        return resp, None
+    try:
+        raw = json.loads(crudo)
+    except ValueError:
+        return (resp + "\n\n⚠ No entendí la propuesta, así que no preparé nada. Pídemela de nuevo.").strip(), None
+    try:
+        plan, aviso = hacer(_Ctx(app, usuario_id, zona), raw)
+    except Exception:  # noqa: BLE001  (una propuesta rara nunca debe tumbar el chat)
+        app.logger.exception("No pude preparar la propuesta de Gema")
+        return (resp + "\n\n⚠ No pude preparar la propuesta ahora. No se hizo nada.").strip(), None
+    return ((resp + "\n\n" + aviso).strip() if aviso else resp), plan
+
+
+# ---------------------------------------------------------------- guardar y mostrar la tarjeta
+def guardar(db, usuario_id, conversacion_id, mensaje_id, plan):
+    """Guarda la propuesta ligada al mensaje de Gema que la trajo. Devuelve la tarjeta tal como la ve la persona."""
+    pid, hora = nuevo_id(), ahora()
+    db.run("INSERT INTO gema_planes (id, usuario_id, conversacion_id, mensaje_id, tipo, datos, estado, creado, actualizado) "
+           "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+           (pid, usuario_id, conversacion_id, mensaje_id, plan["tipo"],
+            json.dumps({"resumen": plan["resumen"], "pasos": plan["pasos"]}, ensure_ascii=False), "pendiente", hora, hora))
+    return _publico(db.uno("SELECT * FROM gema_planes WHERE id = %s", (pid,)))
+
+
+def _caducado(f):
+    try:
+        creado = datetime.strptime(f["creado"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return False
+    return datetime.now(timezone.utc) - creado > timedelta(hours=CADUCA_HORAS)
+
+
+def _publico(f):
+    d = json.loads(f["datos"])
+    estado = "caducado" if f["estado"] in ("pendiente", "parcial") and _caducado(f) else f["estado"]
+    return {"id": f["id"], "tipo": f["tipo"], "estado": estado, "resumen": d.get("resumen", ""), "pasos": d["pasos"]}
+
+
+def de_conversacion(db, conversacion_id, usuario_id):
+    """{mensaje_id: tarjeta} de una conversación, para volver a pintar las tarjetas al reabrirla."""
+    filas = db.run("SELECT * FROM gema_planes WHERE conversacion_id = %s AND usuario_id = %s", (conversacion_id, usuario_id))
+    return {f["mensaje_id"]: _publico(f) for f in filas}
+
+
+def borrar_de_conversacion(db, conversacion_id):
+    db.run("DELETE FROM gema_planes WHERE conversacion_id = %s", (conversacion_id,))
+
+
+# ---------------------------------------------------------------- confirmar: cada paso con la función real de la app
+def _ejecutar_publicar(app, p):
+    if p.get("tipo") == "historia":
+        return _ejecutar_historia(app, p)
+    adaptador = REDES_PLAN.get(p["red"])
+    if not adaptador:
+        return False, "%s todavía no se publica desde la app." % NOMBRES.get(p["red"], p["red"])
+    return adaptador["ejecutar"](app, p)
+
+
+def _ejecutar_cancelar(app, p):
+    if p.get("tipo") == "historia":
+        if fbh.cancelar(app, p["post_id"], p["grupo_id"]):
+            return True, "Cancelada. El clip queda libre otra vez en el banco."
+        return False, "Ya no se podía cancelar (puede que ya empezara a publicarse)."
+    if CANCELADORES[p["red"]](app, p["post_id"], p["grupo_id"]):
+        return True, "Cancelado. El video sigue en DEDIKA APP."
+    return False, "Ya no se podía cancelar (puede que ya empezara a publicarse)."
+
+
+def _ejecutar_marcar(app, p):
+    db = app.config["DB"]
+    publicados.marcar(db, p["grupo_id"], p["archivo_id"], p["red"])
+    estado, pendientes = publicados.intentar_mover(app, p["grupo_id"], p["archivo_id"])
+    return True, "Marcado como publicado en %s. %s" % (NOMBRES[p["red"]], publicados.frase(estado, pendientes))
+
+
+EJECUTORES = {"publicar": _ejecutar_publicar, "cancelar": _ejecutar_cancelar, "marcar": _ejecutar_marcar}
+
+
+def _editar(p, ed, cfg, tz):
+    """Lo que la persona cambió en la tarjeta antes de confirmar (solo texto y hora de una publicación). Devuelve el error o None."""
+    if not isinstance(ed, dict) or p["estado"] == "ok" or p["accion"] != "publicar":
+        return None
+    if "texto" in ed and p.get("tipo") != "historia":
+        t = str(ed["texto"] or "").strip()
+        tope = fbp.DESC_MAX if p.get("red") == "facebook" else tp.CAPTION_MAX
+        if len(t) > tope:
+            return "El texto pasa de %d caracteres." % tope
+        p["texto"] = t
+    if "titulo" in ed and p.get("red") == "youtube":
+        t = str(ed["titulo"] or "").strip()
+        if len(t) > yt.TITULO_MAX:
+            return "El título pasa de %d caracteres." % yt.TITULO_MAX
+        p["titulo"] = t
+    if ed.get("cuando"):
+        try:
+            p["cuando"], _ = _hora(cfg, tz, ed["cuando"])
+        except (TypeError, ValueError):
+            return "La hora no es válida."
+    return None
+
+
+def _error(mensaje, estado):
+    return jsonify({"error": mensaje}), estado
+
+
+def _mia(db, plan_id):
+    return db.uno("SELECT * FROM gema_planes WHERE id = %s AND usuario_id = %s", (plan_id, current_user()["id"]))
+
+
+@bp.post("/api/gema/planes/<plan_id>/confirmar")
+def confirmar(plan_id):
+    """Ejecuta los pasos pendientes o fallidos. Con {"pasos": ["p2"]} solo esos (reintentar uno). Con {"ediciones": {"p1": {...}}}
+    la persona corrige texto y hora antes. Es seguro pulsarlo dos veces: solo una petición toma el plan."""
+    app = current_app._get_current_object()
+    db, cfg = app.config["DB"], app.config["DK"]
+    f = _mia(db, plan_id)
+    if not f:
+        return _error("Esa propuesta no existe.", 404)
+    if f["estado"] in ("pendiente", "parcial") and _caducado(f):
+        return _error("Esta propuesta caducó (pasaron más de %d horas). Pídele a Gema una nueva." % CADUCA_HORAS, 409)
+    cuerpo = request.get_json(silent=True)
+    cuerpo = cuerpo if isinstance(cuerpo, dict) else {}
+    solo = {str(x) for x in cuerpo["pasos"]} if isinstance(cuerpo.get("pasos"), list) else None
+    ediciones = cuerpo["ediciones"] if isinstance(cuerpo.get("ediciones"), dict) else {}
+    tz = gema.zona_de(cuerpo.get("zona"))
+    d = json.loads(f["datos"])
+    for p in d["pasos"]:
+        error = _editar(p, ediciones.get(p["id"]), cfg, tz)
+        if error:
+            return _error(error, 400)
+    tomado = db.run("UPDATE gema_planes SET estado = 'ejecutando', actualizado = %s WHERE id = %s AND usuario_id = %s "
+                    "AND estado IN ('pendiente', 'parcial') RETURNING id", (ahora(), plan_id, f["usuario_id"]))
+    if not tomado:
+        return _error("Esta propuesta ya se confirmó o se descartó.", 409)
+    ejecutar = EJECUTORES[f["tipo"]]
+    try:
+        for p in d["pasos"]:
+            if p["estado"] == "ok" or (solo is not None and p["id"] not in solo):
+                continue
+            try:
+                ok, mensaje = ejecutar(app, p)
+            except Exception:  # noqa: BLE001  (un paso que falla no debe frenar los demás)
+                app.logger.exception("Falló un paso de un plan de Gema")
+                ok, mensaje = False, "Algo falló al hacerlo. Puedes reintentar."
+            p["estado"], p["mensaje"] = ("ok" if ok else "error"), str(mensaje)[:300]
+    finally:
+        listo = all(p["estado"] == "ok" for p in d["pasos"])
+        db.run("UPDATE gema_planes SET datos = %s, estado = %s, actualizado = %s WHERE id = %s",
+               (json.dumps(d, ensure_ascii=False), "terminado" if listo else "parcial", ahora(), plan_id))
+    return jsonify({"plan": _publico(db.uno("SELECT * FROM gema_planes WHERE id = %s", (plan_id,)))})
+
+
+@bp.post("/api/gema/planes/<plan_id>/descartar")
+def descartar(plan_id):
+    db = current_app.config["DB"]
+    if not _mia(db, plan_id):
+        return _error("Esa propuesta no existe.", 404)
+    hecho = db.run("UPDATE gema_planes SET estado = 'descartado', actualizado = %s WHERE id = %s AND usuario_id = %s "
+                   "AND estado IN ('pendiente', 'parcial') RETURNING id", (ahora(), plan_id, current_user()["id"]))
+    if not hecho:
+        return _error("Esta propuesta ya no se puede descartar.", 409)
+    return jsonify({"plan": _publico(_mia(db, plan_id))})
+
+
+# ---------------------------------------------------------------- lo que Gemini ve: la cola de videos de cada grupo
+def texto_cola(app, usuario_id, zona=None):
+    """Texto para el estado que lee Gemini: por grupo con Drive, sus videos en DEDIKA APP (en qué redes ya salieron, cuáles
+    faltan, cuáles están programados) y cómo va su TikTok. Sin esto Gemini no puede nombrar videos reales."""
+    db, cfg = app.config["DB"], app.config["DK"]
+    tz = gema.zona_de(zona)
+    lineas = []
+    for g in db.run("SELECT id, nombre FROM grupos WHERE usuario_id = %s ORDER BY creado, id LIMIT " + str(GRUPOS_EN_CONTEXTO), (usuario_id,)):
+        c = db.uno("SELECT * FROM drive_cuentas WHERE grupo_id = %s", (g["id"],))
+        if not c:
+            continue
+        lineas.append("\n=== COLA DE VIDEOS DE «%s» (videos sueltos en DEDIKA APP) ===" % _corto(g["nombre"], 80))
+        try:
+            videos = sorted([drive._entrada(f) for f in drive._hijos(c, c["root_id"])
+                             if f.get("mimeType") != drive.CARPETA and tp._es_video(f)], key=lambda v: _natural(v["nombre"]))
+        except drive.DriveError:
+            lineas.append("No pude leer la carpeta DEDIKA APP de este grupo ahora.")
+            continue
+        req = publicados.requeridas(db, g["id"])
+        lineas.append("Redes de video del grupo (un video se mueve a YA PUBLICADOS cuando salió en todas): "
+                      + (", ".join(NOMBRES[r] for r in req) or "ninguna elegida") + ".")
+        ya = {}
+        for f in db.run("SELECT archivo_id, red FROM video_publicado WHERE grupo_id = %s", (g["id"],)):
+            ya.setdefault(f["archivo_id"], []).append(f["red"])
+        activas = {p["archivo_id"]: p for p in db.run(
+            "SELECT * FROM tiktok_posts WHERE grupo_id = %s AND estado IN ('programado', 'vencido') ORDER BY programada_para", (g["id"],))}
+        activas_yt = {p["archivo_id"]: p for p in db.run(
+            "SELECT * FROM youtube_posts WHERE grupo_id = %s AND estado IN ('programado', 'vencido') ORDER BY programada_para", (g["id"],))}
+        activas_fb = {p["archivo_id"]: p for p in db.run(
+            "SELECT * FROM facebook_posts WHERE grupo_id = %s AND estado IN ('programado', 'vencido') ORDER BY programada_para", (g["id"],))}
+        if not videos:
+            lineas.append("No hay videos sueltos en DEDIKA APP.")
+        for v in videos[:VIDEOS_EN_CONTEXTO]:
+            hechas = [r for r in req if r in ya.get(v["id"], [])]
+            partes = []
+            if hechas:
+                partes.append("ya salió en " + ", ".join(NOMBRES[r] for r in hechas))
+            if [r for r in req if r not in hechas]:
+                partes.append("falta en " + ", ".join(NOMBRES[r] for r in req if r not in hechas))
+            p = activas.get(v["id"])
+            if p:
+                partes.append("%s en TikTok para %s" % (p["estado"].upper(), _a_zona(cfg, tz, p["programada_para"]).replace("T", " ")))
+            w = activas_fb.get(v["id"])
+            if w:
+                partes.append("%s en Facebook para %s" % (w["estado"].upper(), _a_zona(cfg, tz, w["programada_para"]).replace("T", " ")))
+            q = activas_yt.get(v["id"])
+            if q:
+                partes.append("%s en YouTube para %s" % (q["estado"].upper(), _a_zona(cfg, tz, q["programada_para"]).replace("T", " ")))
+            lineas.append("- " + _corto(v["nombre"], 80) + (" — " + "; ".join(partes) if partes else ""))
+        if len(videos) > VIDEOS_EN_CONTEXTO:
+            lineas.append("(y %d video(s) más que no se listan)" % (len(videos) - VIDEOS_EN_CONTEXTO))
+        if db.uno("SELECT 1 AS hay FROM tiktok_cuentas WHERE grupo_id = %s", (g["id"],)):
+            hoy = tp.estado_dia(app, g["id"])
+            lineas.append("TikTok de este grupo: hoy (%s, día de la app) %s."
+                          % (hoy["dia"], "está libre" if hoy["libre"] else "ya tiene su publicación del día (solo se permite una)"))
+            for p in db.run("SELECT * FROM tiktok_posts WHERE grupo_id = %s AND estado IN ('fallido', 'sin_confirmar', 'vencido') "
+                            "ORDER BY actualizada DESC LIMIT 5", (g["id"],)):
+                lineas.append("  · %s: %s. %s" % (_corto(p["archivo"], 60), p["estado"], _corto(p["mensaje"], 120)))
+        if db.uno("SELECT 1 AS hay FROM facebook_cuentas WHERE grupo_id = %s", (g["id"],)):
+            lineas.append("Facebook de este grupo: se publica como Reel; no hay límite por día en la app.")
+            for p in db.run("SELECT * FROM facebook_posts WHERE grupo_id = %s AND estado IN ('fallido', 'sin_confirmar', 'vencido') "
+                            "ORDER BY actualizada DESC LIMIT 5", (g["id"],)):
+                lineas.append("  • Facebook, %s: %s. %s" % (_corto(p["archivo"], 60), p["estado"], _corto(p["mensaje"], 120)))
+        if db.uno("SELECT 1 AS hay FROM facebook_cuentas WHERE grupo_id = %s", (g["id"],)):
+            clips, _creada, falla = fbh.banco(app, g["id"], crear=True)   # Drives conectados antes: se repone la carpeta
+            if falla:
+                lineas.append("Historias de Facebook de este grupo: " + falla + ".")
+            elif clips is None:
+                lineas.append("Historias de Facebook de este grupo: todavía no tiene la carpeta BANCO DE HISTORIAS en su Drive.")
+            else:
+                libres = fbh.disponibles(db, g["id"], clips)
+                lineas.append("Historias de Facebook de este grupo (sin texto; salen de BANCO DE HISTORIAS y los clips se reutilizan): "
+                              "%d clip(s) en el banco, %d libre(s)." % (len(clips), len(libres)))
+                if libres:
+                    lineas.append("  Libres: " + ", ".join(_corto(k["nombre"], 40) for k in libres[:HISTORIAS_EN_CONTEXTO])
+                                  + (" (y %d más)" % (len(libres) - HISTORIAS_EN_CONTEXTO) if len(libres) > HISTORIAS_EN_CONTEXTO else ""))
+            for h in db.run("SELECT * FROM facebook_historias WHERE grupo_id = %s AND estado IN ('programado', 'vencido', 'sin_confirmar', 'fallido') "
+                            "ORDER BY programada_para LIMIT 10", (g["id"],)):
+                lineas.append("  ◦ Historia %s, %s: %s%s" % (h["estado"].upper(), _corto(h["archivo"], 50),
+                                                           _a_zona(cfg, tz, h["programada_para"]).replace("T", " "),
+                                                           ". " + _corto(h["mensaje"], 100) if h["estado"] in ("vencido", "sin_confirmar", "fallido") else ""))
+        if db.uno("SELECT 1 AS hay FROM youtube_cuentas WHERE grupo_id = %s", (g["id"],)):
+            cuota = yt.estado_cuota(app)
+            lineas.append("YouTube de este grupo: sin límite por día en la cuenta; la cuota del proyecto hoy lleva %d de %d subidas." % (cuota["usadas"], cuota["max"]))
+            for p in db.run("SELECT * FROM youtube_posts WHERE grupo_id = %s AND estado IN ('fallido', 'sin_confirmar', 'vencido') "
+                            "ORDER BY actualizada DESC LIMIT 5", (g["id"],)):
+                lineas.append("  · YouTube, %s: %s. %s" % (_corto(p["archivo"], 60), p["estado"], _corto(p["mensaje"], 120)))
+    return "\n".join(lineas)

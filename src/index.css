@@ -1,113 +1,56 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Google+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap');
 @import "tailwindcss";
 
+/* Estilo minimalista: blanco, negro, lineas finas. */
 @theme {
-  /* Paleta oficial Google Gemini en Modo Oscuro */
-  --color-bg: #131314;
-  --color-panel: #1e1f20;
-  --color-panel-surface: #282a2c;
-  --color-panel-line: #282a2c;
-  --color-paper: #e3e3e3;
-  --color-muted: #8e918f;
-
-  /* Acentos de Google Gemini */
-  --color-amber: #a8c7fa;
-  --color-amber-dim: #7cacf8;
-  --color-rec: #f28b82;
-  --color-ok: #81c995;
-  --color-sched: #8ab4f8;
-  --color-aqua: #8ab4f8;
-  --color-aqua-ink: #041e49;
-  --color-blue-strong: #1a73e8;
-
-  /* Gradiente oficial Gemini */
-  --color-gemini-blue: #4285f4;
-  --color-gemini-purple: #9b72cb;
-  --color-gemini-coral: #d96570;
-  --color-gemini-yellow: #f4b400;
-
-  /* Tipografías */
-  --font-mono: 'DM Mono', 'Courier New', monospace;
-  --font-grot: 'Google Sans', 'Space Grotesk', system-ui, sans-serif;
-  --font-chat: 'Google Sans', 'Manrope', ui-sans-serif, system-ui, sans-serif;
+  --color-bg: #ffffff;
+  --color-ink: #000000;
+  --color-line: #1a1a1a;
+  --color-soft: #d9d9d9;
+  --color-muted: #6b6b6b;
+  --color-ok: #1a7f4b;
+  --color-warn: #8a5a00;
+  --color-rec: #b3261e;
+  --font-sans: 'Poppins', system-ui, sans-serif;
 }
 
-html, body, #root {
-  min-height: 100%;
-}
+html, body, #root { min-height: 100%; }
 
 body {
   margin: 0;
-  background:
-    radial-gradient(1000px 500px at 50% -12%, rgba(66, 133, 244, 0.08), transparent 65%),
-    radial-gradient(700px 450px at 90% 20%, rgba(155, 114, 203, 0.06), transparent 70%),
-    var(--color-bg);
-  color: var(--color-paper);
-  font-family: var(--font-chat);
-  background-color: #131314;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 
-* {
-  scrollbar-color: #3c4043 transparent;
+::selection { background: #000; color: #fff; }
+
+/* Etiqueta pequena en mayusculas con espacio entre letras, como en los disenos. */
+.etiqueta {
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
 }
 
-::selection {
-  background: rgba(138, 180, 248, 0.3);
-  color: #ffffff;
+/* Pantalla de Gemini: dos modos, claro y oscuro (solo esa pantalla; el resto de la app es blanco y negro). */
+.gm-claro {
+  --gm-bg: #ffffff;
+  --gm-panel: #f6f7f9;
+  --gm-borde: #e1e3e8;
+  --gm-texto: #111111;
+  --gm-suave: #6b6f76;
+  --gm-burbuja: #eff1f4;
+  --gm-user: #1a73e8;
+  --gm-acento: #1a73e8;
 }
-
-/* Sistema de superficies alineado con Google Gemini Dark Mode */
-.bg-panel {
-  background-color: #1e1f20 !important;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-}
-
-.bg-bg {
-  background-color: #131314 !important;
-}
-
-/* Desplegables flotantes (campanita, menús): fondo opaco puro de superficie */
-.bg-bg-solid {
-  background-color: #1e1f20 !important;
-}
-
-.border-panel-line {
-  border-color: #282a2c !important;
-}
-
-input, textarea, select {
-  border-radius: 12px;
-  background-color: #1e1f20;
-  color: #e3e3e3;
-  border-color: #333538;
-  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
-}
-
-input:focus, textarea:focus, select:focus {
-  border-color: #8ab4f8 !important;
-  box-shadow: 0 0 0 3px rgba(138, 180, 248, 0.15);
-  background-color: #232427;
-}
-
-button, a {
-  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
-}
-
-button:active:not(:disabled) {
-  transform: translateY(1px);
-}
-
-/* Tarjetas y superficies redondeadas estilo Google Material 3 */
-.bg-panel.border {
-  border-radius: 20px;
-}
-
-.bg-bg.border {
-  border-radius: 14px;
-}
-
-@media (max-width: 1023px) {
-  .bg-panel.border {
-    border-radius: 16px;
-  }
+.gm-oscuro {
+  --gm-bg: #17161a;
+  --gm-panel: #1f1e24;
+  --gm-borde: #34333b;
+  --gm-texto: #ececf1;
+  --gm-suave: #9d9da8;
+  --gm-burbuja: #27262d;
+  --gm-user: #3b6fd4;
+  --gm-acento: #8ab4f8;
 }

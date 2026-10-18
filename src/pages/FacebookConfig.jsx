@@ -1,0 +1,361 @@
+import { useEffect, useRef, useState } from 'react'
+import { Check } from 'lucide-react'
+import { Facebook as IconoFacebook, Instagram as IconoInstagram } from '../components/Iconos.jsx'
+
+const BOTON_NEGRO = 'inline-flex h-9 items-center bg-black px-4 text-xs font-semibold text-white transition hover:bg-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-40'
+const BOTON_LINEA = 'inline-flex h-9 items-center border border-black px-4 text-xs font-semibold transition hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-40'
+const CAMPO = 'mt-2 h-11 w-full border border-line bg-white px-3 text-sm outline-none transition focus:border-black'
+
+// Formulario de los 3 datos. El token solo vive aquí mientras se escribe: al conectar, el servidor lo cifra y no vuelve nunca.
+function Formulario({ inicial, onConectar, onCancelar }) {
+  const [nombre, setNombre] = useState(inicial?.nombre || '')
+  const [paginaId, setPaginaId] = useState(inicial?.pagina_id || '')
+  const [token, setToken] = useState('')
+  const [ver, setVer] = useState(false)
+  const [error, setError] = useState(null)
+  const [enviando, setEnviando] = useState(false)
+  const completo = nombre.trim() && paginaId.trim() && token.trim()
+
+  async function enviar(e) {
+    e.preventDefault()
+    if (!completo || enviando) return
+    setEnviando(true); setError(null)
+    try {
+      await onConectar({ nombre: nombre.trim(), pagina_id: paginaId.trim(), token: token.trim() })
+    } catch (err) {
+      setError(err.message || 'No se pudo conectar Facebook.')
+      setEnviando(false)
+    }
+  }
+
+  return (
+    <form onSubmit={enviar} className="max-w-md" autoComplete="off">
+      <label className="block text-sm">
+        Nombre de la página
+        <input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={80} placeholder="Ej. Cine Express"
+          className={CAMPO} autoComplete="off" />
+      </label>
+      <label className="mt-5 block text-sm">
+        ID de la página
+        <input type="text" inputMode="numeric" value={paginaId} onChange={(e) => setPaginaId(e.target.value)} maxLength={25}
+          placeholder="Solo números" className={CAMPO} autoComplete="off" spellCheck={false} />
+      </label>
+      <label className="mt-5 block text-sm">
+        Token de la página
+        <span className="relative block">
+          <input type={ver ? 'text' : 'password'} value={token} onChange={(e) => setToken(e.target.value)} maxLength={1000}
+            placeholder="Pega aquí el token completo" className={`${CAMPO} pr-20`} autoComplete="off" spellCheck={false} />
+          <button type="button" onClick={() => setVer((v) => !v)} aria-pressed={ver}
+            className="absolute right-1 top-3 h-9 px-3 text-xs text-muted underline underline-offset-4 hover:text-black">
+            {ver ? 'Ocultar' : 'Mostrar'}
+          </button>
+        </span>
+      </label>
+
+      <details className="mt-6 text-xs leading-relaxed text-[#333]">
+        <summary className="cursor-pointer font-semibold">¿Dónde consigo el ID y el token?</summary>
+        <div className="mt-3 space-y-3 border-l border-soft pl-4">
+          <p><span className="font-semibold">ID de la página:</span> en Facebook, abre tu página y entra a Información o Transparencia de la página,
+            o usa Meta Business Suite &gt; Configuración &gt; Información de la página. Son solo números.</p>
+          <p><span className="font-semibold">Token:</span> en developers.facebook.com/tools/explorer elige tu app, genera un token con los permisos
+            pages_show_list, pages_manage_posts y pages_read_engagement (marca tu página) y cámbialo por uno de larga duración.
+            El token de la <span className="font-semibold">página</span> que sale de ese es el que no vence. No pegues el token de tu usuario.</p>
+          <p><span className="font-semibold">Instagram (opcional):</span> si tu página tiene un Instagram vinculado, agrega también los permisos
+            instagram_basic e instagram_content_publish al generar el token. La app lo detecta sola y te pregunta si quieres agregarlo; no hay que pegar nada más.</p>
+          <p>La app comprueba el token con Facebook antes de guardarlo y lo guarda cifrado. No se vuelve a mostrar.</p>
+        </div>
+      </details>
+
+      {error && <p role="alert" className="mt-6 border border-rec px-3.5 py-3 text-xs leading-relaxed text-rec">{error}</p>}
+
+      <div className="mt-8 flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={!completo || enviando} className={`h-12 px-6 text-xs tracking-[0.12em] uppercase ${BOTON_NEGRO}`}>
+          {enviando ? 'Comprobando con Facebook…' : 'Conectar Facebook'}
+        </button>
+        {onCancelar && <button type="button" onClick={onCancelar} disabled={enviando} className="h-9 px-3 text-xs text-muted underline underline-offset-4 hover:text-black">Cancelar</button>}
+      </div>
+    </form>
+  )
+}
+
+// Resultado de cada lectura pequeña que se hizo al conectar o probar (solo se muestra en esta sesión; el servidor no lo guarda).
+function Lecturas({ lecturas }) {
+  if (!lecturas?.length) return null
+  return (
+    <ul aria-label="Resultado de las lecturas" className="mt-4 space-y-1.5 text-xs">
+      {lecturas.map((l) => (
+        <li key={l.clave} className="flex items-start gap-2">
+          <span aria-hidden="true" className={`mt-px font-semibold ${l.ok ? 'text-ok' : 'text-warn'}`}>{l.ok ? '✓' : '!'}</span>
+          <span>{l.nombre}{!l.ok && <span className="text-warn"> — {l.detalle || 'no respondió'}</span>}
+            <span className="sr-only">{l.ok ? ': bien' : ': con problema'}</span></span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// Instagram cuelga de la página de Facebook: usa su mismo token. Aquí se decide si agregarlo al grupo.
+function BloqueInstagram({ cuentaIg, deteccion, ocupado, onAgregar, onDejar, onQuitar }) {
+  const [confirmar, setConfirmar] = useState(false)
+  if (cuentaIg) {
+    const revisar = cuentaIg.estado === 'reautorizar'
+    return (
+      <div className="mt-8 border-t border-soft pt-6">
+        <p className="flex items-center gap-2 text-sm">
+          <IconoInstagram size={20} />
+          <span className="font-medium">Instagram {cuentaIg.usuario ? `@${cuentaIg.usuario}` : ''}</span>
+          <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${revisar ? 'bg-warn' : 'bg-ok'}`} />
+          <span className={`text-xs ${revisar ? 'text-warn' : 'text-ok'}`}>{revisar ? 'Hay que revisarlo' : 'Agregado'}</span>
+        </p>
+        {revisar && (
+          <p className="mt-2 max-w-md text-xs leading-relaxed text-warn">
+            Ya no se puede leer este Instagram con el token de la página (se desvinculó o falta el permiso de Instagram).
+            Arréglalo en Facebook, cambia el token en «Cambiar datos» y pulsa «Probar».
+          </p>
+        )}
+        <p className="mt-2 max-w-md text-xs leading-relaxed text-muted">
+          Usa el token de la página. La lectura está comprobada; el permiso de publicar queda sin comprobar hasta el primer post real.
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
+          {confirmar ? (
+            <>
+              <span>¿Quitar Instagram de este grupo? Facebook sigue conectado.</span>
+              <button type="button" onClick={() => { setConfirmar(false); onQuitar() }} className="font-semibold underline underline-offset-4 hover:text-rec">Sí, quitar</button>
+              <button type="button" onClick={() => setConfirmar(false)} className="text-muted underline underline-offset-4 hover:text-black">Cancelar</button>
+            </>
+          ) : (
+            <button type="button" onClick={() => setConfirmar(true)} disabled={ocupado} className="h-9 text-muted underline underline-offset-4 transition hover:text-rec disabled:opacity-40">Quitar Instagram</button>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  if (deteccion?.estado === 'vinculado' && !deteccion.descartado) {
+    return (
+      <div className="mt-8 border-t border-soft pt-6">
+        <p className="flex items-center gap-2 text-sm"><IconoInstagram size={20} /><span>Esta página viene conectada a <span className="font-semibold">@{deteccion.usuario}</span></span></p>
+        <p className="mt-2 max-w-md text-xs leading-relaxed text-muted">¿Quieres usar ese Instagram en este grupo? Usa el mismo token de la página.</p>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button type="button" onClick={onAgregar} disabled={ocupado} className={BOTON_NEGRO}>{ocupado ? 'Agregando…' : 'Agregar Instagram'}</button>
+          <button type="button" onClick={onDejar} disabled={ocupado} className={BOTON_LINEA}>Dejar solo Facebook</button>
+        </div>
+      </div>
+    )
+  }
+
+  if (deteccion?.estado === 'sin_permiso') {
+    return (
+      <div className="mt-8 border-t border-soft pt-6">
+        <p className="flex items-center gap-2 text-sm"><IconoInstagram size={20} />
+          <span>{deteccion.usuario ? <>Esta página tiene el Instagram <span className="font-semibold">@{deteccion.usuario}</span> vinculado</> : 'No pude revisar si esta página tiene Instagram'}</span></p>
+        <p className="mt-2 max-w-md text-xs leading-relaxed text-warn">
+          El token no tiene permiso de Instagram, así que por ahora queda solo Facebook. Genera un token con instagram_basic e
+          instagram_content_publish, cámbialo en «Cambiar datos» y pulsa «Probar»: la app lo vuelve a revisar.
+        </p>
+      </div>
+    )
+  }
+
+  // Sin Instagram detectado, o dijo "Dejar solo Facebook": queda el botón por si cambia de idea (sin volver a pegar nada).
+  if (deteccion?.estado === 'ninguno') return null
+  return (
+    <div className="mt-6">
+      <button type="button" onClick={onAgregar} disabled={ocupado} className="inline-flex items-center gap-2 text-xs text-muted underline underline-offset-4 transition hover:text-black disabled:opacity-40">
+        <IconoInstagram size={16} />{ocupado ? 'Buscando Instagram…' : 'Agregar Instagram'}
+      </button>
+    </div>
+  )
+}
+
+// Pantalla de configuración de Facebook: una página por grupo. Se abre desde el "+" de Facebook de cada grupo.
+export default function FacebookConfig({ grupos, cuentas, listo, onCuentas, api, abrir, onVolver, igApi, cuentasIg = [], onCuentasIg = () => {}, onRedesInstagram = () => {} }) {
+  const [editando, setEditando] = useState(null)   // grupoId cuyo formulario está abierto aunque ya tenga cuenta
+  const [ocupado, setOcupado] = useState(null)
+  const [ocupadoIg, setOcupadoIg] = useState(null)
+  const [confirmar, setConfirmar] = useState(null)
+  const [mensaje, setMensaje] = useState(null)
+  const [hallazgos, setHallazgos] = useState({})   // grupoId -> { lecturas, instagram } de la última conexión o prueba (solo esta sesión)
+  const sigue = useRef(true)
+  const cuentaDe = (gid) => cuentas.find((c) => c.grupo_id === gid && c.conectado) || null
+  const cuentaIgDe = (gid) => cuentasIg.find((c) => c.grupo_id === gid && c.conectado) || null
+  const usan = grupos.filter((g) => g.redes.includes('facebook'))
+
+  useEffect(() => () => { sigue.current = false }, [])
+  useEffect(() => {
+    if (!abrir || !listo) return
+    document.getElementById(`fb-${abrir}`)?.scrollIntoView({ block: 'start' })
+  }, [abrir, listo])
+
+  // Instagram cuelga de la página: si la página se desconecta o cambia, el servidor se lo lleva. Aquí solo se refleja en pantalla.
+  function soltarInstagram(gid) {
+    onCuentasIg((prev) => prev.filter((x) => x.grupo_id !== gid))
+    onRedesInstagram(gid, false)
+  }
+
+  async function conectar(g, datos) {
+    const previa = cuentaDe(g.id)
+    const r = await api.conectar(g.id, datos) // si falla, el formulario muestra el motivo y no se pierde lo escrito
+    onCuentas((prev) => [...prev.filter((x) => x.grupo_id !== g.id), r.cuenta])
+    if (previa && previa.pagina_id !== r.cuenta.pagina_id && cuentaIgDe(g.id)) soltarInstagram(g.id) // el Instagram era de la página anterior
+    setHallazgos((h) => ({ ...h, [g.id]: { lecturas: r.lecturas, instagram: r.instagram } }))
+    setEditando(null)
+    const fallan = (r.lecturas || []).filter((l) => !l.ok).map((l) => l.nombre.toLowerCase())
+    setMensaje({ tipo: 'ok', texto: `Facebook conectado al grupo «${g.nombre}». El token quedó guardado cifrado.`
+      + (fallan.length ? ` Quedó conectado, pero esto no respondió: ${fallan.join(', ')}.` : '') })
+  }
+
+  async function probar(g) {
+    setOcupado(g.id); setMensaje(null)
+    try {
+      const r = await api.probar(g.id)
+      onCuentas((prev) => prev.map((x) => (x.grupo_id === g.id ? r.cuenta : x)))
+      setHallazgos((h) => ({ ...h, [g.id]: { lecturas: r.lecturas, instagram: r.instagram } }))
+      if (igApi) igApi.cuentas().then(onCuentasIg).catch(() => {}) // "Probar" también revisa el Instagram agregado
+      const fallan = (r.lecturas || []).filter((l) => !l.ok).map((l) => l.nombre.toLowerCase())
+      setMensaje({ tipo: 'ok', texto: 'Facebook respondió bien: el token sigue funcionando.' + (fallan.length ? ` Esto no respondió: ${fallan.join(', ')}.` : '') })
+    } catch (e) {
+      if (e.reautorizar) onCuentas((prev) => prev.map((x) => (x.grupo_id === g.id ? { ...x, estado: 'reautorizar' } : x)))
+      setMensaje({ tipo: 'error', texto: e.message || 'No pude comprobar Facebook.' })
+    } finally { if (sigue.current) setOcupado(null) }
+  }
+
+  async function desconectar(g) {
+    setOcupado(g.id); setConfirmar(null); setMensaje(null)
+    try {
+      await api.desconectar(g.id)
+      onCuentas((prev) => prev.filter((x) => x.grupo_id !== g.id))
+      soltarInstagram(g.id)
+      setHallazgos((h) => { const { [g.id]: _quitado, ...resto } = h; return resto })
+      setEditando(null)
+      setMensaje({ tipo: 'ok', texto: `Facebook desconectado de «${g.nombre}». Se borró el token guardado${cuentaIgDe(g.id) ? ' y también se quitó su Instagram' : ''}; en Facebook no se tocó nada.` })
+    } catch (e) {
+      setMensaje({ tipo: 'error', texto: e.message || 'No se pudo desconectar.' })
+    } finally { if (sigue.current) setOcupado(null) }
+  }
+
+  async function agregarInstagram(g) {
+    setOcupadoIg(g.id); setMensaje(null)
+    try {
+      const cuenta = await igApi.agregar(g.id) // el servidor vuelve a buscarlo y solo lo agrega si se puede leer
+      onCuentasIg((prev) => [...prev.filter((x) => x.grupo_id !== g.id), cuenta])
+      onRedesInstagram(g.id, true)
+      setHallazgos((h) => ({ ...h, [g.id]: { ...h[g.id], instagram: { estado: 'vinculado', usuario: cuenta.usuario, agregado: true } } }))
+      setMensaje({ tipo: 'ok', texto: `Instagram @${cuenta.usuario} agregado al grupo «${g.nombre}». Usa el token de la página.` })
+    } catch (e) {
+      setMensaje({ tipo: 'error', texto: e.message || 'No se pudo agregar Instagram.' })
+    } finally { if (sigue.current) setOcupadoIg(null) }
+  }
+
+  async function quitarInstagram(g) {
+    setOcupadoIg(g.id); setMensaje(null)
+    try {
+      await igApi.quitar(g.id)
+      soltarInstagram(g.id)
+      // Al quitarlo queda el botón "Agregar Instagram" por si cambia de idea.
+      setHallazgos((h) => ({ ...h, [g.id]: { ...h[g.id], instagram: { estado: 'vinculado', usuario: null, descartado: true } } }))
+      setMensaje({ tipo: 'ok', texto: `Instagram quitado del grupo «${g.nombre}». Facebook sigue conectado.` })
+    } catch (e) {
+      setMensaje({ tipo: 'error', texto: e.message || 'No se pudo quitar Instagram.' })
+    } finally { if (sigue.current) setOcupadoIg(null) }
+  }
+
+  function dejarSoloFacebook(g) {
+    setHallazgos((h) => ({ ...h, [g.id]: { ...h[g.id], instagram: { ...h[g.id]?.instagram, descartado: true } } }))
+  }
+
+  if (!listo) return <div className="flex-1" />
+
+  return (
+    <div className="w-full px-6 py-12 sm:px-12 sm:py-14">
+      <button type="button" onClick={onVolver} className="text-xs text-muted underline underline-offset-4 hover:text-black">← Mis grupos</button>
+      <p className="etiqueta mt-6 text-muted">Facebook</p>
+
+      {mensaje && (
+        <p role={mensaje.tipo === 'error' ? 'alert' : 'status'}
+          className={`mt-6 max-w-xl border px-3.5 py-3 text-xs leading-relaxed ${mensaje.tipo === 'error' ? 'border-rec text-rec' : 'border-black'}`}>
+          {mensaje.texto}
+        </p>
+      )}
+
+      {!usan.length && (
+        <p className="mt-8 max-w-sm text-sm font-light leading-relaxed text-[#333]">
+          Ningún grupo usa Facebook todavía. Actívalo en la configuración de un grupo (el engrane) y vuelve aquí.
+        </p>
+      )}
+
+      <div className="mt-10 divide-y divide-soft border-b border-soft empty:hidden">
+        {usan.map((g) => {
+          const c = cuentaDe(g.id)
+          const reautorizar = c?.estado === 'reautorizar'
+          const formulario = !c || editando === g.id
+          const trabajando = ocupado === g.id
+          return (
+            <section key={g.id} id={`fb-${g.id}`} aria-label={`Facebook de ${g.nombre}`} className="scroll-mt-6 py-8 first:pt-0">
+              <h2 className="break-words text-4xl font-medium tracking-tight">{g.nombre}</h2>
+              <p className="mt-2 text-base text-muted">{c ? c.nombre : 'Facebook sin conectar'}</p>
+
+              <div className="mt-8 flex flex-wrap items-start gap-x-12 gap-y-8">
+                <div className="flex items-center gap-3">
+                  <span className="text-base">Facebook</span>
+                  <span className="relative">
+                    <span className="flex h-20 w-20 items-center justify-center rounded-full border border-soft bg-[#f1f1f1]"><IconoFacebook size={38} /></span>
+                    {c && (
+                      <span aria-hidden="true" className={`absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border border-soft bg-white shadow-sm ${reautorizar ? 'text-warn' : 'text-ok'}`}>
+                        {reautorizar ? <span className="text-base font-semibold leading-none">!</span> : <Check size={16} strokeWidth={2.4} />}
+                      </span>
+                    )}
+                  </span>
+                </div>
+
+                {formulario ? (
+                  <div className="min-w-0 flex-1 basis-80">
+                    {c && <p className="mb-5 max-w-md text-xs leading-relaxed text-muted">Escribe los datos otra vez. El token anterior se reemplaza solo si Facebook acepta el nuevo.</p>}
+                    <Formulario key={`${g.id}-${editando === g.id}`} inicial={c} onConectar={(d) => conectar(g, d)} onCancelar={c ? () => setEditando(null) : null} />
+                  </div>
+                ) : (
+                  <div className="min-w-0 flex-1 basis-80">
+                    <p className="flex items-center gap-2 text-sm">
+                      <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${reautorizar ? 'bg-warn' : 'bg-ok'}`} />
+                      <span className={`font-medium ${reautorizar ? 'text-warn' : 'text-ok'}`}>{reautorizar ? 'Hay que volver a conectar' : 'Conectado'}</span>
+                    </p>
+                    {reautorizar && (
+                      <p className="mt-2 max-w-md text-xs leading-relaxed text-warn">Facebook ya no acepta el token de esta página. Genera uno nuevo y pégalo con «Cambiar datos».</p>
+                    )}
+                    <dl className="mt-4 space-y-1.5 text-xs text-muted">
+                      <div className="flex gap-2"><dt>Página en Facebook:</dt><dd className="text-black">{c.nombre_fb || c.nombre}</dd></div>
+                      <div className="flex gap-2"><dt>ID:</dt><dd className="text-black">{c.pagina_id}</dd></div>
+                      <div className="flex gap-2"><dt>Token:</dt><dd className="text-black">•••••••• {c.token_ultimos4}</dd></div>
+                    </dl>
+
+                    <div className="mt-6 flex flex-wrap items-center gap-2">
+                      <button type="button" onClick={() => setEditando(g.id)} className={reautorizar ? BOTON_NEGRO : BOTON_LINEA}>Cambiar datos</button>
+                      <button type="button" onClick={() => probar(g)} disabled={trabajando} className={BOTON_LINEA}>{trabajando ? 'Comprobando…' : 'Probar'}</button>
+                      {confirmar === g.id ? (
+                        <span className="flex flex-wrap items-center gap-3 pl-2 text-xs">
+                          <span>¿Desconectar? Se borra el token guardado.</span>
+                          <button type="button" onClick={() => desconectar(g)} className="font-semibold underline underline-offset-4 hover:text-rec">Sí, desconectar</button>
+                          <button type="button" onClick={() => setConfirmar(null)} className="text-muted underline underline-offset-4 hover:text-black">Cancelar</button>
+                        </span>
+                      ) : (
+                        <button type="button" onClick={() => setConfirmar(g.id)} disabled={trabajando}
+                          className="h-9 px-3 text-xs text-muted underline underline-offset-4 transition hover:text-rec disabled:opacity-40">Desconectar</button>
+                      )}
+                    </div>
+
+                    <Lecturas lecturas={hallazgos[g.id]?.lecturas} />
+
+                    {igApi && !reautorizar && (
+                      <BloqueInstagram cuentaIg={cuentaIgDe(g.id)} deteccion={hallazgos[g.id]?.instagram} ocupado={ocupadoIg === g.id}
+                        onAgregar={() => agregarInstagram(g)} onDejar={() => dejarSoloFacebook(g)} onQuitar={() => quitarInstagram(g)} />
+                    )}
+                  </div>
+                )}
+              </div>
+            </section>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

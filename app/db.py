@@ -1,0 +1,303 @@
+"""Base de datos: Postgres (Railway). SQL simple y portable, con %s como marca de parametro.
+
+En produccion siempre es Postgres (DATABASE_URL). Para las pruebas automaticas se puede pasar
+sqlite_path=... a Database(); la app nunca lo usa por su cuenta.
+Los ids son texto (uuid) generados aqui: no hay seriales ni SQL propio de un motor.
+Las fechas son texto ISO en UTC (se comparan bien como texto).
+"""
+import json
+import sqlite3
+import threading
+import uuid
+from datetime import datetime, timezone
+
+ESQUEMA = (
+    """CREATE TABLE IF NOT EXISTS usuarios (
+        id TEXT PRIMARY KEY,
+        google_sub TEXT NOT NULL UNIQUE,
+        email TEXT NOT NULL UNIQUE,
+        nombre TEXT,
+        foto TEXT,
+        rol TEXT NOT NULL DEFAULT 'miembro',
+        estado TEXT NOT NULL DEFAULT 'activo',
+        creado TEXT NOT NULL,
+        ultimo_acceso TEXT
+    )""",
+    """CREATE TABLE IF NOT EXISTS sesiones (
+        token_hash TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        creada TEXT NOT NULL,
+        vence TEXT NOT NULL,
+        ip TEXT,
+        agente TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS sesiones_usuario ON sesiones (usuario_id)",
+    """CREATE TABLE IF NOT EXISTS grupos (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        nombre TEXT NOT NULL,
+        redes TEXT NOT NULL,
+        creado TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS grupos_usuario ON grupos (usuario_id)",
+    """CREATE TABLE IF NOT EXISTS claves (
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        servicio TEXT NOT NULL,
+        valor_enc TEXT NOT NULL,
+        ultimos4 TEXT NOT NULL,
+        actualizado TEXT NOT NULL,
+        PRIMARY KEY (usuario_id, servicio)
+    )""",
+    # Preferencias simples por usuario (por ejemplo, si la voz esta activa).
+    """CREATE TABLE IF NOT EXISTS preferencias (
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        clave TEXT NOT NULL,
+        valor TEXT NOT NULL,
+        PRIMARY KEY (usuario_id, clave)
+    )""",
+    # Memoria permanente de Gema: reglas que cada usuario le pidio recordar ("recuerda que ...").
+    """CREATE TABLE IF NOT EXISTS gema_notas (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        texto TEXT NOT NULL,
+        creada TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS gema_notas_usuario ON gema_notas (usuario_id, creada)",
+    # Conversaciones con Gemini (historial por usuario).
+    """CREATE TABLE IF NOT EXISTS conversaciones (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        titulo TEXT NOT NULL,
+        creada TEXT NOT NULL,
+        actualizada TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS conversaciones_usuario ON conversaciones (usuario_id, actualizada)",
+    """CREATE TABLE IF NOT EXISTS mensajes (
+        id TEXT PRIMARY KEY,
+        conversacion_id TEXT NOT NULL REFERENCES conversaciones(id) ON DELETE CASCADE,
+        rol TEXT NOT NULL,
+        texto TEXT NOT NULL,
+        creado TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS mensajes_conversacion ON mensajes (conversacion_id, creado)",
+    # Drive de cada grupo: una cuenta de Google por grupo. El permiso de renovacion va cifrado; solo se guardan ids, no archivos.
+    """CREATE TABLE IF NOT EXISTS drive_cuentas (
+        grupo_id TEXT PRIMARY KEY REFERENCES grupos(id) ON DELETE CASCADE,
+        email TEXT NOT NULL,
+        refresh_enc TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'conectado',
+        root_id TEXT NOT NULL,
+        publicados_id TEXT NOT NULL,
+        conectado TEXT NOT NULL,
+        verificado TEXT
+    )""",
+    # Pagina de Facebook de cada grupo: ID + token de la pagina. El token va cifrado; nunca se devuelve completo.
+    """CREATE TABLE IF NOT EXISTS facebook_cuentas (
+        grupo_id TEXT PRIMARY KEY REFERENCES grupos(id) ON DELETE CASCADE,
+        pagina_id TEXT NOT NULL,
+        nombre TEXT NOT NULL,
+        nombre_fb TEXT,
+        token_enc TEXT NOT NULL,
+        ultimos4 TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'conectado',
+        conectado TEXT NOT NULL,
+        verificado TEXT
+    )""",
+    # YouTube de cada grupo: un canal por grupo. El permiso de renovacion va cifrado; solo se guardan ids y datos publicos del canal.
+    """CREATE TABLE IF NOT EXISTS youtube_cuentas (
+        grupo_id TEXT PRIMARY KEY REFERENCES grupos(id) ON DELETE CASCADE,
+        canal_id TEXT NOT NULL,
+        titulo TEXT NOT NULL,
+        usuario TEXT,
+        refresh_enc TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'conectado',
+        conectado TEXT NOT NULL,
+        verificado TEXT
+    )""",
+    # TikTok de cada grupo: una cuenta por grupo, con la API key de BulkPublish cifrada (y su huella para no repetirla).
+    # La foto de perfil la pone la persona (BulkPublish no la entrega): data URL pequeno.
+    """CREATE TABLE IF NOT EXISTS tiktok_cuentas (
+        grupo_id TEXT PRIMARY KEY REFERENCES grupos(id) ON DELETE CASCADE,
+        canal_id TEXT NOT NULL,
+        usuario TEXT,
+        key_enc TEXT NOT NULL,
+        key_hash TEXT NOT NULL,
+        ultimos4 TEXT NOT NULL,
+        foto TEXT,
+        estado TEXT NOT NULL DEFAULT 'conectado',
+        conectado TEXT NOT NULL,
+        verificado TEXT
+    )""",
+    # Publicaciones de TikTok por grupo. La programacion es LOCAL: solo vive aqui hasta su hora; recien entonces se baja el
+    # video de Drive y se sube a BulkPublish. programada_para y dia van en hora local (APP_TZ); creada/actualizada en UTC.
+    """CREATE TABLE IF NOT EXISTS tiktok_posts (
+        id TEXT PRIMARY KEY,
+        grupo_id TEXT NOT NULL REFERENCES grupos(id) ON DELETE CASCADE,
+        archivo_id TEXT NOT NULL,
+        archivo TEXT NOT NULL,
+        caption TEXT NOT NULL DEFAULT '',
+        privacy TEXT NOT NULL,
+        programada_para TEXT NOT NULL,
+        dia TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        mensaje TEXT,
+        bp_post_id TEXT,
+        url TEXT,
+        creada TEXT NOT NULL,
+        actualizada TEXT NOT NULL,
+        publicada TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS tiktok_posts_grupo ON tiktok_posts (grupo_id, programada_para)",
+    "CREATE INDEX IF NOT EXISTS tiktok_posts_estado ON tiktok_posts (estado, programada_para)",
+    # Publicaciones de YouTube por grupo. Igual que TikTok, la programacion es LOCAL: el video solo sale de Drive a su hora.
+    # No hay limite de una por dia (eso es de TikTok); YouTube solo tiene la cuota diaria del proyecto.
+    """CREATE TABLE IF NOT EXISTS youtube_posts (
+        id TEXT PRIMARY KEY,
+        grupo_id TEXT NOT NULL REFERENCES grupos(id) ON DELETE CASCADE,
+        archivo_id TEXT NOT NULL,
+        archivo TEXT NOT NULL,
+        titulo TEXT NOT NULL,
+        descripcion TEXT NOT NULL DEFAULT '',
+        tags TEXT NOT NULL DEFAULT '',
+        privacidad TEXT NOT NULL,
+        programada_para TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        mensaje TEXT,
+        video_id TEXT,
+        url TEXT,
+        creada TEXT NOT NULL,
+        actualizada TEXT NOT NULL,
+        publicada TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS youtube_posts_grupo ON youtube_posts (grupo_id, programada_para)",
+    "CREATE INDEX IF NOT EXISTS youtube_posts_estado ON youtube_posts (estado, programada_para)",
+    # Reels de Facebook programados o publicados desde la app (misma logica que youtube_posts).
+    """CREATE TABLE IF NOT EXISTS facebook_posts (
+        id TEXT PRIMARY KEY,
+        grupo_id TEXT NOT NULL REFERENCES grupos(id) ON DELETE CASCADE,
+        archivo_id TEXT NOT NULL,
+        archivo TEXT NOT NULL,
+        descripcion TEXT NOT NULL DEFAULT '',
+        programada_para TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        mensaje TEXT,
+        video_id TEXT,
+        url TEXT,
+        creada TEXT NOT NULL,
+        actualizada TEXT NOT NULL,
+        publicada TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS facebook_posts_grupo ON facebook_posts (grupo_id, programada_para)",
+    "CREATE INDEX IF NOT EXISTS facebook_posts_estado ON facebook_posts (estado, programada_para)",
+    # Historias de Facebook (foto o video) del BANCO DE HISTORIAS. El clip no se mueve ni se marca: solo no se repite mientras tenga una
+    # historia activa. estado: programado | subiendo | publicado | fallido | sin_confirmar | vencido | cancelado
+    """CREATE TABLE IF NOT EXISTS facebook_historias (
+        id TEXT PRIMARY KEY,
+        grupo_id TEXT NOT NULL REFERENCES grupos(id) ON DELETE CASCADE,
+        archivo_id TEXT NOT NULL,
+        archivo TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        programada_para TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        mensaje TEXT,
+        post_id TEXT,
+        creada TEXT NOT NULL,
+        actualizada TEXT NOT NULL,
+        publicada TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS facebook_historias_grupo ON facebook_historias (grupo_id, programada_para)",
+    "CREATE INDEX IF NOT EXISTS facebook_historias_estado ON facebook_historias (estado, programada_para)",
+    # En que redes ya salio cada video (facebook, youtube, tiktok). El video solo pasa a YA PUBLICADOS cuando salio en TODAS
+    # las redes de video de su grupo. Lo marca cada publicador al terminar, o la persona a mano.
+    """CREATE TABLE IF NOT EXISTS video_publicado (
+        grupo_id TEXT NOT NULL REFERENCES grupos(id) ON DELETE CASCADE,
+        archivo_id TEXT NOT NULL,
+        red TEXT NOT NULL,
+        publicado TEXT NOT NULL,
+        PRIMARY KEY (grupo_id, archivo_id, red)
+    )""",
+    # Propuestas de Gema (publicar, cancelar, marcar como publicado). Gema propone; no pasa nada hasta que la persona confirma con
+    # el boton de la tarjeta. `datos` guarda el plan en JSON (un paso por red y video) con el estado de cada paso.
+    # estado: pendiente | ejecutando | parcial (algun paso fallo o falta) | terminado | descartado
+    """CREATE TABLE IF NOT EXISTS gema_planes (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        conversacion_id TEXT NOT NULL REFERENCES conversaciones(id) ON DELETE CASCADE,
+        mensaje_id TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        datos TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        creado TEXT NOT NULL,
+        actualizado TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS gema_planes_conversacion ON gema_planes (conversacion_id)",
+    # Instagram de cada grupo: cuelga de la pagina de Facebook y usa su token. Solo se guardan el ID y el usuario.
+    """CREATE TABLE IF NOT EXISTS instagram_cuentas (
+        grupo_id TEXT PRIMARY KEY REFERENCES grupos(id) ON DELETE CASCADE,
+        ig_id TEXT NOT NULL,
+        usuario TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'conectado',
+        conectado TEXT NOT NULL,
+        verificado TEXT
+    )""",
+)
+
+
+def ahora():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def nuevo_id():
+    return uuid.uuid4().hex
+
+
+class Database:
+    def __init__(self, url=None, sqlite_path=None):
+        self._pg = None
+        self._lite = None
+        self._lock = threading.Lock()
+        if url:
+            from psycopg.rows import dict_row
+            from psycopg_pool import ConnectionPool
+            self._pg = ConnectionPool(url, min_size=1, max_size=10, kwargs={"row_factory": dict_row},
+                                      open=True, timeout=30, check=ConnectionPool.check_connection)
+        elif sqlite_path:
+            self._lite = sqlite3.connect(sqlite_path, check_same_thread=False)
+            self._lite.row_factory = sqlite3.Row
+        else:
+            raise RuntimeError("Falta DATABASE_URL (Postgres de Railway).")
+
+    def run(self, sql, params=()):
+        """Ejecuta una sentencia y confirma. Devuelve la lista de filas (dict) si la sentencia devuelve algo."""
+        if self._pg is not None:
+            with self._pg.connection() as conn:
+                cur = conn.execute(sql, tuple(params))
+                return cur.fetchall() if cur.description else []
+        with self._lock:
+            cur = self._lite.execute(sql.replace("%s", "?"), tuple(params))
+            filas = [dict(r) for r in cur.fetchall()] if cur.description else []
+            self._lite.commit()
+            return filas
+
+    def uno(self, sql, params=()):
+        filas = self.run(sql, params)
+        return filas[0] if filas else None
+
+    def crear_esquema(self):
+        for sentencia in ESQUEMA:
+            self.run(sentencia)
+        self._quitar_instagram_elegido()
+
+    def _quitar_instagram_elegido(self):
+        """Instagram ya no se elige al crear un grupo: cuelga de la pagina de Facebook. Los grupos que lo tenian elegido
+        sin cuenta real lo pierden (no habia nada conectado). Es seguro repetirlo en cada arranque."""
+        for g in self.run("SELECT id, redes FROM grupos"):
+            redes = json.loads(g["redes"])
+            if "instagram" in redes and not self.uno("SELECT 1 AS hay FROM instagram_cuentas WHERE grupo_id = %s", (g["id"],)):
+                self.run("UPDATE grupos SET redes = %s WHERE id = %s", (json.dumps([r for r in redes if r != "instagram"]), g["id"]))
+
+    def cerrar(self):
+        if self._pg is not None:
+            self._pg.close()
+        if self._lite is not None:
+            self._lite.close()
