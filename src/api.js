@@ -469,6 +469,14 @@ export async function loginRedParaPagina(red, clave) {
   if (!r.ok || !resp?.url) throw new Error(resp?.error || 'No se pudo iniciar la conexión.')
   return resp.url
 }
+// Drive propio por pagina (OAuth): se autoriza una vez con la cuenta de Google de esa pagina.
+export async function driveAutorizarUrl(clave) {
+  const r = await ytJson(`/api/drive/oauth/start?clave=${encodeURIComponent(clave)}`, undefined, 'No se pudo iniciar la conexion con Drive.')
+  if (!r?.url) throw new Error(r?.message || 'No se pudo iniciar la conexion con Drive.')
+  return r.url
+}
+export const driveProbar = (clave) => ytPost('/api/drive/probar', { clave }, 'No se pudo comprobar el Drive.')
+export const driveDesconectar = (clave) => ytPost('/api/drive/desconectar', { clave }, 'No se pudo desconectar el Drive.')
 // TikTok por API key (BulkPublish): conecta o REEMPLAZA la cuenta de esa página con una API key nueva.
 export async function conectarTikTokApi(clave, apiKey, reemplazar) {
   const r = await fetch(`${BASE}/api/tiktok-bp/cuentas`, {

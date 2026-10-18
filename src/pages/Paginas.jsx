@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ThumbsUp, CirclePlay as Youtube, Music2, Link2, Unlink, RefreshCw, Check, KeyRound, Trash2 } from 'lucide-react'
+import { ThumbsUp, CirclePlay as Youtube, Music2, Link2, Unlink, RefreshCw, Check, KeyRound, Trash2, HardDrive, ExternalLink } from 'lucide-react'
 import PageHeader from '../PageHeader.jsx'
-import { getPaginas, enlazarPagina, loginRedParaPagina, conectarTikTokApi, enlazarTikTokApi, borrarCredencialesTikTok } from '../api.js'
+import { getPaginas, enlazarPagina, loginRedParaPagina, conectarTikTokApi, enlazarTikTokApi, borrarCredencialesTikTok, driveAutorizarUrl, driveProbar, driveDesconectar } from '../api.js'
 
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-panel-line px-3 py-1.5 font-grot text-xs font-bold hover:border-aqua hover:text-aqua disabled:opacity-50'
 const btnMain = 'inline-flex items-center gap-1.5 rounded-lg bg-aqua px-3 py-1.5 font-grot text-xs font-bold text-black hover:opacity-90 disabled:opacity-50'
@@ -75,6 +75,46 @@ function Red({ red, label, Icon, cuenta, sugerido, libres, clave, busy, onConect
   )
 }
 
+const gb = (b) => (b / 1024 ** 3).toFixed(1) + ' GB'
+const ESTADOS_DRIVE = {
+  conectada: ['Conectado', 'text-emerald-300'],
+  reautorizar: ['Hay que volver a autorizar la cuenta', 'text-amber-300'],
+  sin_acceso: ['Sin acceso a la carpeta', 'text-red-300'],
+  error: ['Error al usar Drive', 'text-red-300'],
+}
+
+// Drive propio de la pagina: se autoriza una vez con la cuenta de Google de esa pagina (OAuth). Sin conexion usa la carpeta general.
+function DriveBloque({ clave, drive, busy, onConectar, onProbar, onDesconectar }) {
+  const conectado = !!drive?.conectado
+  const [txt, color] = ESTADOS_DRIVE[drive?.estado] || ['Conectado', 'text-emerald-300']
+  const cuota = drive?.cuota
+  return (
+    <div className="mt-3 rounded-xl border border-panel-line bg-black/20 p-4">
+      <div className="mb-3 flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-muted"><HardDrive size={13} /> Google Drive</div>
+      {conectado ? (
+        <div className="space-y-3">
+          <div className="min-w-0">
+            <div className="truncate font-grot text-sm font-bold">{drive.email || 'Cuenta de Google'}</div>
+            <div className={`text-xs ${color}`}>{txt}{drive.error ? ` — ${drive.error}` : ''}</div>
+            {cuota && <div className="text-xs text-muted">Espacio usado: {gb(cuota.usada)}{cuota.limite ? ` de ${gb(cuota.limite)}` : ''}</div>}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {drive.carpeta_url && <a className={btnMain} href={drive.carpeta_url} target="_blank" rel="noreferrer"><ExternalLink size={12} /> Abrir carpeta</a>}
+            <button className={btn} disabled={busy} onClick={() => onProbar(clave)}><RefreshCw size={12} /> Probar</button>
+            <button className={btn} disabled={busy} onClick={() => onConectar(clave)}><Link2 size={12} /> {drive.estado === 'reautorizar' ? 'Volver a autorizar' : 'Reautorizar'}</button>
+            <button className={btn + ' hover:!border-red-400 hover:!text-red-300'} disabled={busy} onClick={() => onDesconectar(clave)}><Unlink size={12} /> Desconectar</button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-xs text-muted">Usa la carpeta general (DEDIKA APP). Conecta el Drive de la cuenta de Google de esta pagina para que sus videos ocupen el espacio de esa cuenta.</p>
+          <button className={btnMain} disabled={busy} onClick={() => onConectar(clave)}><Link2 size={12} /> Conectar Drive</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function Paginas() {
   const [data, setData] = useState(null)
   const [msg, setMsg] = useState(null)
@@ -85,6 +125,24 @@ export default function Paginas() {
   }, [])
   useEffect(() => { load() }, [load])
 
+  async function conectarDrive(clave) {
+    setBusy(true); setMsg(null)
+    try { window.location.href = await driveAutorizarUrl(clave) } catch (e) { setMsg({ type: 'error', text: e.message }); setBusy(false) }
+  }
+  async function probarDrive(clave) {
+    setBusy(true); setMsg(null)
+    try {
+      const r = await driveProbar(clave)
+      setMsg(r.ok ? { type: 'ok', text: 'Drive funcionando.' } : { type: 'error', text: r.message || 'El Drive de esta pagina no responde.' }); await load()
+    } catch (e) { setMsg({ type: 'error', text: e.message }) }
+    setBusy(false)
+  }
+  async function desconectarDrive(clave) {
+    if (!window.confirm('La pagina volvera a usar la carpeta general. No se borra nada de Drive. ¿Desconectar?')) return
+    setBusy(true); setMsg(null)
+    try { await driveDesconectar(clave); setMsg({ type: 'ok', text: 'Drive desconectado.' }); await load() } catch (e) { setMsg({ type: 'error', text: e.message }) }
+    setBusy(false)
+  }
   async function conectar(red, clave) {
     setBusy(true); setMsg(null)
     try { window.location.href = await loginRedParaPagina(red, clave) } catch (e) { setMsg({ type: 'error', text: e.message }); setBusy(false) }
@@ -149,6 +207,7 @@ export default function Paginas() {
                 cuenta={norm(p.tiktok.cuenta)} sugerido={p.tiktok.sugerido} libres={data.libres.tiktok.map((c) => ({ id: c.open_id, nombre: c.nombre }))}
                 onConectar={conectar} onEnlazar={enlazar} onGuardarKey={guardarKey} onBorrar={borrarCreds} />
             </div>
+            {p.clave && <DriveBloque clave={p.clave} drive={p.drive} busy={busy} onConectar={conectarDrive} onProbar={probarDrive} onDesconectar={desconectarDrive} />}
           </section>
         ))}
         {data && data.pages.length === 0 && <p className="text-sm text-muted">No hay páginas de Facebook con token. Agrega PAGE_n_NAME / ID / TOKEN en Variables de Railway.</p>}

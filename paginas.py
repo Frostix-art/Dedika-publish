@@ -5,6 +5,7 @@ import time
 
 from flask import Blueprint, jsonify, request
 
+import drive_paginas
 import registro_videos as reg
 import youtube_publisher as yt
 
@@ -15,6 +16,7 @@ _ctx = {}
 def init(app, get_db, load_accounts):
     _ctx.update(get_db=get_db, load_accounts=load_accounts)
     app.register_blueprint(bp)
+    app.register_blueprint(drive_paginas.bp)  # /api/drive/*: Drive propio por pagina (OAuth)
 
 
 def _tiktok_accounts():
@@ -91,6 +93,7 @@ def paginas_listar():
         paginas.append({
             "clave": clave, "nombre": a["name"], "page_id": a["id"],
             "facebook": {"conectado": True},
+            "drive": drive_paginas.estado_pagina(clave),
             "youtube": {"canal": _canal_json(ch) if ch else None, "sugerido": sug_yt},
             "tiktok": {"cuenta": tt, "sugerido": sug_tt}})
     libres = {"youtube": [_canal_json(c) for k, c in canales.items() if k not in usados_yt],

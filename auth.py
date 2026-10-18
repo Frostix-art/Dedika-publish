@@ -28,7 +28,8 @@ SESSION_DAYS = 30
 USERNAME_RE = re.compile(r"^[a-z0-9._@+-]{3,64}$")
 ROLES = ("admin", "member")
 # Únicas rutas de /api/ que se pueden usar sin sesión.
-PUBLIC_PATHS = {"/api/auth/me", "/api/auth/login", "/api/auth/setup", "/api/auth/logout"}
+PUBLIC_PATHS = {"/api/auth/me", "/api/auth/login", "/api/auth/setup", "/api/auth/logout",
+                "/api/drive/oauth/callback"}  # retorno de Google: lo protege el `state` firmado (ver drive_paginas.py)
 
 _fails = {}  # clave "ip|usuario" -> [intentos, último_intento, bloqueado_hasta]
 _fails_lock = threading.Lock()

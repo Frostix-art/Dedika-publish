@@ -22,6 +22,7 @@ MIGRATION_TASK = "crypto_tokens_v1"
 TARGETS = [
     ("youtube_channels", "channel_id", ("access_token", "refresh_token")),
     ("tiktok_accounts", "open_id", ("access_token", "refresh_token")),
+    ("paginas_drive", "clave", ("refresh_token",)),
 ]
 
 
