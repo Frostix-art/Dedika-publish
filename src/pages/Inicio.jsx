@@ -218,6 +218,9 @@ const fotoDe = (grupoId, red) => {
   return (lista || []).find((c) => c.grupo_id === grupoId && c.conectado && c.foto)?.foto || null
 }
 
+// Imagen de la pagina del grupo (cuadro grande): la de Facebook; si no hay, la de TikTok o la de YouTube.
+const fotoPagina = (grupoId) => ['facebook', 'tiktok', 'youtube'].map((r) => fotoDe(grupoId, r)).find(Boolean) || null
+
 const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === grupoId && c.conectado && c.estado === 'conectado')
   // Agregar o quitar Instagram cambia las redes del grupo (el servidor ya lo hizo; aquí solo se refleja en pantalla).
   const ponerRedInstagram = (grupoId, activo) => setGrupos((v) => v.map((g) => {
@@ -303,7 +306,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             {vista === 'gemini' && ajustesListos && (gemini.configurada ? <Gemini demo={!!usuario.demo} voz={voz} /> : <GeminiSetup onGuardar={guardarClave} />)}
             {vista === 'home' && <Home grupos={grupos} cargando={cargando} onNuevo={() => setVista('crear')} onVer={() => setVista('grupos')} />}
             {vista === 'drive' && (
-              <Drive grupos={grupos} cuentas={cuentasDrive} listo={driveListo && !cargando} onCuentas={setCuentasDrive} api={driveApi}
+              <Drive grupos={grupos} cuentas={cuentasDrive} listo={driveListo && !cargando} onCuentas={setCuentasDrive} api={driveApi} fotoPagina={fotoPagina}
                 abrir={driveAbrir} aviso={driveRetorno} onNuevo={() => setVista('crear')} />
             )}
             {vista === 'facebook' && (
@@ -321,7 +324,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             )}
             {vista === 'grupos' && <MisGrupos grupos={grupos} cargando={cargando} errorCarga={errorCarga} onNuevo={() => setVista('crear')} onGuardar={guardarGrupo}
               driveConectado={driveConectado} onDrive={irADrive} facebookConectado={facebookConectado} onFacebook={irAFacebook} instagramConectado={instagramConectado}
-              youtubeConectado={youtubeConectado} onYoutube={irAYoutube} tiktokConectado={tiktokConectado} onTiktok={irATiktok} fotoDe={fotoDe} busqueda={busqueda} onBusqueda={setBusqueda} />}
+              youtubeConectado={youtubeConectado} onYoutube={irAYoutube} tiktokConectado={tiktokConectado} onTiktok={irATiktok} fotoDe={fotoDe} fotoPagina={fotoPagina} busqueda={busqueda} onBusqueda={setBusqueda} />}
         </main>
       </div>
     </div>

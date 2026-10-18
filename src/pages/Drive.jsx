@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Cloud, Database, FolderOpen, HardDrive, PieChart, RefreshCw, Unlink, UserRound, Users } from 'lucide-react'
+import { Database, FolderOpen, HardDrive, PieChart, RefreshCw, Unlink, UserRound, Users } from 'lucide-react'
 import { DriveColor } from '../components/MarcasColor.jsx'
 import GrupoTile from '../components/GrupoTile.jsx'
 import DriveExplorador from '../components/DriveExplorador.jsx'
@@ -70,7 +70,7 @@ function Etiqueta({ tipo, children }) {
 
 // Pantalla Drive: aquí se conecta el Drive de cada grupo (obligatorio) y se abre su carpeta para subir archivos.
 // Solo se admiten archivos que estén en el Drive conectado: no hay subida manual a la app.
-export default function Drive({ grupos, cuentas, listo, onCuentas, api, abrir, aviso, onNuevo }) {
+export default function Drive({ grupos, cuentas, listo, onCuentas, api, abrir, aviso, onNuevo, fotoPagina = () => null }) {
   const [abierto, setAbierto] = useState(null) // { id, tab }
   const [estados, setEstados] = useState({})   // grupoId -> { usado, limite, cargando, error }
   const [ocupado, setOcupado] = useState(null)
@@ -174,8 +174,8 @@ export default function Drive({ grupos, cuentas, listo, onCuentas, api, abrir, a
   return (
     <div className="w-full px-4 py-8 sm:px-8 lg:py-10">
       <div className="flex items-center gap-5">
-        <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#8b7cf6] to-[#5b4bea] text-white shadow-[0_12px_24px_-12px_rgba(91,75,234,.8)]">
-          <Cloud size={30} fill="currentColor" aria-hidden="true" />
+        <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-edge bg-white shadow-[0_12px_24px_-12px_rgba(30,27,75,.35)]">
+          <DriveColor size={40} />
         </span>
         <div>
           <h1 className="text-4xl font-bold tracking-tight text-navy">Drive</h1>
@@ -211,7 +211,7 @@ export default function Drive({ grupos, cuentas, listo, onCuentas, api, abrir, a
             <li key={g.id}>
               <section aria-label={`Drive de ${g.nombre}`} className={`flex flex-col gap-6 rounded-2xl border border-edge bg-white p-5 xl:flex-row xl:items-center xl:gap-0 ${SOMBRA}`}>
                 <div className="flex items-center gap-5 xl:w-[340px] xl:shrink-0">
-                  <GrupoTile grupo={g} size={84}><DriveColor size={26} /></GrupoTile>
+                  <GrupoTile grupo={g} size={84} foto={fotoPagina(g.id)}><DriveColor size={26} /></GrupoTile>
                   <div className="min-w-0">
                     <h2 className="break-words text-lg font-bold leading-tight text-navy">{g.nombre}</h2>
                     <p className="mt-1 break-all text-sm text-slate">{c ? c.email : 'Drive sin conectar'}</p>

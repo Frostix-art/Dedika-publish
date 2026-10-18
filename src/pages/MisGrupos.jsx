@@ -14,24 +14,15 @@ const FOCO = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visib
 const SOMBRA_TARJETA = 'shadow-[0_1px_2px_rgba(30,27,75,.05),0_12px_28px_-16px_rgba(30,27,75,.18)]'
 const BOTON_PRIMARIO = `inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-[0_10px_22px_-10px_rgba(91,75,234,.8)] transition hover:bg-brand-ink ${FOCO}`
 
-// Una red dentro de la tarjeta del grupo: su logo (o la foto de la cuenta si ya está conectada) y su estado.
+// Una red dentro de la tarjeta del grupo: siempre su logo (a color si está conectada, apagado si falta) y su estado.
 function Red({ red, onPulsar }) {
-  const [rota, setRota] = useState(null)
   const Marca = MARCA_COLOR[red.id] || red.Icono
-  const foto = red.conectado && red.foto && rota !== red.foto ? red.foto : null
   return (
     <li className="flex md:border-l md:border-edge md:first:border-l-0">
       <button type="button" onClick={() => onPulsar(red)} aria-label={red.conectado ? `Abrir ${red.nombre}` : `Conectar ${red.nombre}`}
         className={`flex w-full flex-col items-center gap-1.5 rounded-xl px-5 py-2 transition hover:bg-canvas ${FOCO}`}>
         <span className="relative flex h-11 w-11 items-center justify-center">
-          {foto ? (
-            <>
-              <img src={foto} alt="" referrerPolicy="no-referrer" onError={() => setRota(foto)} className="h-11 w-11 rounded-full object-cover ring-1 ring-edge" />
-              <span className="absolute -bottom-1 -right-1 rounded-full bg-white p-px ring-2 ring-white"><Marca size={18} /></span>
-            </>
-          ) : (
-            <span className={red.conectado ? '' : 'opacity-40 grayscale'}><Marca size={38} /></span>
-          )}
+          <span className={red.conectado ? '' : 'opacity-40 grayscale'}><Marca size={38} /></span>
         </span>
         <span className="text-[13px] font-medium text-navy">{red.nombre}</span>
         <span className={`flex items-center gap-1.5 text-xs ${red.conectado ? 'text-good' : 'text-slate'}`}>
@@ -68,7 +59,7 @@ function Adorno() {
   )
 }
 
-export default function MisGrupos({ grupos, cargando, errorCarga, onNuevo, onGuardar, driveConectado = () => false, onDrive, facebookConectado = () => false, onFacebook, instagramConectado = () => false, youtubeConectado = () => false, onYoutube, tiktokConectado = () => false, onTiktok, fotoDe = () => null, busqueda = '', onBusqueda = () => {} }) {
+export default function MisGrupos({ grupos, cargando, errorCarga, onNuevo, onGuardar, driveConectado = () => false, onDrive, facebookConectado = () => false, onFacebook, instagramConectado = () => false, youtubeConectado = () => false, onYoutube, tiktokConectado = () => false, onTiktok, fotoDe = () => null, fotoPagina = () => null, busqueda = '', onBusqueda = () => {} }) {
   const [aviso, setAviso] = useState(null)
   const [configId, setConfigId] = useState(null)
   const alPulsar = (red, g) => {
@@ -149,7 +140,7 @@ export default function MisGrupos({ grupos, cargando, errorCarga, onNuevo, onGua
             <li key={g.id}>
               <section aria-label={g.nombre} className={`flex flex-col gap-5 rounded-2xl border border-edge bg-white p-5 xl:flex-row xl:items-center ${SOMBRA_TARJETA}`}>
                 <div className="flex items-center gap-5 xl:w-[340px] xl:shrink-0">
-                  <GrupoTile grupo={g} size={80} />
+                  <GrupoTile grupo={g} size={80} foto={fotoPagina(g.id)} />
                   <div className="min-w-0">
                     <h2 className="break-words text-lg font-bold leading-tight text-navy">{g.nombre}</h2>
                     <p className="mt-3 flex items-center gap-2 text-sm text-slate">
