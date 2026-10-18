@@ -368,3 +368,95 @@ def drive_desconectar():
     _borrar(clave)
     drive_storage.olvidar_cuenta(clave)
     return jsonify({"ok": True})
+
+
+# --------------------------------------------------------------------------- subir videos desde la app
+# El navegador sube el archivo DIRECTO a Google (subida reanudable por pedazos): asi el video no pasa por
+# Railway. Aqui solo se abre la sesion de subida con el permiso de la cuenta de la pagina.
+UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
+DESTINOS = ("videos", "historias")
+
+
+def _nombre_seguro(nombre):
+    nombre = os.path.basename(str(nombre or "").replace("\\", "/")).strip()
+    return "".join(ch for ch in nombre if ch not in '<>:"|?*\x00' and ord(ch) >= 32)[:200]
+
+
+def _token_acceso(clave):
+    from google.auth.transport.requests import Request
+    creds = credenciales(clave)
+    creds.refresh(Request())
+    return creds.token
+
+
+@bp.post("/api/drive/subir/iniciar")
+def subir_iniciar():
+    """Abre una sesion de subida en el Drive de la pagina y devuelve su direccion (el navegador sube a ella)."""
+    d = request.get_json(force=True, silent=True) or {}
+    clave, destino = d.get("clave", ""), d.get("destino") or "videos"
+    nombre = _nombre_seguro(d.get("nombre"))
+    tipo = (d.get("tipo") or "video/mp4")[:100]
+    try:
+        tamano = int(d.get("tamano") or 0)
+    except (TypeError, ValueError):
+        tamano = 0
+    f = _filas(True).get(clave)
+    if not f or not f["folder_id"] or not f["refresh_token"]:
+        return jsonify({"ok": False, "message": "Esa pagina no tiene Drive propio conectado."}), 404
+    if f["estado"] == "reautorizar":
+        return jsonify({"ok": False, "message": "Hay que volver a autorizar la cuenta de Drive de esta pagina."}), 409
+    if destino not in DESTINOS:
+        return jsonify({"ok": False, "message": "Destino no valido."}), 400
+    if not nombre or os.path.splitext(nombre)[1].lower() not in drive_storage.VIDEO_EXTS:
+        return jsonify({"ok": False, "message": "Solo se pueden subir videos (" + ", ".join(sorted(drive_storage.VIDEO_EXTS)) + ")."}), 400
+    if tamano <= 0:
+        return jsonify({"ok": False, "message": "El archivo esta vacio."}), 400
+    try:
+        padre = f["folder_id"]
+        if destino == "historias":
+            padre, _creada = drive_storage.ensure_story_folder(padre, clave)
+        headers = {"Authorization": "Bearer " + _token_acceso(clave), "Content-Type": "application/json; charset=UTF-8",
+                   "X-Upload-Content-Type": tipo, "X-Upload-Content-Length": str(tamano)}
+        origen = request.headers.get("Origin")
+        if origen:
+            headers["Origin"] = origen  # Google solo deja subir desde el navegador a la direccion que abrio la sesion
+        r = requests.post(UPLOAD_URL, params={"uploadType": "resumable", "supportsAllDrives": "true"}, headers=headers,
+                          json={"name": nombre, "parents": [padre]}, timeout=30)
+        if r.status_code != 200 or not r.headers.get("Location"):
+            try:
+                detalle = (r.json().get("error") or {}).get("message") or r.text[:200]
+            except Exception:  # noqa: BLE001
+                detalle = r.text[:200]
+            if r.status_code in (401, 403) and "quota" not in detalle.lower():
+                marcar_error(clave, RuntimeError(detalle))
+            return jsonify({"ok": False, "message": "Google no abrio la subida: " + detalle}), 502
+        return jsonify({"ok": True, "url": r.headers["Location"], "nombre": nombre})
+    except Exception as exc:  # noqa: BLE001
+        estado = marcar_error(clave, exc)
+        return jsonify({"ok": False, "estado": estado, "message": str(exc)[:300]}), 500
+
+
+@bp.post("/api/drive/subir/terminar")
+def subir_terminar():
+    """Se llama al acabar de subir: refresca el espacio usado y sincroniza para que el video entre a la cola."""
+    clave = (request.get_json(force=True, silent=True) or {}).get("clave", "")
+    if not _filas(True).get(clave):
+        return jsonify({"ok": False, "message": "Esa pagina no tiene Drive propio."}), 404
+
+    def _trabajo():
+        try:
+            about = drive_storage.service(clave).about().get(fields="storageQuota(limit,usage)").execute()
+            cuota = about.get("storageQuota") or {}
+            _upsert(clave, ultima_verificacion=_ahora(),
+                    cuota_usada=int(cuota["usage"]) if str(cuota.get("usage", "")).isdigit() else None,
+                    cuota_limite=int(cuota["limit"]) if str(cuota.get("limit", "")).isdigit() else None)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[drive] no se pudo refrescar el espacio de {clave}: {exc}")
+        if reg.modo_db():
+            try:
+                import drive_sync
+                drive_sync.sincronizar()
+            except Exception as exc:  # noqa: BLE001
+                print(f"[drive] no se pudo sincronizar tras subir en {clave}: {exc}")
+    threading.Thread(target=_trabajo, daemon=True).start()
+    return jsonify({"ok": True})

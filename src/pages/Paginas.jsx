@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ThumbsUp, CirclePlay as Youtube, Music2, Link2, Unlink, RefreshCw, Check, KeyRound, Trash2, HardDrive, ExternalLink } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ThumbsUp, CirclePlay as Youtube, Music2, Link2, Unlink, RefreshCw, Check, KeyRound, Trash2, HardDrive, ExternalLink, Upload, X } from 'lucide-react'
 import PageHeader from '../PageHeader.jsx'
-import { getPaginas, enlazarPagina, loginRedParaPagina, conectarTikTokApi, enlazarTikTokApi, borrarCredencialesTikTok, driveAutorizarUrl, driveProbar, driveDesconectar } from '../api.js'
+import { getPaginas, enlazarPagina, loginRedParaPagina, conectarTikTokApi, enlazarTikTokApi, borrarCredencialesTikTok, driveAutorizarUrl, driveProbar, driveDesconectar, subirVideoDrive } from '../api.js'
 
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-panel-line px-3 py-1.5 font-grot text-xs font-bold hover:border-aqua hover:text-aqua disabled:opacity-50'
 const btnMain = 'inline-flex items-center gap-1.5 rounded-lg bg-aqua px-3 py-1.5 font-grot text-xs font-bold text-black hover:opacity-90 disabled:opacity-50'
@@ -83,8 +83,118 @@ const ESTADOS_DRIVE = {
   error: ['Error al usar Drive', 'text-red-300'],
 }
 
+const EXT_VIDEO = ['.mp4', '.mov', '.avi', '.mkv', '.webm', '.m4v']
+const mb = (b) => (b >= 1024 ** 3 ? (b / 1024 ** 3).toFixed(2) + ' GB' : (b / 1024 ** 2).toFixed(1) + ' MB')
+
+// Sube videos al Drive de la pagina (directo a Google, de a uno). Al terminar el servidor los mete a la cola.
+function SubirVideos({ clave, onTermino }) {
+  const [destino, setDestino] = useState('videos')
+  const [items, setItems] = useState([])
+  const [activo, setActivo] = useState(false)
+  const [aviso, setAviso] = useState(null)
+  const ctl = useRef(null)
+  const entrada = useRef(null)
+  const sig = useRef(1)
+
+  useEffect(() => {
+    if (!activo) return undefined
+    const avisar = (e) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', avisar)
+    return () => window.removeEventListener('beforeunload', avisar)
+  }, [activo])
+
+  const poner = (id, cambio) => setItems((l) => l.map((i) => (i.id === id ? { ...i, ...cambio } : i)))
+
+  function agregar(lista) {
+    const ok = [], malos = []
+    Array.from(lista || []).forEach((f) => {
+      const ext = f.name.slice(f.name.lastIndexOf('.')).toLowerCase()
+      if (EXT_VIDEO.includes(ext) && f.size > 0) ok.push({ id: sig.current++, file: f, estado: 'espera', subido: 0, error: '' })
+      else malos.push(f.name)
+    })
+    setAviso(malos.length ? `No son videos y se ignoraron: ${malos.join(', ')}` : null)
+    if (ok.length) setItems((l) => [...l, ...ok])
+  }
+
+  async function subir() {
+    setActivo(true)
+    ctl.current = new AbortController()
+    const pendientes = items.filter((i) => i.estado === 'espera' || i.estado === 'error' || i.estado === 'cancelado')
+    for (const it of pendientes) {
+      if (ctl.current.signal.aborted) { poner(it.id, { estado: 'cancelado' }); continue }
+      poner(it.id, { estado: 'subiendo', subido: 0, error: '' })
+      try {
+        await subirVideoDrive(clave, it.file, destino, (n) => poner(it.id, { subido: n }), ctl.current.signal)
+        poner(it.id, { estado: 'listo', subido: it.file.size })
+      } catch (e) {
+        poner(it.id, { estado: ctl.current.signal.aborted ? 'cancelado' : 'error', error: e.message })
+      }
+    }
+    setActivo(false)
+    onTermino && onTermino()
+  }
+  const cancelar = () => ctl.current && ctl.current.abort()
+  const quitar = (id) => setItems((l) => l.filter((i) => i.id !== id))
+  const hayPendientes = items.some((i) => ['espera', 'error', 'cancelado'].includes(i.estado))
+
+  return (
+    <div className="mt-3 space-y-3 rounded-lg border border-aqua/40 bg-black/30 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="font-mono text-[10px] uppercase tracking-wider text-muted">Subir a</label>
+        <select value={destino} disabled={activo} onChange={(e) => setDestino(e.target.value)} className="rounded-lg border border-panel-line bg-[#141418] px-2 py-1.5 text-xs">
+          <option value="videos">Videos de la pagina (entran a la cola)</option>
+          <option value="historias">Banco de historias</option>
+        </select>
+      </div>
+      <div
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => { e.preventDefault(); if (!activo) agregar(e.dataTransfer.files) }}
+        onClick={() => !activo && entrada.current && entrada.current.click()}
+        className="cursor-pointer rounded-lg border border-dashed border-panel-line px-4 py-6 text-center text-xs text-muted hover:border-aqua"
+      >
+        Arrastra videos aqui o pulsa para elegirlos ({EXT_VIDEO.join(' ')})
+        <input ref={entrada} type="file" multiple accept="video/*,.mkv" className="hidden"
+          onChange={(e) => { agregar(e.target.files); e.target.value = '' }} />
+      </div>
+      {aviso && <p className="text-xs text-amber-300">{aviso}</p>}
+      {items.length > 0 && (
+        <ul className="space-y-2">
+          {items.map((i) => {
+            const pct = i.file.size ? Math.min(100, Math.round((i.subido / i.file.size) * 100)) : 0
+            return (
+              <li key={i.id} className="rounded-lg border border-panel-line p-2">
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-xs font-bold">{i.file.name}</span>
+                  <span className="text-[11px] text-muted">{mb(i.file.size)}</span>
+                  {i.estado !== 'subiendo' && <button className="text-muted hover:text-red-300" title="Quitar" onClick={() => quitar(i.id)}><X size={13} /></button>}
+                </div>
+                <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-panel-line">
+                  <div className={`h-full ${i.estado === 'error' ? 'bg-red-400' : i.estado === 'listo' ? 'bg-emerald-400' : 'bg-aqua'}`} style={{ width: `${i.estado === 'listo' ? 100 : pct}%` }} />
+                </div>
+                <div className="mt-1 text-[11px] text-muted">
+                  {i.estado === 'espera' && 'En espera'}
+                  {i.estado === 'subiendo' && `Subiendo ${pct}%`}
+                  {i.estado === 'listo' && <span className="text-emerald-300">Listo en Drive</span>}
+                  {i.estado === 'cancelado' && 'Cancelado'}
+                  {i.estado === 'error' && <span className="text-red-300">{i.error || 'Fallo la subida'}</span>}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button className={btnMain} disabled={activo || !hayPendientes} onClick={subir}><Upload size={12} /> {activo ? 'Subiendo...' : 'Subir'}</button>
+        {activo && <button className={btn} onClick={cancelar}>Cancelar</button>}
+        {activo && <span className="text-[11px] text-muted">No cierres esta pestana hasta que termine.</span>}
+      </div>
+    </div>
+  )
+}
+
 // Drive propio de la pagina: se autoriza una vez con la cuenta de Google de esa pagina (OAuth). Sin conexion usa la carpeta general.
-function DriveBloque({ clave, drive, busy, onConectar, onProbar, onDesconectar }) {
+function DriveBloque({ clave, drive, busy, onConectar, onProbar, onDesconectar, onRecargar }) {
+  const [subiendo, setSubiendo] = useState(false)
   const conectado = !!drive?.conectado
   const [txt, color] = ESTADOS_DRIVE[drive?.estado] || ['Conectado', 'text-emerald-300']
   const cuota = drive?.cuota
@@ -100,10 +210,12 @@ function DriveBloque({ clave, drive, busy, onConectar, onProbar, onDesconectar }
           </div>
           <div className="flex flex-wrap gap-2">
             {drive.carpeta_url && <a className={btnMain} href={drive.carpeta_url} target="_blank" rel="noreferrer"><ExternalLink size={12} /> Abrir carpeta</a>}
+            {drive.estado !== 'reautorizar' && <button className={btn + (subiendo ? ' !border-aqua !text-aqua' : '')} disabled={busy} onClick={() => setSubiendo((v) => !v)}><Upload size={12} /> Subir videos</button>}
             <button className={btn} disabled={busy} onClick={() => onProbar(clave)}><RefreshCw size={12} /> Probar</button>
             <button className={btn} disabled={busy} onClick={() => onConectar(clave)}><Link2 size={12} /> {drive.estado === 'reautorizar' ? 'Volver a autorizar' : 'Reautorizar'}</button>
             <button className={btn + ' hover:!border-red-400 hover:!text-red-300'} disabled={busy} onClick={() => onDesconectar(clave)}><Unlink size={12} /> Desconectar</button>
           </div>
+          {subiendo && drive.estado !== 'reautorizar' && <SubirVideos clave={clave} onTermino={onRecargar} />}
         </div>
       ) : (
         <div className="space-y-3">
@@ -207,7 +319,7 @@ export default function Paginas() {
                 cuenta={norm(p.tiktok.cuenta)} sugerido={p.tiktok.sugerido} libres={data.libres.tiktok.map((c) => ({ id: c.open_id, nombre: c.nombre }))}
                 onConectar={conectar} onEnlazar={enlazar} onGuardarKey={guardarKey} onBorrar={borrarCreds} />
             </div>
-            {p.clave && <DriveBloque clave={p.clave} drive={p.drive} busy={busy} onConectar={conectarDrive} onProbar={probarDrive} onDesconectar={desconectarDrive} />}
+            {p.clave && <DriveBloque clave={p.clave} drive={p.drive} busy={busy} onConectar={conectarDrive} onProbar={probarDrive} onDesconectar={desconectarDrive} onRecargar={() => setTimeout(load, 5000)} />}
           </section>
         ))}
         {data && data.pages.length === 0 && <p className="text-sm text-muted">No hay páginas de Facebook con token. Agrega PAGE_n_NAME / ID / TOKEN en Variables de Railway.</p>}

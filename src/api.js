@@ -477,6 +477,63 @@ export async function driveAutorizarUrl(clave) {
 }
 export const driveProbar = (clave) => ytPost('/api/drive/probar', { clave }, 'No se pudo comprobar el Drive.')
 export const driveDesconectar = (clave) => ytPost('/api/drive/desconectar', { clave }, 'No se pudo desconectar el Drive.')
+export const driveSubirTerminar = (clave) => ytPost('/api/drive/subir/terminar', { clave }, 'No se pudo avisar que termino la subida.')
+
+// Sube un video DIRECTO a Google Drive de la pagina (subida reanudable por pedazos; no pasa por el servidor).
+// onProgreso(bytesSubidos). Si se pasa `senal` (AbortController.signal) se puede cancelar.
+const PEDAZO = 16 * 1024 * 1024 // multiplo de 256 KB, como pide Google
+function putPedazo(url, blob, cabeceras, onBytes, senal) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', url)
+    Object.entries(cabeceras).forEach(([k, v]) => xhr.setRequestHeader(k, v))
+    xhr.upload.onprogress = (e) => onBytes && onBytes(e.loaded)
+    xhr.onload = () => resolve({ status: xhr.status, rango: xhr.getResponseHeader('Range'), texto: xhr.responseText })
+    xhr.onerror = () => reject(new Error('Se corto la conexion.'))
+    xhr.ontimeout = () => reject(new Error('La subida tardo demasiado.'))
+    xhr.onabort = () => reject(new Error('Subida cancelada.'))
+    if (senal) senal.addEventListener('abort', () => xhr.abort(), { once: true })
+    xhr.send(blob)
+  })
+}
+const espera = (ms) => new Promise((r) => setTimeout(r, ms))
+export async function subirVideoDrive(clave, file, destino, onProgreso, senal) {
+  const ini = await ytPost('/api/drive/subir/iniciar', { clave, destino, nombre: file.name, tipo: file.type || 'video/mp4', tamano: file.size }, 'No se pudo iniciar la subida.')
+  if (!ini?.ok || !ini.url) throw new Error(ini?.message || 'No se pudo iniciar la subida.')
+  const total = file.size
+  let inicio = 0
+  let fallos = 0
+  while (inicio < total) {
+    if (senal?.aborted) throw new Error('Subida cancelada.')
+    const fin = Math.min(inicio + PEDAZO, total)
+    try {
+      const r = await putPedazo(ini.url, file.slice(inicio, fin),
+        { 'Content-Range': `bytes ${inicio}-${fin - 1}/${total}` }, (n) => onProgreso && onProgreso(inicio + n), senal)
+      if (r.status === 200 || r.status === 201) { onProgreso && onProgreso(total); break }
+      if (r.status === 308) {
+        const m = /bytes=0-(\d+)/.exec(r.rango || '')
+        inicio = m ? Number(m[1]) + 1 : fin
+        fallos = 0
+        onProgreso && onProgreso(inicio)
+        continue
+      }
+      if (r.status === 404 || r.status === 410) throw new Error('La subida caduco. Vuelve a intentarla.')
+      throw new Error(`Google respondio ${r.status}.`)
+    } catch (e) {
+      if (senal?.aborted || /caduco|cancelada/.test(e.message) || ++fallos > 4) throw e
+      await espera(1500 * fallos)
+      // Pregunta a Google hasta donde llego realmente y sigue desde ahi.
+      try {
+        const q = await putPedazo(ini.url, new Blob([]), { 'Content-Range': `bytes */${total}` }, null, senal)
+        if (q.status === 200 || q.status === 201) { onProgreso && onProgreso(total); break }
+        const m = /bytes=0-(\d+)/.exec(q.rango || '')
+        if (q.status === 308) inicio = m ? Number(m[1]) + 1 : 0
+      } catch { /* se reintenta el mismo pedazo */ }
+    }
+  }
+  await driveSubirTerminar(clave).catch(() => {})
+  return ini.nombre
+}
 // TikTok por API key (BulkPublish): conecta o REEMPLAZA la cuenta de esa página con una API key nueva.
 export async function conectarTikTokApi(clave, apiKey, reemplazar) {
   const r = await fetch(`${BASE}/api/tiktok-bp/cuentas`, {
