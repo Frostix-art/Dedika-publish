@@ -1,6 +1,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check } from 'lucide-react'
+import CampoSecreto from '../components/CampoSecreto.jsx'
 import { TikTok as IconoTiktok } from '../components/Iconos.jsx'
 import { prepararFoto } from '../foto.js'
 
@@ -32,7 +33,7 @@ function Formulario({ id, onConectar, onCancelar }) {
       <label className="block text-sm">
         API key de BulkPublish
         <span className="relative block">
-          <input id={id} type={ver ? 'text' : 'password'} value={key} onChange={(e) => setKey(e.target.value)} maxLength={300}
+          <CampoSecreto id={id} visible={ver} value={key} onChange={(e) => setKey(e.target.value)} maxLength={300}
             placeholder="Pega aquí la key completa" className={`${CAMPO} pr-20`} autoComplete="off" spellCheck={false} />
           <button type="button" onClick={() => setVer((v) => !v)} aria-pressed={ver}
             className="absolute right-1 top-3 h-9 px-3 text-xs text-muted underline underline-offset-4 hover:text-black">

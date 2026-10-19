@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { REDES, DRIVE, Gemini } from '../components/Iconos.jsx'
+import CampoSecreto from '../components/CampoSecreto.jsx'
 import Interruptor from '../components/Interruptor.jsx'
 
 // `preguntarGemini` es true solo la primera vez (sin grupos y sin clave guardada): después ya no se vuelve a preguntar.
@@ -67,7 +68,7 @@ export default function CrearGrupo({ primero, preguntarGemini, onCrear, onCancel
             {usarGemini && (
               <div className="mt-4">
                 <label htmlFor="clave-gemini" className="etiqueta block">API key de Gemini</label>
-                <input id="clave-gemini" type="password" value={clave} onChange={(e) => setClave(e.target.value)}
+                <CampoSecreto id="clave-gemini" value={clave} onChange={(e) => setClave(e.target.value)}
                   autoComplete="off" spellCheck={false} maxLength={200} placeholder="Pega tu API key"
                   className="mt-2 h-11 w-full border border-black bg-white px-3 text-sm outline-none placeholder:text-[#9a9a9a] focus:ring-2 focus:ring-black focus:ring-offset-1" />
                 <p className="mt-2 text-[11px] text-muted">Se comprueba con Google y se guarda cifrada. Solo se pide una vez.</p>

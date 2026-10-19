@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check } from 'lucide-react'
+import CampoSecreto from '../components/CampoSecreto.jsx'
 import { Facebook as IconoFacebook, Instagram as IconoInstagram } from '../components/Iconos.jsx'
 
 const BOTON_NEGRO = 'inline-flex h-9 items-center bg-black px-4 text-xs font-semibold text-white transition hover:bg-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-40'
@@ -43,7 +44,7 @@ function Formulario({ inicial, onConectar, onCancelar }) {
       <label className="mt-5 block text-sm">
         Token de la página
         <span className="relative block">
-          <input type={ver ? 'text' : 'password'} value={token} onChange={(e) => setToken(e.target.value)} maxLength={1000}
+          <CampoSecreto visible={ver} value={token} onChange={(e) => setToken(e.target.value)} maxLength={1000}
             placeholder="Pega aquí el token completo" className={`${CAMPO} pr-20`} autoComplete="off" spellCheck={false} />
           <button type="button" onClick={() => setVer((v) => !v)} aria-pressed={ver}
             className="absolute right-1 top-3 h-9 px-3 text-xs text-muted underline underline-offset-4 hover:text-black">

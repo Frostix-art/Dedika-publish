@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ExternalLink, Ghost } from 'lucide-react'
+import CampoSecreto from '../components/CampoSecreto.jsx'
 
 const PASOS = [
   <>Entra a <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 underline underline-offset-4">aistudio.google.com/apikey<ExternalLink size={11} aria-hidden="true" /></a> e inicia sesión con tu cuenta de Google.</>,
@@ -40,7 +41,7 @@ export default function GeminiSetup({ onGuardar }) {
 
       <form onSubmit={guardar} className="mt-8 w-full text-left">
         <label htmlFor="gs-clave" className="etiqueta block">API key de Gemini</label>
-        <input id="gs-clave" type="password" value={clave} onChange={(e) => setClave(e.target.value)} autoComplete="off" spellCheck={false}
+        <CampoSecreto id="gs-clave" value={clave} onChange={(e) => setClave(e.target.value)} autoComplete="off" spellCheck={false}
           maxLength={200} placeholder="Pega tu API key"
           className="mt-2 h-11 w-full border border-black bg-white px-3 text-sm outline-none placeholder:text-[#9a9a9a] focus:ring-2 focus:ring-black focus:ring-offset-1" />
         <button type="submit" disabled={!clave.trim() || ocupado}

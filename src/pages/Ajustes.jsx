@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Volume2 } from 'lucide-react'
 import { Gemini } from '../components/Iconos.jsx'
+import CampoSecreto from '../components/CampoSecreto.jsx'
 import Interruptor from '../components/Interruptor.jsx'
 
 // Tarjeta de una API key opcional: guardar, cambiar o quitar. Nunca muestra la clave completa.
@@ -51,7 +52,7 @@ function TarjetaClave({ id, icono, titulo, estado, etiqueta, ayuda, onGuardar, o
 
       <form onSubmit={guardar} className="mt-5">
         <label htmlFor={`aj-${id}`} className="etiqueta block">{estado.configurada ? 'Cambiar API key' : etiqueta}</label>
-        <input id={`aj-${id}`} type="password" value={clave} onChange={(e) => setClave(e.target.value)} autoComplete="off" spellCheck={false}
+        <CampoSecreto id={`aj-${id}`} value={clave} onChange={(e) => setClave(e.target.value)} autoComplete="off" spellCheck={false}
           maxLength={200} placeholder="Pega tu API key"
           className="mt-2 h-11 w-full border border-black bg-white px-3 text-sm outline-none placeholder:text-[#9a9a9a] focus:ring-2 focus:ring-black focus:ring-offset-1" />
         <div className="mt-4 flex items-center gap-5">
