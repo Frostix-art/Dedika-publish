@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarDays, Cloud, Ghost, Home as Casa, LogOut, Search, Settings, Sparkles, Users } from 'lucide-react'
+import { CalendarDays, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Settings, Sparkles, Sun, Users } from 'lucide-react'
+import { guardarTema } from '../api.js'
+import { aplicarTema, leerTema } from '../tema.js'
 import { calendarioReal, cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
 import { crearDriveDemo } from '../driveDemo.js'
 import { calendarioDemo } from '../calendarioDemo.js'
@@ -9,7 +11,7 @@ import { crearYoutubeDemo } from '../youtubeDemo.js'
 import { REDES } from '../components/Iconos.jsx'
 import logoDedika from '../assets/logo-dedika.png'
 import IndicadorSubidas from '../components/IndicadorSubidas.jsx'
-import Cielo, { useEscena } from '../components/CieloDelDia.jsx'
+import Cielo, { useEscena, RelojPrueba } from '../components/CieloDelDia.jsx'
 import { subidas } from '../subidas.js'
 import Ajustes from './Ajustes.jsx'
 import Panel from './Panel.jsx'
@@ -39,9 +41,10 @@ function leerRetornoDrive() {
   return { tipo: estado, grupo: p.get('grupo') || null, motivo: p.get('motivo') || null }
 }
 
-// Solo en `npm run dev`, con /?demo=panel: grupos y cuentas de ejemplo para ver el panel de Inicio lleno.
+// Solo en `npm run dev` (entrando con el botón de demo): grupos y cuentas de ejemplo para ver Inicio lleno.
+// Para probar la pantalla sin grupos, entra con /?demo=vacio.
 const muestraPanel = (usuario) => {
-  try { return !!usuario.demo && new URLSearchParams(window.location.search).get('demo') === 'panel' } catch { return false }
+  try { return !!usuario.demo && new URLSearchParams(window.location.search).get('demo') !== 'vacio' } catch { return !!usuario.demo }
 }
 const GRUPOS_MUESTRA = [
   { id: 'm1', nombre: 'Cine Express', redes: ['facebook', 'tiktok', 'youtube', 'drive'] },
@@ -83,6 +86,12 @@ function Avatar({ usuario, size = 40 }) {
 
 export default function Inicio({ usuario, onSalir }) {
   const [saliendo, setSaliendo] = useState(false)
+  const [tema, setTema] = useState(leerTema)
+  function alternarTema() {
+    const nuevo = aplicarTema(tema === 'oscuro' ? 'claro' : 'oscuro')
+    setTema(nuevo)
+    if (!usuario.demo) guardarTema(nuevo).catch(() => {}) // si falla el servidor, igual queda en este navegador
+  }
   const escena = useEscena()
   const [grupos, setGrupos] = useState(() => (muestraPanel(usuario) ? GRUPOS_MUESTRA : []))
   const [cargando, setCargando] = useState(!usuario.demo)
@@ -151,7 +160,7 @@ export default function Inicio({ usuario, onSalir }) {
   useEffect(() => {
     if (usuario.demo) return // el modo demo no tiene servidor: los grupos viven solo en memoria
     listarGrupos().then(setGrupos).catch(() => setErrorCarga(true)).finally(() => setCargando(false))
-    leerAjustes().then((a) => { setGemini(a.gemini); if (a.elevenlabs) setVoz(a.elevenlabs) }).catch(() => {}).finally(() => setAjustesListos(true))
+    leerAjustes().then((a) => { setGemini(a.gemini); if (a.elevenlabs) setVoz(a.elevenlabs); if (a.tema) setTema(aplicarTema(a.tema)) }).catch(() => {}).finally(() => setAjustesListos(true))
   }, [usuario.demo])
 
   async function salir() {
@@ -291,6 +300,10 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
               <p className="truncate text-sm font-semibold">{usuario.nombre || usuario.email}</p>
               <p className="truncate text-xs text-slate">{usuario.email}</p>
             </div>
+            <button type="button" onClick={alternarTema} aria-label={tema === 'oscuro' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} title={tema === 'oscuro' ? 'Modo claro' : 'Modo oscuro'}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate transition hover:bg-canvas hover:text-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+              {tema === 'oscuro' ? <Sun size={18} strokeWidth={1.8} aria-hidden="true" /> : <Moon size={18} strokeWidth={1.8} aria-hidden="true" />}
+            </button>
             <button type="button" onClick={salir} disabled={saliendo} aria-label="Salir" title="Salir"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate transition hover:bg-canvas hover:text-navy disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
               <LogOut size={18} strokeWidth={1.8} aria-hidden="true" />
@@ -313,6 +326,10 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
           </label>
           <div className="ml-auto flex items-center gap-3">
             <IndicadorSubidas onAbrir={irADrive} />
+            <button type="button" onClick={alternarTema} aria-label={tema === 'oscuro' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} title={tema === 'oscuro' ? 'Modo claro' : 'Modo oscuro'}
+              className="flex h-10 w-10 items-center justify-center rounded-full text-slate transition hover:bg-canvas lg:hidden">
+              {tema === 'oscuro' ? <Sun size={18} strokeWidth={1.8} aria-hidden="true" /> : <Moon size={18} strokeWidth={1.8} aria-hidden="true" />}
+            </button>
             <button type="button" onClick={salir} disabled={saliendo} aria-label="Salir" title="Salir"
               className="flex h-10 w-10 items-center justify-center rounded-full text-slate transition hover:bg-canvas lg:hidden disabled:opacity-50">
               <LogOut size={18} strokeWidth={1.8} aria-hidden="true" />
@@ -363,6 +380,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
               youtubeConectado={youtubeConectado} onYoutube={irAYoutube} tiktokConectado={tiktokConectado} onTiktok={irATiktok} fotoDe={fotoDe} fotoPagina={fotoPagina} busqueda={busqueda} onBusqueda={setBusqueda} />}
         </main>
       </div>
+      {import.meta.env.MODE === 'development' && conCielo && <RelojPrueba />}
     </div>
   )
 }

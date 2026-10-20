@@ -16,6 +16,7 @@ bp = Blueprint("ajustes", __name__)
 GEMINI = "gemini"
 ELEVENLABS = "elevenlabs"
 CLAVE_VOZ_ACTIVA = "voz_activa"
+CLAVE_TEMA = "tema"
 URL_MODELOS = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1"
 URL_ELEVENLABS = "https://api.elevenlabs.io/v1/models"
 
@@ -37,6 +38,12 @@ def voz_activa(usuario_id):
     """La voz esta encendida salvo que el usuario la apague."""
     f = _db().uno("SELECT valor FROM preferencias WHERE usuario_id = %s AND clave = %s", (usuario_id, CLAVE_VOZ_ACTIVA))
     return not f or f["valor"] != "0"
+
+
+def tema_de(usuario_id):
+    """'oscuro' o 'claro'; claro si la persona nunca eligio."""
+    f = _db().uno("SELECT valor FROM preferencias WHERE usuario_id = %s AND clave = %s", (usuario_id, CLAVE_TEMA))
+    return "oscuro" if f and f["valor"] == "oscuro" else "claro"
 
 
 def estado_elevenlabs(usuario_id):
@@ -103,7 +110,7 @@ def _probar_clave_elevenlabs(clave):
 @bp.get("/api/ajustes")
 def leer():
     uid = current_user()["id"]
-    return jsonify({"gemini": estado_gemini(uid), "elevenlabs": estado_elevenlabs(uid)})
+    return jsonify({"gemini": estado_gemini(uid), "elevenlabs": estado_elevenlabs(uid), "tema": tema_de(uid)})
 
 
 @bp.put("/api/ajustes/gemini")
@@ -158,3 +165,16 @@ def cambiar_voz():
     db.run("INSERT INTO preferencias (usuario_id, clave, valor) VALUES (%s, %s, %s)",
            (u["id"], CLAVE_VOZ_ACTIVA, "1" if activa else "0"))
     return jsonify({"elevenlabs": estado_elevenlabs(u["id"])})
+
+
+@bp.put("/api/ajustes/tema")
+def cambiar_tema():
+    """Guarda si la persona prefiere la app clara u oscura."""
+    u = current_user()
+    tema = (request.get_json(silent=True) or {}).get("tema")
+    if tema not in ("claro", "oscuro"):
+        return jsonify({"error": "El tema es claro u oscuro."}), 400
+    db = _db()
+    db.run("DELETE FROM preferencias WHERE usuario_id = %s AND clave = %s", (u["id"], CLAVE_TEMA))
+    db.run("INSERT INTO preferencias (usuario_id, clave, valor) VALUES (%s, %s, %s)", (u["id"], CLAVE_TEMA, tema))
+    return jsonify({"tema": tema})

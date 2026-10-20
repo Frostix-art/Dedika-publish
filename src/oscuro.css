@@ -1,0 +1,64 @@
+/* Modo oscuro de toda la app, con la paleta de Gemini (la misma de la pantalla de Gemini):
+   fondo #17161a, panel #1f1e24, burbuja #27262d, borde #34333b, texto #ececf1, suave #9d9da8, acento #8ab4f8.
+   Se activa con la clase "oscuro" en <html> (src/tema.js). Va sin capa, asi que gana a las utilidades de Tailwind. */
+html.oscuro {
+  --color-bg: #17161a;
+  --color-canvas: #17161a;
+  --color-ink: #ececf1;
+  --color-navy: #ececf1;
+  --color-line: #5a5964;
+  --color-soft: #34333b;
+  --color-edge: #34333b;
+  --color-muted: #9d9da8;
+  --color-slate: #9d9da8;
+  --color-brand: #8ab4f8;
+  --color-brand-ink: #aecbfa;
+  --color-brand-soft: #27262d;
+  --color-ok: #81c995;
+  --color-good: #81c995;
+  --color-good-soft: #1f2e25;
+  --color-warn: #fdd663;
+  --color-rec: #f28b82;
+}
+html.oscuro ::selection { background: #8ab4f8; color: #17161a; }
+
+/* Superficies blancas y negras. */
+html.oscuro .bg-white, html.oscuro .hover\:bg-white:hover { background-color: #1f1e24; }
+html.oscuro .bg-white\/60, html.oscuro .bg-white\/80 { background-color: rgb(31 30 36 / .8); }
+html.oscuro .to-white { --tw-gradient-to: #1f1e24; }
+html.oscuro .border-white\/30 { border-color: rgb(255 255 255 / .18); }
+html.oscuro .text-black, html.oscuro .hover\:text-black:hover { color: #ececf1; }
+html.oscuro .border-black, html.oscuro .hover\:border-black:hover { border-color: #5a5964; }
+html.oscuro .ring-black { --tw-ring-color: #8ab4f8; }
+/* Botones negros con letra blanca: pasan a claros con letra oscura. */
+html.oscuro .bg-black, html.oscuro .hover\:bg-black:hover, html.oscuro .hover\:bg-\[\#222\]:hover { background-color: #ececf1; color: #17161a; }
+html.oscuro .hover\:bg-black:hover, html.oscuro .hover\:bg-\[\#222\]:hover { background-color: #ffffff; }
+html.oscuro .hover\:text-white:hover { color: #ffffff; }
+html.oscuro .bg-black\/30 { background-color: rgb(0 0 0 / .6); }
+/* Botones de color de la marca: letra oscura sobre el azul de Gemini. */
+html.oscuro .bg-brand { color: #17161a; }
+
+/* Textos grises y de color. */
+html.oscuro .text-\[\#333\] { color: #d6d6dd; }
+html.oscuro .text-\[\#9a9a9a\], html.oscuro .text-\[\#b5b5b5\] { color: #9d9da8; }
+html.oscuro .text-\[\#4a4c78\], html.oscuro .text-\[\#4337b8\] { color: #aecbfa; }
+html.oscuro .text-\[\#d93025\], html.oscuro .hover\:text-\[\#d93025\]:hover, html.oscuro .text-\[\#e0476e\] { color: #f28b82; }
+html.oscuro .text-\[\#136d4a\], html.oscuro .text-\[\#188038\] { color: #81c995; }
+html.oscuro .text-\[\#7a4a00\], html.oscuro .text-\[\#9a5b00\], html.oscuro .text-\[\#b36b00\], html.oscuro .text-\[\#e37400\], html.oscuro .text-\[\#e8a317\] { color: #fdd663; }
+
+/* Fondos claros: pasan al gris de las burbujas de Gemini. */
+html.oscuro .bg-\[\#f1f1f1\], html.oscuro .bg-\[\#f7f7f7\], html.oscuro .bg-\[\#e9e9e9\],
+html.oscuro .bg-\[\#e2dffd\], html.oscuro .hover\:bg-\[\#e2dffd\]:hover, html.oscuro .bg-\[\#edeafe\],
+html.oscuro .bg-\[\#f4f3ff\], html.oscuro .bg-\[\#f6f5ff\], html.oscuro .bg-\[\#c4c5d8\] { background-color: #27262d; }
+html.oscuro .from-\[\#efeefe\], html.oscuro .via-\[\#f5f4ff\] { --tw-gradient-from: #27262d; --tw-gradient-via: #1f1e24; }
+/* Avisos: rojo, ambar y verde apagados. */
+html.oscuro .bg-\[\#fff5f6\], html.oscuro .bg-\[\#fde7ee\], html.oscuro .hover\:bg-\[\#ffe9ec\]:hover { background-color: #3a2326; }
+html.oscuro .border-\[\#fbd9de\] { border-color: #5c3338; }
+html.oscuro .bg-\[\#fff2d9\], html.oscuro .bg-\[\#ffe9c7\], html.oscuro .bg-\[\#fff3d6\], html.oscuro .bg-\[\#fff1d6\], html.oscuro .bg-\[\#fff8e8\] { background-color: #3a3120; }
+html.oscuro .border-\[\#ffe2ad\] { border-color: #5c4b24; }
+html.oscuro .border-\[\#cfeedd\] { border-color: #2f4a39; }
+html.oscuro .border-\[\#d93025\] { border-color: #f28b82; }
+
+/* Campos de formulario y barras de desplazamiento. */
+html.oscuro input, html.oscuro textarea, html.oscuro select { color-scheme: dark; }
+html.oscuro input::placeholder, html.oscuro textarea::placeholder { color: #9d9da8; }

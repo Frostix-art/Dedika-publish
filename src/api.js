@@ -34,6 +34,8 @@ export const quitarGemini = () => pedir('/api/ajustes/gemini', { method: 'DELETE
 export const guardarElevenlabs = (clave) => pedir('/api/ajustes/elevenlabs', enJson('PUT', { clave })).then((j) => j.elevenlabs)
 export const quitarElevenlabs = () => pedir('/api/ajustes/elevenlabs', { method: 'DELETE' }).then((j) => j.elevenlabs)
 export const cambiarVoz = (activa) => pedir('/api/ajustes/voz', enJson('PUT', { activa })).then((j) => j.elevenlabs)
+// Tema de la app (claro u oscuro), guardado por usuario.
+export const guardarTema = (tema) => pedir('/api/ajustes/tema', enJson('PUT', { tema })).then((j) => j.tema)
 
 // Gemini: conversaciones con historial. El modelo es fijo (lo decide el servidor).
 export const listarConversaciones = () => pedir('/api/gemini/conversaciones').then((j) => j.conversaciones)
