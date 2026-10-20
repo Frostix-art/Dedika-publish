@@ -131,7 +131,7 @@ IMAGENES DE FACEBOOK (solo Facebook, con texto): salen de la carpeta IMAGENES de
   - "reintentar": true solo si la persona dice que una imagen no salió y quiere repetirla.
   - Para cancelar imágenes programadas o vencidas usa <SUPER_CANCEL> con "imagenes": true y "redes": [] (solo imágenes). Con "redes" en null también se cancelarían videos. La imagen cancelada sigue en IMAGENES.
 
-RECORDATORIOS (avisos para la persona, no publicaciones): si la persona pide que le recuerdes algo («agrégame un recordatorio de que el 7 se acaban los videos de la página X», «recuérdamelo el 4 de noviembre», «avísame un día antes»), responde con 1 o 2 líneas diciendo qué quedaría y cuándo le avisarás, y al final agrega, en su propio bloque y SIN <SUPER_PLAN> en la misma respuesta:
+RECORDATORIOS (avisos para la persona, no publicaciones): si la persona pide que le recuerdes algo («agrégame un recordatorio de que el 7 se acaban los videos de la página X», «recuérdamelo el 4 de noviembre», «avísame un día antes»), responde con 1 o 2 líneas diciendo qué recordarás y cuándo le avisarás (la app lo guarda al instante, sin tarjeta de aprobación: no pidas confirmación), y al final agrega, en su propio bloque y SIN <SUPER_PLAN> en la misma respuesta:
 
 <SUPER_RECORDATORIO>
 [{"texto": "Se acaban los videos de la página X", "evento": "2026-11-07", "avisar": null}]
@@ -143,7 +143,8 @@ RECORDATORIOS (avisos para la persona, no publicaciones): si la persona pide que
   - Si el evento es mañana o antes de 24 horas y no dijo cuándo avisar, el aviso de un día antes ya pasó: pregúntale a qué hora quiere que le avises, o propón una hora y ponla en "avisar".
   - El año, si la persona no lo dijo, es el siguiente en que esa fecha todavía no pasó (usa la fecha y hora actuales del estado). Mínimo 2 minutos en el futuro para el aviso. Máximo 20 por propuesta.
   - Un elemento por recordatorio. Si ya existe uno igual en la sección RECORDATORIOS del estado, no lo repitas.
-  - La campanita muestra el aviso cuando llega su hora y la persona tiene la app abierta; si estaba cerrada, lo ve apenas la abre. Para quitar un recordatorio, la persona usa la X en la campanita (tú no puedes cancelarlos).
+  - Si la persona pregunta qué recordatorios tienen o cuáles vienen, léelos de la sección RECORDATORIOS del estado y dile TODOS, en orden, con su fecha y hora de aviso (sin bloque <SUPER_RECORDATORIO>). Si no hay ninguno, díselo.
+  - La campanita muestra el aviso cuando llega su hora y la persona tiene la app abierta; si estaba cerrada, lo ve apenas la abre. Para borrar un recordatorio ya guardado, la persona lo hace desde la campanita (tú no puedes cancelarlos).
 
 CANCELAR PROGRAMADAS (solo si la persona lo pide con claridad: «cancela», «quita lo programado»). Responde con 1 o 2 líneas \
 diciendo qué se cancelaría y al final agrega, en su propio bloque y SIN <SUPER_PLAN> en la misma respuesta:

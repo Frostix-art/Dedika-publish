@@ -838,7 +838,28 @@ def interpretar(app, usuario_id, texto, zona=None):
     except Exception:  # noqa: BLE001  (una propuesta rara nunca debe tumbar el chat)
         app.logger.exception("No pude preparar la propuesta de Gema")
         return (resp + "\n\n⚠ No pude preparar la propuesta ahora. No se hizo nada.").strip(), None
+    if plan and plan["tipo"] == "recordar":      # un recordatorio no publica nada: se guarda directo, sin tarjeta de aprobación
+        return _guardar_recordatorios(app, resp, plan, aviso), None
     return ((resp + "\n\n" + aviso).strip() if aviso else resp), plan
+
+
+def _guardar_recordatorios(app, resp, plan, aviso):
+    hechos, fallos = [], 0
+    for p in plan["pasos"]:
+        try:
+            _ejecutar_recordar(app, p)
+            hechos.append("✓ «%s»: te aviso el %s" % (_corto(p["texto"], 60), p["cuando"][:16].replace("T", " a las ")))
+        except Exception:  # noqa: BLE001  (un recordatorio que falla no debe tumbar el chat)
+            app.logger.exception("No pude guardar un recordatorio")
+            fallos += 1
+    partes = [resp] if resp else []
+    if hechos:
+        partes.append("Recordatorio guardado. Sale en la campanita a su hora:\n" + "\n".join(hechos))
+    if fallos:
+        partes.append("⚠ No pude guardar %d recordatorio(s). Pídemelo de nuevo." % fallos)
+    if aviso:
+        partes.append(aviso)
+    return "\n\n".join(partes).strip()
 
 
 # ---------------------------------------------------------------- guardar y mostrar la tarjeta

@@ -72,7 +72,7 @@ def _ahora(cfg):
     return tp._iso(tp._now(cfg))
 
 
-def lineas_estado(app, usuario_id, zona=None, tope=15):
+def lineas_estado(app, usuario_id, zona=None, tope=60):
     """Texto para el estado que lee Gemini: los recordatorios que la persona tiene pendientes (para no duplicarlos)."""
     db, cfg = app.config["DB"], app.config["DK"]
     tz = gema.zona_de(zona)

@@ -49,30 +49,34 @@ class PruebasRecordatorios(unittest.TestCase):
                     (rid, uid, texto, evento, avisar, estado, "2026-01-01T00:00:00Z"))
         return rid
 
-    # ------------------------------------------------------------------ proponer: sin decir cuándo, un día antes
-    def test_sin_decir_cuando_avisa_un_dia_antes_a_las_9_y_no_guarda_nada(self):
+    # ------------------------------------------------------------------ se guardan directo, sin tarjeta de aprobación
+    def guardados(self):
+        return self.db.run("SELECT * FROM recordatorios ORDER BY avisar_para")
+
+    def test_sin_decir_cuando_avisa_un_dia_antes_a_las_9_y_se_guarda_sin_aprobacion(self):
         c, gid, conv = self.listo()
         m = self.proponer(c, conv, [rec()])
-        paso = m["plan"]["pasos"][0]
-        self.assertEqual((m["plan"]["tipo"], paso["accion"], paso["cuando"], paso["evento"], paso["por_defecto"]),
-                         ("recordar", "recordar", "2099-11-06T09:00:00", "2099-11-07", True))
-        self.assertNotIn("usuario_id", paso)                      # la tarjeta no muestra datos internos
-        self.assertEqual(self.db.run("SELECT * FROM recordatorios"), [])
+        self.assertIsNone(m.get("plan"))                                # no hay tarjeta que aprobar
+        self.assertIn("Recordatorio guardado", m["texto"])
+        (r,) = self.guardados()
+        self.assertEqual((r["texto"], r["evento_para"], r["estado"], r["avisar_para"][:16]),
+                         ("Se acaban los videos de la página X", "2099-11-07", "pendiente", "2099-11-06T09:00"))
 
     def test_evento_con_hora_avisa_un_dia_antes_a_la_misma_hora(self):
         c, gid, conv = self.listo()
-        paso = self.proponer(c, conv, [rec(evento="2099-11-07T18:30:00")])["plan"]["pasos"][0]
-        self.assertEqual(paso["cuando"], "2099-11-06T18:30:00")
+        self.proponer(c, conv, [rec(evento="2099-11-07T18:30:00")])
+        self.assertEqual(self.guardados()[0]["avisar_para"][:16], "2099-11-06T18:30")
 
     def test_fecha_pedida_sin_hora_avisa_ese_dia_a_las_9_y_sin_evento(self):
         c, gid, conv = self.listo()
-        paso = self.proponer(c, conv, [rec(evento=None, avisar="2099-11-04")])["plan"]["pasos"][0]
-        self.assertEqual((paso["cuando"], paso["evento"], paso["por_defecto"]), ("2099-11-04T09:00:00", None, False))
+        self.proponer(c, conv, [rec(evento=None, avisar="2099-11-04")])
+        r = self.guardados()[0]
+        self.assertEqual((r["avisar_para"][:16], r["evento_para"]), ("2099-11-04T09:00", None))
 
     def test_aviso_que_dijo_la_persona_manda_sobre_el_de_un_dia_antes(self):
         c, gid, conv = self.listo()
-        paso = self.proponer(c, conv, [rec(avisar="2099-11-04T15:20:00")])["plan"]["pasos"][0]
-        self.assertEqual((paso["cuando"], paso["por_defecto"]), ("2099-11-04T15:20:00", False))
+        self.proponer(c, conv, [rec(avisar="2099-11-04T15:20:00")])
+        self.assertEqual(self.guardados()[0]["avisar_para"][:16], "2099-11-04T15:20")
 
     def test_se_descarta_lo_que_no_se_puede_avisar(self):
         c, gid, conv = self.listo()
@@ -81,33 +85,24 @@ class PruebasRecordatorios(unittest.TestCase):
         self.assertIsNone(m.get("plan"))
         self.assertIn("un día antes ya pasó", m["texto"])
         m = self.proponer(c, conv, [rec(evento=None, avisar=None)])
-        self.assertIsNone(m.get("plan"))
         self.assertIn("falta la fecha del evento", m["texto"])
         m = self.proponer(c, conv, [rec(avisar="2000-01-01T10:00:00")])
-        self.assertIsNone(m.get("plan"))
         self.assertIn("ya pasó", m["texto"])
-        m = self.proponer(c, conv, [rec(texto="")])
-        self.assertIsNone(m.get("plan"))
-        self.assertEqual(self.db.run("SELECT * FROM recordatorios"), [])
+        self.proponer(c, conv, [rec(texto="")])
+        self.assertEqual(self.guardados(), [])
 
-    # ------------------------------------------------------------------ confirmar y la campanita
-    def test_confirmar_guarda_y_no_sale_en_la_campanita_hasta_su_hora(self):
+    def test_no_sale_en_la_campanita_hasta_su_hora(self):
         c, gid, conv = self.listo()
-        plan = self.confirmar(c, self.proponer(c, conv, [rec()])["plan"])
-        self.assertEqual((plan["estado"], plan["pasos"][0]["estado"]), ("terminado", "ok"))
+        self.proponer(c, conv, [rec()])
         j = self.lista(c)
         self.assertEqual((j["sin_leer"], j["avisos"]), (0, []))          # los que van a vencer no se muestran
         self.assertNotIn("proximos", j)
-        (r,) = self.db.run("SELECT * FROM recordatorios")
-        self.assertEqual((r["texto"], r["evento_para"], r["estado"]), ("Se acaban los videos de la página X", "2099-11-07", "pendiente"))
-        self.assertEqual(r["avisar_para"][:16], "2099-11-06T09:00")
 
-    def test_confirmar_dos_veces_el_mismo_recordatorio_no_se_duplica(self):
+    def test_pedir_dos_veces_el_mismo_recordatorio_no_se_duplica(self):
         c, gid, conv = self.listo()
-        self.confirmar(c, self.proponer(c, conv, [rec()])["plan"])
-        plan = self.confirmar(c, self.proponer(c, conv, [rec()])["plan"])
-        self.assertIn("Ya lo tenías", plan["pasos"][0]["mensaje"])
-        self.assertEqual(len(self.db.run("SELECT * FROM recordatorios")), 1)
+        self.proponer(c, conv, [rec()])
+        self.proponer(c, conv, [rec()])
+        self.assertEqual(len(self.guardados()), 1)
 
     def test_a_su_hora_es_un_aviso_sin_leer_y_se_marca_leido(self):
         c, gid, conv = self.listo()
