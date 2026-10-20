@@ -18,6 +18,7 @@ const BOTON = 'inline-flex h-9 items-center rounded-full px-4 text-[12px] font-m
 
 function etiqueta(p) {
   if (p.accion === 'marcar') return `${RED[p.red] || p.red} · ${p.archivo}`
+  if (p.tipo === 'imagen') return `Facebook · imagen · ${p.archivo}`
   if (p.tipo === 'historia') return `Facebook · historia · ${p.archivo}`
   return `${RED[p.red] || p.red} · ${p.archivo}`
 }

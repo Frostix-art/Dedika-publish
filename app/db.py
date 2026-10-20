@@ -207,6 +207,25 @@ ESQUEMA = (
     )""",
     "CREATE INDEX IF NOT EXISTS facebook_historias_grupo ON facebook_historias (grupo_id, programada_para)",
     "CREATE INDEX IF NOT EXISTS facebook_historias_estado ON facebook_historias (estado, programada_para)",
+    # Imagenes de Facebook (foto con texto) de la carpeta IMAGENES. Solo van en Facebook: al publicarse la imagen pasa de IMAGENES a
+    # YA PUBLICADOS. estado: programado | subiendo | publicado | fallido | sin_confirmar | vencido | cancelado
+    """CREATE TABLE IF NOT EXISTS facebook_imagenes (
+        id TEXT PRIMARY KEY,
+        grupo_id TEXT NOT NULL REFERENCES grupos(id) ON DELETE CASCADE,
+        archivo_id TEXT NOT NULL,
+        archivo TEXT NOT NULL,
+        descripcion TEXT,
+        programada_para TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        mensaje TEXT,
+        post_id TEXT,
+        url TEXT,
+        creada TEXT NOT NULL,
+        actualizada TEXT NOT NULL,
+        publicada TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS facebook_imagenes_grupo ON facebook_imagenes (grupo_id, programada_para)",
+    "CREATE INDEX IF NOT EXISTS facebook_imagenes_estado ON facebook_imagenes (estado, programada_para)",
     # En que redes ya salio cada video (facebook, youtube, tiktok). El video solo pasa a YA PUBLICADOS cuando salio en TODAS
     # las redes de video de su grupo. Lo marca cada publicador al terminar, o la persona a mano.
     """CREATE TABLE IF NOT EXISTS video_publicado (

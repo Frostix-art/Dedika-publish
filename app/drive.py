@@ -35,6 +35,7 @@ CARPETA = "application/vnd.google-apps.folder"
 RAIZ = "DEDIKA APP"
 PUBLICADOS = "YA PUBLICADOS"
 BANCO_HISTORIAS = "BANCO DE HISTORIAS"
+IMAGENES = "IMAGENES"
 MAX_NOMBRE = 200
 MAX_BYTES = 10 * 1024 ** 3        # tope por archivo
 MAX_ARBOL = 12                    # niveles de carpetas que se recorren hacia arriba
@@ -341,6 +342,7 @@ def retorno():
         raiz = _buscar_o_crear(tok["access_token"], RAIZ, "root")
         publicados = _buscar_o_crear(tok["access_token"], PUBLICADOS, raiz)
         _buscar_o_crear(tok["access_token"], BANCO_HISTORIAS, raiz)   # el banco de historias nace con el Drive, no a mano
+        _buscar_o_crear(tok["access_token"], IMAGENES, raiz)          # igual la carpeta IMAGENES (fotos para Facebook)
         foto = _foto_con_token(tok["access_token"])
     except DriveError as e:
         print(f"[drive] no se pudieron preparar las carpetas: {e.mensaje}")

@@ -1,6 +1,6 @@
 """Calendario: todo lo programado y publicado desde la app, de todos los grupos de la persona, en un solo lugar.
 
-Solo lee (TikTok, YouTube, Reels y historias de Facebook). La programacion en si se hace en cada red o con Gema.
+Solo lee (TikTok, YouTube, Reels, historias e imagenes de Facebook). La programacion en si se hace en cada red o con Gema.
 Estados que se muestran: programada (programado, subiendo, publicando), publicada y con problema (fallido, vencido,
 sin_confirmar). Lo cancelado no aparece. Las horas son las locales de las programaciones (APP_TZ).
 """
@@ -21,7 +21,8 @@ FUENTES = (
     ("tiktok", "tiktok_posts", False),
     ("youtube", "youtube_posts", False),
     ("facebook", "facebook_posts", False),
-    ("facebook", "facebook_historias", True),
+    ("facebook", "facebook_historias", "historia"),
+    ("facebook", "facebook_imagenes", "imagen"),
 )
 PROGRAMADA = ("programado", "subiendo", "publicando")
 PUBLICADA = ("publicado",)
@@ -48,11 +49,11 @@ def _titulo(archivo):
     return " ".join(nombre.replace("_", " ").split()) or "Sin t\u00edtulo"
 
 
-def _fila(red, historia, f):
+def _fila(red, tipo, f):
     estado = _estado(f["estado"])
     if estado is None:
         return None
-    return {"id": f["id"], "grupo_id": f["grupo_id"], "red": red, "historia": historia, "archivo_id": f["archivo_id"],
+    return {"id": f["id"], "grupo_id": f["grupo_id"], "red": red, "historia": tipo == "historia", "imagen": tipo == "imagen", "archivo_id": f["archivo_id"],
             "titulo": _titulo(f["archivo"]), "cuando": f["programada_para"], "estado": estado}
 
 
@@ -77,10 +78,10 @@ def leer():
 
     publicaciones, resumen, futuras = [], {"programadas": 0, "publicadas": 0, "problemas": 0}, []
     ahora = tp._iso(tp._now(current_app.config["DK"]))
-    for red, tabla, historia in FUENTES:
+    for red, tabla, tipo in FUENTES:
         for f in db.run("SELECT %s FROM %s WHERE %s AND programada_para >= %%s AND programada_para < %%s ORDER BY programada_para" % (cols, tabla, propios),
                         (uid, ini, fin)):
-            fila = _fila(red, historia, f)
+            fila = _fila(red, tipo, f)
             if fila:
                 publicaciones.append(fila)
         for f in db.run("SELECT estado, COUNT(*) AS n FROM %s WHERE %s GROUP BY estado" % (tabla, propios), (uid,)):
@@ -89,7 +90,7 @@ def leer():
                 resumen[{"programada": "programadas", "publicada": "publicadas", "problema": "problemas"}[e]] += f["n"]
         for f in db.run("SELECT %s FROM %s WHERE %s AND estado IN ('programado', 'subiendo', 'publicando') AND programada_para >= %%s "
                         "ORDER BY programada_para LIMIT %d" % (cols, tabla, propios, MAX_PROXIMAS), (uid, ahora)):
-            futuras.append(_fila(red, historia, f))
+            futuras.append(_fila(red, tipo, f))
     publicaciones.sort(key=lambda p: (p["cuando"], p["grupo_id"], p["red"]))
     futuras.sort(key=lambda p: (p["cuando"], p["grupo_id"], p["red"]))
     return jsonify({"publicaciones": publicaciones, "resumen": resumen, "proximas": futuras[:MAX_PROXIMAS]})

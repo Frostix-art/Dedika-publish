@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, jsonify, request
 
-from . import drive, facebook_historias as fbh, facebook_publicar as fbp, gema, publicados, tiktok_publicar as tp, youtube_publicar as yt
+from . import drive, facebook_historias as fbh, facebook_imagenes as fbi, facebook_publicar as fbp, gema, publicados, tiktok_publicar as tp, youtube_publicar as yt
 from .auth import current_user
 from .db import ahora, nuevo_id
 
@@ -32,12 +32,14 @@ CADUCA_HORAS = 24            # un plan viejo no se confirma: el estado de las cu
 VIDEOS_EN_CONTEXTO = 40      # por grupo, en el estado que lee Gemini (cuida el cupo gratis)
 GRUPOS_EN_CONTEXTO = 8
 HISTORIAS_EN_CONTEXTO = 15   # clips libres del banco que se nombran en el estado
+IMAGENES_EN_CONTEXTO = 15    # imagenes libres de IMAGENES que se nombran en el estado
 MINUTOS_MIN = 2              # igual que tiktok_publicar.programar
 RE_PLAN = re.compile(r"<SUPER_PLAN>(.*?)</SUPER_PLAN>", re.DOTALL)
 RE_CANCEL = re.compile(r"<SUPER_CANCEL>(.*?)</SUPER_CANCEL>", re.DOTALL)
 RE_MARK = re.compile(r"<SUPER_MARK>(.*?)</SUPER_MARK>", re.DOTALL)
 RE_HIST = re.compile(r"<SUPER_HISTORIA>(.*?)</SUPER_HISTORIA>", re.DOTALL)
-RE_SUELTA = re.compile(r"</?SUPER_(?:PLAN|CANCEL|MARK|HISTORIA)>")
+RE_IMAG = re.compile(r"<SUPER_IMAGEN>(.*?)</SUPER_IMAGEN>", re.DOTALL)
+RE_SUELTA = re.compile(r"</?SUPER_(?:PLAN|CANCEL|MARK|HISTORIA|IMAGEN)>")
 NOMBRES = publicados.NOMBRES
 
 
@@ -61,6 +63,16 @@ def _sin_ext(nombre):
 
 def _clave_arch(nombre):
     return _norm(_sin_ext(nombre))
+
+
+def _clave_img(nombre):
+    """Nombre de una imagen sin carpeta ni extension, normalizado: «Foto 1.JPG» y «foto 1» son la misma."""
+    n = str(nombre or "").replace("\\", "/").split("/")[-1].strip()
+    for e in fbi.EXT_IMAGEN:
+        if n.lower().endswith(e):
+            n = n[: -len(e)]
+            break
+    return _norm(n)
 
 
 def _natural(texto):
@@ -110,6 +122,7 @@ class _Ctx:
         self.problemas = []
         self._videos = {}
         self._bancos = {}
+        self._imagenes = {}
 
     def grupo(self, nombre):
         """(grupo, None) o (None, motivo). Sin nombre solo vale si la persona tiene un único grupo."""
@@ -155,6 +168,20 @@ class _Ctx:
             else:
                 self._bancos[g["id"]] = (clips, None)
         return self._bancos[g["id"]]
+
+    def imagenes(self, g):
+        """([{id, nombre}], None) con las imagenes de la carpeta IMAGENES del grupo (en orden natural), o (None, motivo)."""
+        if g["id"] not in self._imagenes:
+            fotos, _creada, falla = fbi.carpeta(self.app, g["id"], crear=True)   # Drives conectados antes: se repone la carpeta
+            if falla:
+                self._imagenes[g["id"]] = (None, falla)
+            elif fotos is None:
+                self._imagenes[g["id"]] = (None, "no tiene la carpeta IMAGENES en su Drive")
+            elif not fotos:
+                self._imagenes[g["id"]] = (None, "IMAGENES está vacía")
+            else:
+                self._imagenes[g["id"]] = (sorted(fotos, key=lambda f: _natural(f["nombre"])), None)
+        return self._imagenes[g["id"]]
 
 
 # ---------------------------------------------------------------- publicar: un validador y un ejecutor por red
@@ -446,6 +473,111 @@ def _cancelables_historias(ctx, grupos, desde, hasta, archivos):
     return out
 
 
+# ---------------------------------------------------------------- imagenes de Facebook (de la carpeta IMAGENES, con texto)
+def _plan_imagen(ctx, raw):
+    if not isinstance(raw, list) or not raw:
+        return None, None
+    if len(raw) > MAX_PUBLICAR:
+        return None, "⚠ Cancelé la propuesta: trae %d imágenes y el máximo es %d. No se preparó nada. Pídela por partes." % (len(raw), MAX_PUBLICAR)
+    pasos, tomadas = [], set()
+    for it in raw:
+        if not isinstance(it, dict):
+            ctx.problemas.append("un elemento de la propuesta no es válido")
+            continue
+        g, motivo = ctx.grupo(it.get("grupo"))
+        if not g:
+            ctx.problemas.append(motivo)
+            continue
+        nombre = "imagen de Facebook (%s)" % _corto(g["nombre"])
+        c = ctx.db.uno("SELECT estado FROM facebook_cuentas WHERE grupo_id = %s", (g["id"],))
+        if not c:
+            ctx.problemas.append("%s: el grupo no tiene Facebook conectado" % nombre)
+            continue
+        if c["estado"] != "conectado":
+            ctx.problemas.append("%s: la página necesita volver a conectarse (pulsa Probar en la pantalla de Facebook)" % nombre)
+            continue
+        fotos, motivo = ctx.imagenes(g)
+        if fotos is None:
+            ctx.problemas.append("%s: %s" % (nombre, motivo))
+            continue
+        forzar = bool(it.get("reintentar"))
+        usadas = fbi.en_uso(ctx.db, g["id"]) | {i for (gid, i) in tomadas if gid == g["id"]}
+        pedido = it.get("archivo")
+        if pedido:
+            n = _clave_img(pedido)
+            foto = next((k for k in fotos if n and _clave_img(k["nombre"]) == n), None)
+            if not foto:
+                ctx.problemas.append("«%s» no está en IMAGENES de %s (puede que ya esté en YA PUBLICADOS o que el nombre no coincida)"
+                                     % (_corto(pedido), _corto(g["nombre"])))
+                continue
+            if foto["id"] in usadas and not forzar:
+                ctx.problemas.append("«%s» ya salió o ya está programada en Facebook (si quieres repetirla, pídeme reintentar)" % _corto(foto["nombre"]))
+                continue
+        else:
+            libres = [k for k in fotos if k["id"] not in usadas]
+            if not libres:
+                ctx.problemas.append("%s: no quedan imágenes libres en IMAGENES (todas están programadas o ya salieron)" % nombre)
+                continue
+            foto = libres[0]
+        desc = str(it.get("description") or it.get("descripcion") or it.get("caption") or "").strip()
+        if len(desc) > fbp.DESC_MAX:
+            ctx.problemas.append("«%s»: el texto pasa de %d caracteres" % (_corto(foto["nombre"]), fbp.DESC_MAX))
+            continue
+        ahora_local = tp._now(ctx.cfg)
+        if it.get("mode") == "now":
+            iso, dt = None, ahora_local
+        else:
+            if not it.get("scheduled_at"):
+                ctx.problemas.append("«%s»: falta la hora de publicación" % _corto(foto["nombre"]))
+                continue
+            try:
+                iso, dt = _hora(ctx.cfg, ctx.tz, it.get("scheduled_at"))
+            except (TypeError, ValueError):
+                ctx.problemas.append("«%s»: la hora no es válida" % _corto(foto["nombre"]))
+                continue
+            if dt < ahora_local + timedelta(minutes=MINUTOS_MIN):
+                ctx.problemas.append("«%s»: la hora ya pasó o está a menos de %d minutos" % (_corto(foto["nombre"]), MINUTOS_MIN))
+                continue
+        tomadas.add((g["id"], foto["id"]))
+        pasos.append(dict(id="p%d" % (len(pasos) + 1), accion="publicar", red="facebook", tipo="imagen", texto=desc, cuando=iso,
+                          forzar=forzar, grupo_id=g["id"], grupo=g["nombre"], archivo_id=foto["id"], archivo=foto["nombre"],
+                          estado="pendiente", mensaje=None))
+    if not pasos:
+        return None, _aviso(ctx, "No pude preparar ninguna imagen.")
+    return {"tipo": "publicar", "resumen": "%d imagen(es) de Facebook, de la carpeta IMAGENES (al salir pasan a YA PUBLICADOS)" % len(pasos),
+            "pasos": pasos}, _aviso(ctx)
+
+
+def _ejecutar_imagen(app, p):
+    pid, error = fbi.programar(app, p["grupo_id"], p["archivo_id"], p["archivo"], p.get("texto") or "", p.get("cuando") or None,
+                               forzar=bool(p.get("forzar")))
+    if error:
+        return False, error
+    p["post_id"] = pid
+    if p.get("cuando"):
+        return True, "Programada. Sale sola a su hora (la app debe estar en línea) y entonces pasa a YA PUBLICADOS."
+    return True, "Subiendo la imagen a Facebook ahora."
+
+
+def _cancelables_imagenes(ctx, grupos, desde, hasta, archivos):
+    if not grupos:
+        return []
+    ids = [g["id"] for g in grupos]
+    nombres = {g["id"]: g["nombre"] for g in grupos}
+    filas = ctx.db.run("SELECT * FROM facebook_imagenes WHERE grupo_id IN (" + ",".join(["%s"] * len(ids)) + ") "
+                       "AND estado IN ('programado', 'vencido') ORDER BY programada_para", ids)
+    claves = {_clave_img(a) for a in archivos}
+    out = []
+    for p in filas:
+        dia = str(p["programada_para"])[:10]
+        if (desde and dia < desde) or (hasta and dia > hasta) or (claves and _clave_img(p["archivo"]) not in claves):
+            continue
+        out.append(dict(accion="cancelar", red="facebook", tipo="imagen", grupo_id=p["grupo_id"], grupo=nombres[p["grupo_id"]],
+                        archivo_id=p["archivo_id"], archivo=p["archivo"], post_id=p["id"],
+                        cuando=_a_zona(ctx.cfg, ctx.tz, p["programada_para"]), estado="pendiente", mensaje=None))
+    return out
+
+
 # ---------------------------------------------------------------- cancelar
 def _grupos_filtro(ctx, nombre):
     if nombre in (None, "", "null"):
@@ -526,17 +658,20 @@ def _plan_cancelar(ctx, raw):
     if e1 or e2:
         return None, "⚠ No cancelé nada: " + (e1 or e2) + "."
     quiere_hist = raw.get("historias") is True
-    if quiere_hist and raw.get("redes") == []:
-        redes = []      # solo historias
+    quiere_img = raw.get("imagenes") is True
+    if (quiere_hist or quiere_img) and raw.get("redes") == []:
+        redes = []      # solo historias o imagenes
     else:
         pedidas = [r for r in (raw.get("redes") or list(CANCELABLES)) if r in publicados.REDES_VIDEO]
         redes = [r for r in pedidas if r in CANCELABLES]
-    if not redes and not quiere_hist:
+    if not redes and not (quiere_hist or quiere_img):
         return None, "⚠ Por ahora solo puedo cancelar programadas de TikTok, YouTube y Facebook. No cancelé nada."
     archivos = [a for a in (raw.get("archivos") or []) if isinstance(a, str)]
     items = [it for r in redes for it in CANCELABLES[r](ctx, grupos, desde, hasta, archivos)]
     if quiere_hist:
         items += _cancelables_historias(ctx, grupos, desde, hasta, archivos)
+    if quiere_img:
+        items += _cancelables_imagenes(ctx, grupos, desde, hasta, archivos)
     if not items:
         return None, "No encontré nada programado con ese filtro. No cancelé nada."
     if len(items) > MAX_CANCELAR:
@@ -603,6 +738,7 @@ def interpretar(app, usuario_id, texto, zona=None):
     Como en la app anterior, si vienen varios gana el plan, luego cancelar y por último marcar."""
     resp, crudo_plan = _sacar(RE_PLAN, texto)
     resp, crudo_hist = _sacar(RE_HIST, resp)
+    resp, crudo_img = _sacar(RE_IMAG, resp)
     resp, crudo_cancel = _sacar(RE_CANCEL, resp)
     resp, crudo_mark = _sacar(RE_MARK, resp)
     resp = RE_SUELTA.sub("", resp).strip()
@@ -610,6 +746,8 @@ def interpretar(app, usuario_id, texto, zona=None):
         tipo, crudo, hacer = "plan", crudo_plan, _plan_publicar
     elif crudo_hist is not None:
         tipo, crudo, hacer = "historia", crudo_hist, _plan_historia
+    elif crudo_img is not None:
+        tipo, crudo, hacer = "imagen", crudo_img, _plan_imagen
     elif crudo_cancel is not None:
         tipo, crudo, hacer = "cancelar", crudo_cancel, _plan_cancelar
     elif crudo_mark is not None:
@@ -655,7 +793,7 @@ def _vivo(db, p):
     corre en segundo plano y puede seguir subiendo, haber salido o haber fallado. Se lee de la tabla de cada red."""
     if p.get("accion") != "publicar" or p.get("estado") != "ok" or not p.get("post_id"):
         return None
-    tabla = "facebook_historias" if p.get("tipo") == "historia" else TABLAS_VIVAS.get(p.get("red"))
+    tabla = {"historia": "facebook_historias", "imagen": "facebook_imagenes"}.get(p.get("tipo")) or TABLAS_VIVAS.get(p.get("red"))
     if not tabla:
         return None
     try:
@@ -690,6 +828,8 @@ def borrar_de_conversacion(db, conversacion_id):
 def _ejecutar_publicar(app, p):
     if p.get("tipo") == "historia":
         return _ejecutar_historia(app, p)
+    if p.get("tipo") == "imagen":
+        return _ejecutar_imagen(app, p)
     adaptador = REDES_PLAN.get(p["red"])
     if not adaptador:
         return False, "%s todavía no se publica desde la app." % NOMBRES.get(p["red"], p["red"])
@@ -700,6 +840,10 @@ def _ejecutar_cancelar(app, p):
     if p.get("tipo") == "historia":
         if fbh.cancelar(app, p["post_id"], p["grupo_id"]):
             return True, "Cancelada. El clip queda libre otra vez en el banco."
+        return False, "Ya no se podía cancelar (puede que ya empezara a publicarse)."
+    if p.get("tipo") == "imagen":
+        if fbi.cancelar(app, p["post_id"], p["grupo_id"]):
+            return True, "Cancelada. La imagen sigue en IMAGENES."
         return False, "Ya no se podía cancelar (puede que ya empezara a publicarse)."
     if CANCELADORES[p["red"]](app, p["post_id"], p["grupo_id"]):
         return True, "Cancelado. El video sigue en DEDIKA APP."
@@ -893,6 +1037,24 @@ def texto_cola(app, usuario_id, zona=None):
                 lineas.append("  ◦ Historia %s, %s: %s%s" % (h["estado"].upper(), _corto(h["archivo"], 50),
                                                            _a_zona(cfg, tz, h["programada_para"]).replace("T", " "),
                                                            ". " + _corto(h["mensaje"], 100) if h["estado"] in ("vencido", "sin_confirmar", "fallido") else ""))
+        if db.uno("SELECT 1 AS hay FROM facebook_cuentas WHERE grupo_id = %s", (g["id"],)):
+            fotos, _creada, falla = fbi.carpeta(app, g["id"], crear=True)   # Drives conectados antes: se repone la carpeta
+            if falla:
+                lineas.append("Imágenes de Facebook de este grupo: " + falla + ".")
+            elif fotos is None:
+                lineas.append("Imágenes de Facebook de este grupo: todavía no tiene la carpeta IMAGENES en su Drive.")
+            else:
+                libres = sorted(fbi.disponibles(db, g["id"], fotos), key=lambda f: _natural(f["nombre"]))
+                lineas.append("Imágenes de Facebook de este grupo (solo Facebook, con texto; salen de IMAGENES y al publicarse pasan a YA PUBLICADOS): "
+                              "%d imagen(es) en la carpeta, %d libre(s)." % (len(fotos), len(libres)))
+                if libres:
+                    lineas.append("  Libres: " + ", ".join(_corto(k["nombre"], 40) for k in libres[:IMAGENES_EN_CONTEXTO])
+                                  + (" (y %d más)" % (len(libres) - IMAGENES_EN_CONTEXTO) if len(libres) > IMAGENES_EN_CONTEXTO else ""))
+            for h in db.run("SELECT * FROM facebook_imagenes WHERE grupo_id = %s AND estado IN ('programado', 'vencido', 'sin_confirmar', 'fallido') "
+                            "ORDER BY programada_para LIMIT 10", (g["id"],)):
+                lineas.append("  ◦ Imagen %s, %s: %s%s" % (h["estado"].upper(), _corto(h["archivo"], 50),
+                                                          _a_zona(cfg, tz, h["programada_para"]).replace("T", " "),
+                                                          ". " + _corto(h["mensaje"], 100) if h["estado"] in ("vencido", "sin_confirmar", "fallido") else ""))
         if db.uno("SELECT 1 AS hay FROM youtube_cuentas WHERE grupo_id = %s", (g["id"],)):
             cuota = yt.estado_cuota(app)
             lineas.append("YouTube de este grupo: sin límite por día en la cuenta; la cuota del proyecto hoy lleva %d de %d subidas." % (cuota["usadas"], cuota["max"]))

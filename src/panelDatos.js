@@ -31,10 +31,10 @@ export function actividadReciente(publicaciones, limite = 6) {
   const filas = new Map()
   for (const p of publicaciones || []) {
     if (!p || p.estado === 'programada') continue
-    const k = `${p.grupo_id}|${p.archivo_id}|${String(p.cuando).slice(0, 10)}|${p.historia ? 'h' : 'v'}`
+    const k = `${p.grupo_id}|${p.archivo_id}|${String(p.cuando).slice(0, 10)}|${p.historia ? 'h' : p.imagen ? 'i' : 'v'}`
     const x = filas.get(k)
     if (!x) {
-      filas.set(k, { key: k, grupo_id: p.grupo_id, titulo: p.historia ? `Historia · ${p.titulo}` : p.titulo, cuando: p.cuando, redes: [p.red], problema: p.estado === 'problema' })
+      filas.set(k, { key: k, grupo_id: p.grupo_id, titulo: p.historia ? `Historia · ${p.titulo}` : p.imagen ? `Imagen · ${p.titulo}` : p.titulo, cuando: p.cuando, redes: [p.red], problema: p.estado === 'problema' })
     } else {
       if (!x.redes.includes(p.red)) x.redes.push(p.red)
       if (p.cuando > x.cuando) x.cuando = p.cuando

@@ -67,6 +67,7 @@ class PruebasFacebookHistorias(unittest.TestCase):
         grande = {"size": str(len(VIDEO)), "contenido": VIDEO}
         self.drive.archivos.update({
             "BANCO": {"name": "BANCO DE HISTORIAS", "parents": ["ROOT"], "mimeType": drive.CARPETA},
+            "IMGS": {"name": "IMAGENES", "parents": ["ROOT"], "mimeType": drive.CARPETA},
             "H1": {"name": "clip 1.mp4", "parents": ["BANCO"], "mimeType": "video/mp4", **grande},
             "F1": {"name": "foto 1.jpg", "parents": ["BANCO"], "mimeType": "image/jpeg", **grande},
             "N1": {"name": "notas.txt", "parents": ["BANCO"], "mimeType": "text/plain", "size": "10"},

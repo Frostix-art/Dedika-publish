@@ -212,7 +212,7 @@ class PruebasDrive(unittest.TestCase):
         self.g.nuevo("Asi se hace Sal.mp4", sub, size=113)
         j = c.get(f"/api/drive/cuentas/{gid}/carpeta").get_json()
         self.assertEqual([x["nombre"] for x in j["ruta"]], ["DEDIKA APP"])
-        self.assertEqual(sorted(x["nombre"] for x in j["carpetas"]), ["ASI SE HACE", "BANCO DE HISTORIAS", "YA PUBLICADOS"])
+        self.assertEqual(sorted(x["nombre"] for x in j["carpetas"]), ["ASI SE HACE", "BANCO DE HISTORIAS", "IMAGENES", "YA PUBLICADOS"])
         j = c.get(f"/api/drive/cuentas/{gid}/carpeta", query_string={"id": sub}).get_json()
         self.assertEqual([x["nombre"] for x in j["ruta"]], ["DEDIKA APP", "ASI SE HACE"])
         self.assertEqual([(a["nombre"], a["tamano"]) for a in j["archivos"]], [("Asi se hace Sal.mp4", 113)])
