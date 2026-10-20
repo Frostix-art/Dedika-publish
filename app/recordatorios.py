@@ -1,8 +1,8 @@
 """Recordatorios de la persona, que maneja Gemini y se ven en la campanita de arriba.
 
 Cómo funciona:
-- Gemini propone un recordatorio (texto, fecha del evento y, si la persona lo dijo, cuándo avisar). La persona confirma la tarjeta
-  y entonces se guarda aquí (planes.py arma la propuesta y llama a `guardar`).
+- Gemini crea el recordatorio (texto, fecha del evento y, si la persona lo dijo, cuándo avisar) y se guarda al instante, sin tarjeta
+  de aprobación (planes.py lo prepara y llama a `guardar`). También puede borrarlos (`borrar`), uno por texto o todos.
 - Cada recordatorio tiene UNA hora de aviso (`avisar_para`, hora de la app, igual que las programaciones). Si la persona dijo
   «recuérdamelo el 4 de noviembre», esa es la hora de aviso. Si solo dio la fecha del evento y no dijo cuándo avisar, el aviso
   es un día antes (a la misma hora del evento, o a las 9:00 si el evento solo tiene fecha). Eso lo decide planes.py.
@@ -11,6 +11,7 @@ Cómo funciona:
 - Estados: pendiente (esperando su hora o ya avisado sin leer) | leido (ya visto: desaparece de la campanita) | archivado (la persona
   lo guardó: sigue debajo hasta que lo borre) | cancelado (borrado).
 """
+import unicodedata
 from datetime import datetime, timedelta
 
 from flask import Blueprint, current_app, jsonify, request
@@ -61,6 +62,27 @@ def guardar(app, usuario_id, texto, evento, avisar_iso):
     db.run("INSERT INTO recordatorios (id, usuario_id, texto, evento_para, avisar_para, estado, creado) VALUES (%s, %s, %s, %s, %s, %s, %s)",
            (rid, usuario_id, texto, ev, aviso, "pendiente", hora))
     return rid, False
+
+
+def _norm(s):
+    t = unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode().lower()
+    return " ".join(t.split())
+
+
+def borrar(app, usuario_id, todos=False, textos=None):
+    """Borra recordatorios de esta persona (pendientes, ya avisados sin leer y archivados). `todos` borra todos; `textos` borra los que
+    contengan alguno de esos textos (sin importar mayúsculas ni acentos). Devuelve los textos borrados."""
+    db = app.config["DB"]
+    claves = [k for k in (_norm(t) for t in (textos or []) if isinstance(t, str)) if k]
+    if not todos and not claves:
+        return []
+    filas = db.run("SELECT id, texto FROM recordatorios WHERE usuario_id = %s AND estado IN ('pendiente', 'archivado')", (usuario_id,))
+    borrados = []
+    for f in filas:
+        if todos or any(k in _norm(f["texto"]) for k in claves):
+            db.run("UPDATE recordatorios SET estado = 'cancelado' WHERE id = %s AND usuario_id = %s", (f["id"], usuario_id))
+            borrados.append(f["texto"])
+    return borrados
 
 
 def _publico(cfg, tz, f):

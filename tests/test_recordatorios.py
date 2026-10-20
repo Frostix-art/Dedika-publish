@@ -131,6 +131,39 @@ class PruebasRecordatorios(unittest.TestCase):
         self.assertEqual(c.delete(f"/api/recordatorios/{a}", headers=ORIGEN).status_code, 404)
         self.assertEqual(self.db.uno("SELECT estado FROM recordatorios WHERE id = %s", (futuro,))["estado"], "pendiente")
 
+    def borrar_json(self, **datos):
+        return "Listo.\n\n<SUPER_BORRAR_RECORDATORIO>\n" + json.dumps(datos) + "\n</SUPER_BORRAR_RECORDATORIO>"
+
+    def test_gemini_borra_por_texto_sin_aprobacion(self):
+        c, gid, conv = self.listo()
+        a = self.meter(self.uid(), "Se acaban los videos de la página X", "2099-11-06T09:00:00")
+        b = self.meter(self.uid(), "Renovar dominio", "2099-12-01T09:00:00")
+        m = self.decir(c, conv, self.borrar_json(todos=False, textos=["VIDEOS de la pagina x"]))     # sin importar mayúsculas ni acentos
+        self.assertIsNone(m.get("plan"))
+        self.assertIn("borrado", m["texto"])
+        self.assertNotIn("SUPER_BORRAR", m["texto"])
+        estados = {r["id"]: r["estado"] for r in self.db.run("SELECT id, estado FROM recordatorios")}
+        self.assertEqual(estados, {a: "cancelado", b: "pendiente"})
+
+    def test_gemini_borra_todos_incluidos_los_archivados(self):
+        c, gid, conv = self.listo()
+        a = self.meter(self.uid(), "Uno", "2099-11-06T09:00:00")
+        b = self.meter(self.uid(), "Dos", "2000-01-01T09:00:00", estado="archivado")
+        self.db.run("INSERT INTO usuarios (id, google_sub, email, nombre, creado) VALUES ('otro', 'sub2', 'o@x.com', 'Otro', '2026-01-01T00:00:00Z')")
+        ajeno = self.meter("otro", "Ajeno", "2099-11-06T09:00:00")
+        self.decir(c, conv, self.borrar_json(todos=True, textos=[]))
+        estados = {r["id"]: r["estado"] for r in self.db.run("SELECT id, estado FROM recordatorios")}
+        self.assertEqual(estados, {a: "cancelado", b: "cancelado", ajeno: "pendiente"})       # los de otra persona no se tocan
+
+    def test_borrar_sin_coincidencia_o_sin_orden_clara_no_borra_nada(self):
+        c, gid, conv = self.listo()
+        a = self.meter(self.uid(), "Uno", "2099-11-06T09:00:00")
+        m = self.decir(c, conv, self.borrar_json(todos=False, textos=["otra cosa"]))
+        self.assertIn("No encontré", m["texto"])
+        self.decir(c, conv, self.borrar_json(todos="true", textos=[]))                        # «todos» solo vale con true de verdad
+        self.decir(c, conv, "Listo.\n\n<SUPER_BORRAR_RECORDATORIO>\nno es json\n</SUPER_BORRAR_RECORDATORIO>")
+        self.assertEqual(self.db.uno("SELECT estado FROM recordatorios WHERE id = %s", (a,))["estado"], "pendiente")
+
     def test_cada_persona_ve_solo_los_suyos(self):
         c, gid, conv = self.listo()
         self.db.run("INSERT INTO usuarios (id, google_sub, email, nombre, creado) VALUES ('otro', 'sub2', 'o@x.com', 'Otro', '2026-01-01T00:00:00Z')")

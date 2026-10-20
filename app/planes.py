@@ -40,7 +40,8 @@ RE_MARK = re.compile(r"<SUPER_MARK>(.*?)</SUPER_MARK>", re.DOTALL)
 RE_HIST = re.compile(r"<SUPER_HISTORIA>(.*?)</SUPER_HISTORIA>", re.DOTALL)
 RE_IMAG = re.compile(r"<SUPER_IMAGEN>(.*?)</SUPER_IMAGEN>", re.DOTALL)
 RE_REC = re.compile(r"<SUPER_RECORDATORIO>(.*?)</SUPER_RECORDATORIO>", re.DOTALL)
-RE_SUELTA = re.compile(r"</?SUPER_(?:PLAN|CANCEL|MARK|HISTORIA|IMAGEN|RECORDATORIO)>")
+RE_BORRAR_REC = re.compile(r"<SUPER_BORRAR_RECORDATORIO>(.*?)</SUPER_BORRAR_RECORDATORIO>", re.DOTALL)
+RE_SUELTA = re.compile(r"</?SUPER_(?:PLAN|CANCEL|MARK|HISTORIA|IMAGEN|RECORDATORIO|BORRAR_RECORDATORIO)>")
 NOMBRES = publicados.NOMBRES
 
 
@@ -812,9 +813,12 @@ def interpretar(app, usuario_id, texto, zona=None):
     resp, crudo_hist = _sacar(RE_HIST, resp)
     resp, crudo_img = _sacar(RE_IMAG, resp)
     resp, crudo_rec = _sacar(RE_REC, resp)
+    resp, crudo_borrar = _sacar(RE_BORRAR_REC, resp)
     resp, crudo_cancel = _sacar(RE_CANCEL, resp)
     resp, crudo_mark = _sacar(RE_MARK, resp)
     resp = RE_SUELTA.sub("", resp).strip()
+    if crudo_borrar is not None:                 # borrar recordatorios no publica nada: se hace directo, sin tarjeta de aprobación
+        resp = _borrar_recordatorios(app, usuario_id, resp, crudo_borrar)
     if crudo_plan is not None:
         tipo, crudo, hacer = "plan", crudo_plan, _plan_publicar
     elif crudo_hist is not None:
@@ -841,6 +845,25 @@ def interpretar(app, usuario_id, texto, zona=None):
     if plan and plan["tipo"] == "recordar":      # un recordatorio no publica nada: se guarda directo, sin tarjeta de aprobación
         return _guardar_recordatorios(app, resp, plan, aviso), None
     return ((resp + "\n\n" + aviso).strip() if aviso else resp), plan
+
+
+def _borrar_recordatorios(app, usuario_id, resp, crudo):
+    """Borra de verdad (sin tarjeta) los recordatorios que Gemini pidió: todos, o los que contengan ciertos textos."""
+    try:
+        raw = json.loads(crudo)
+        if not isinstance(raw, dict):
+            raise ValueError("no es un objeto")
+    except ValueError:
+        return (resp + "\n\n⚠ No entendí qué recordatorio borrar, así que no borré nada. Pídemelo de nuevo.").strip()
+    try:
+        borrados = recordatorios.borrar(app, usuario_id, todos=raw.get("todos") is True, textos=raw.get("textos"))
+    except Exception:  # noqa: BLE001  (borrar nunca debe tumbar el chat)
+        app.logger.exception("No pude borrar recordatorios")
+        return (resp + "\n\n⚠ No pude borrar los recordatorios ahora. No se borró nada.").strip()
+    if not borrados:
+        return (resp + "\n\nNo encontré ningún recordatorio que coincida, así que no borré nada.").strip()
+    lista = "\n".join("✓ «%s»" % _corto(t, 60) for t in borrados[:30]) + ("\n… y %d más" % (len(borrados) - 30) if len(borrados) > 30 else "")
+    return (resp + "\n\nRecordatorio(s) borrado(s):\n" + lista).strip()
 
 
 def _guardar_recordatorios(app, resp, plan, aviso):

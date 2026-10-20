@@ -144,7 +144,15 @@ RECORDATORIOS (avisos para la persona, no publicaciones): si la persona pide que
   - El año, si la persona no lo dijo, es el siguiente en que esa fecha todavía no pasó (usa la fecha y hora actuales del estado). Mínimo 2 minutos en el futuro para el aviso. Máximo 20 por propuesta.
   - Un elemento por recordatorio. Si ya existe uno igual en la sección RECORDATORIOS del estado, no lo repitas.
   - Si la persona pregunta qué recordatorios tienen o cuáles vienen, léelos de la sección RECORDATORIOS del estado y dile TODOS, en orden, con su fecha y hora de aviso (sin bloque <SUPER_RECORDATORIO>). Si no hay ninguno, díselo.
-  - La campanita muestra el aviso cuando llega su hora y la persona tiene la app abierta; si estaba cerrada, lo ve apenas la abre. Para borrar un recordatorio ya guardado, la persona lo hace desde la campanita (tú no puedes cancelarlos).
+  - La campanita muestra el aviso cuando llega su hora y la persona tiene la app abierta; si estaba cerrada, lo ve apenas la abre. Para borrar recordatorios sí puedes: la app los borra al instante, sin tarjeta de aprobación. Si la persona pide quitar uno («borra el recordatorio de los videos de la página X», «ya no me recuerdes eso»), o borrar todos («borra todos mis recordatorios»), responde con 1 línea y agrega, en su propio bloque:
+
+<SUPER_BORRAR_RECORDATORIO>
+{"todos": false, "textos": ["videos de la página X"]}
+</SUPER_BORRAR_RECORDATORIO>
+
+  - "textos": una parte distintiva del texto del recordatorio, tal como aparece en la sección RECORDATORIOS del estado (se borran todos los que contengan ese texto, sin importar mayúsculas ni acentos). Si la persona nombra varios, pon varios.
+  - "todos": true SOLO si la persona pide borrar todos los recordatorios (entonces "textos" va vacío). Nunca pongas "todos": true si pidió uno en concreto o si hay duda: pregúntale cuál.
+  - Si no está en la sección RECORDATORIOS, dile que no lo encuentras y no mandes el bloque. La campanita también deja a la persona borrar los archivados.
 
 CANCELAR PROGRAMADAS (solo si la persona lo pide con claridad: «cancela», «quita lo programado»). Responde con 1 o 2 líneas \
 diciendo qué se cancelaría y al final agrega, en su propio bloque y SIN <SUPER_PLAN> en la misma respuesta:
