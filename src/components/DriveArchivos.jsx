@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronRight, ExternalLink, File, FileVideo, Folder, FolderPlus, Pencil, Trash2, Upload } from 'lucide-react'
 import { bytes, fecha } from '../formato.js'
+import { subidas, useSubidas } from '../subidas.js'
 
 const BOTON_NEGRO = 'inline-flex h-9 cursor-pointer items-center gap-2 bg-black px-4 text-xs font-semibold text-white transition hover:bg-[#222] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-black'
 const BOTON_LINEA = 'inline-flex h-9 items-center gap-2 border border-black px-4 text-xs font-semibold transition hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black'
 const ICONO_ACCION = 'flex h-8 w-8 items-center justify-center text-muted transition hover:text-black focus-visible:outline-2 focus-visible:outline-black'
 const FILA = 'grid items-center gap-x-4 grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_96px_88px_104px]'
 const ES_VIDEO = /\.(mp4|mov|avi|mkv|webm|m4v)$/i
-const nuevoId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
 // Explorador de la carpeta DEDIKA APP de la cuenta, como Drive: abres una carpeta, arrastras archivos y se suben.
 // La app no guarda nada: cada vez lee Drive, por eso los nombres salen idénticos.
-export default function DriveArchivos({ grupoId, api, onFalla, onCambio }) {
+export default function DriveArchivos({ grupoId, grupoNombre, api, onFalla, onCambio }) {
   const [datos, setDatos] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState(null)
@@ -21,11 +21,10 @@ export default function DriveArchivos({ grupoId, api, onFalla, onCambio }) {
   const [editando, setEditando] = useState(null) // { id, valor }
   const [borrando, setBorrando] = useState(null)
   const [arrastrando, setArrastrando] = useState(false)
-  const [cola, setCola] = useState([])
+  const cola = useSubidas() // la cola vive fuera de esta pantalla (subidas.js): así sigue al cambiar de sección
   const actualRef = useRef(null)
   const fallaRef = useRef(onFalla)
   const cambioRef = useRef(onCambio)
-  const controles = useRef(new Map())
   const profundidad = useRef(0)
 
   useEffect(() => { fallaRef.current = onFalla; cambioRef.current = onCambio })
@@ -45,35 +44,15 @@ export default function DriveArchivos({ grupoId, api, onFalla, onCambio }) {
 
   useEffect(() => { cargar(null) }, [cargar])
 
-  // ---- subidas: una a la vez, directo a Google
-  const actualizar = (id, cambios) => setCola((c) => c.map((x) => (x.id === id ? { ...x, ...cambios } : x)))
-
-  useEffect(() => {
-    if (cola.some((x) => x.estado === 'subiendo')) return
-    const sig = cola.find((x) => x.estado === 'espera')
-    if (!sig || controles.current.has(sig.id)) return
-    const ctrl = new AbortController()
-    controles.current.set(sig.id, ctrl)
-    setCola((c) => c.map((x) => (x.id === sig.id ? { ...x, estado: 'subiendo', progreso: 0 } : x)))
-    api.subir(grupoId, sig.padre, sig.archivo, { onProgreso: (p) => actualizar(sig.id, { progreso: p }), senal: ctrl.signal })
-      .then(() => {
-        actualizar(sig.id, { estado: 'listo', progreso: 1 })
-        if (sig.padre === actualRef.current) cargar(actualRef.current, true)
-        if (cambioRef.current) cambioRef.current()
-      })
-      .catch((e) => {
-        actualizar(sig.id, e.name === 'AbortError' ? { estado: 'cancelado' } : { estado: 'error', error: e.message || 'No se pudo subir.' })
-        if (e.reautorizar && fallaRef.current) fallaRef.current(e)
-      })
-      .finally(() => controles.current.delete(sig.id))
-  }, [cola, api, grupoId, cargar])
-
-  useEffect(() => {
-    if (!cola.some((x) => x.estado === 'subiendo' || x.estado === 'espera')) return undefined
-    const avisar = (e) => { e.preventDefault(); e.returnValue = '' }
-    window.addEventListener('beforeunload', avisar)
-    return () => window.removeEventListener('beforeunload', avisar)
-  }, [cola])
+  // ---- subidas: la cola y el envío (uno a la vez, directo a Google) viven en subidas.js, no aquí. Esta pantalla solo la muestra y,
+  // cuando termina un archivo de este grupo, refresca la carpeta que está abierta.
+  useEffect(() => subidas.alTerminar((x, e) => {
+    if (x.grupoId !== grupoId) return
+    if (!e) {
+      if (x.padre === actualRef.current) cargar(actualRef.current, true)
+      if (cambioRef.current) cambioRef.current()
+    } else if (e.reautorizar && fallaRef.current) fallaRef.current(e)
+  }), [grupoId, cargar])
 
   function agregar(lista, hayCarpetas = false) {
     const validos = lista.filter((f) => f.size > 0)
@@ -85,7 +64,7 @@ export default function DriveArchivos({ grupoId, api, onFalla, onCambio }) {
     if (!validos.length || !datos) return
     const padre = actualRef.current
     const padreNombre = datos.ruta[datos.ruta.length - 1].nombre
-    setCola((c) => [...c, ...validos.map((f) => ({ id: nuevoId(), archivo: f, nombre: f.name, tam: f.size, padre, padreNombre, estado: 'espera', progreso: 0, error: null }))])
+    subidas.agregar(validos, { grupoId, grupoNombre, padre, padreNombre, api })
   }
 
   function alSoltar(e) {
@@ -98,10 +77,6 @@ export default function DriveArchivos({ grupoId, api, onFalla, onCambio }) {
     agregar(archivos, archivos.length < todos.length)
   }
   const esArchivos = (e) => [...(e.dataTransfer?.types || [])].includes('Files')
-
-  function cancelar(x) {
-    if (x.estado === 'subiendo') { const c = controles.current.get(x.id); if (c) c.abort() } else actualizar(x.id, { estado: 'cancelado' })
-  }
 
   // ---- carpetas y archivos
   async function crearCarpeta(e) {
@@ -252,7 +227,7 @@ export default function DriveArchivos({ grupoId, api, onFalla, onCambio }) {
         <div className="sticky bottom-4 z-10 mt-8 border border-black bg-white shadow-sm">
           <div className="flex items-center justify-between border-b border-soft px-4 py-2.5">
             <p className="etiqueta text-[10px]">{pendientes ? `Subiendo (${pendientes} pendiente${pendientes === 1 ? '' : 's'})` : 'Subidas'}</p>
-            <button type="button" onClick={() => setCola((c) => c.filter((x) => x.estado === 'espera' || x.estado === 'subiendo'))}
+            <button type="button" onClick={subidas.limpiarTerminadas}
               className="text-xs text-muted underline underline-offset-4 hover:text-black">Limpiar terminadas</button>
           </div>
           <ul className="max-h-60 divide-y divide-soft overflow-y-auto">
@@ -268,7 +243,7 @@ export default function DriveArchivos({ grupoId, api, onFalla, onCambio }) {
                     {x.estado === 'error' && 'Falló'}
                   </p>
                 </div>
-                <p className="mt-0.5 truncate text-[11px] text-muted">A «{x.padreNombre}» · {bytes(x.tam)}</p>
+                <p className="mt-0.5 truncate text-[11px] text-muted">{x.grupoId !== grupoId && `${x.grupoNombre} · `}A «{x.padreNombre}» · {bytes(x.tam)}</p>
                 {(x.estado === 'subiendo' || x.estado === 'espera') && (
                   <div className="mt-2 h-1 w-full bg-soft" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(x.progreso * 100)} aria-label={`Subiendo ${x.nombre}`}>
                     <div className="h-full bg-black transition-[width]" style={{ width: `${x.progreso * 100}%` }} />
@@ -276,9 +251,9 @@ export default function DriveArchivos({ grupoId, api, onFalla, onCambio }) {
                 )}
                 {x.estado === 'error' && <p role="alert" className="mt-1.5 text-xs text-rec">{x.error}</p>}
                 <div className="mt-1.5 flex gap-4 text-xs">
-                  {(x.estado === 'subiendo' || x.estado === 'espera') && <button type="button" onClick={() => cancelar(x)} className="text-muted underline underline-offset-4 hover:text-black">Cancelar</button>}
-                  {(x.estado === 'error' || x.estado === 'cancelado') && <button type="button" onClick={() => actualizar(x.id, { estado: 'espera', progreso: 0, error: null })} className="font-semibold underline underline-offset-4">Reintentar</button>}
-                  {(x.estado === 'listo' || x.estado === 'error' || x.estado === 'cancelado') && <button type="button" onClick={() => setCola((c) => c.filter((y) => y.id !== x.id))} className="text-muted underline underline-offset-4 hover:text-black">Quitar</button>}
+                  {(x.estado === 'subiendo' || x.estado === 'espera') && <button type="button" onClick={() => subidas.cancelar(x.id)} className="text-muted underline underline-offset-4 hover:text-black">Cancelar</button>}
+                  {(x.estado === 'error' || x.estado === 'cancelado') && <button type="button" onClick={() => subidas.reintentar(x.id)} className="font-semibold underline underline-offset-4">Reintentar</button>}
+                  {(x.estado === 'listo' || x.estado === 'error' || x.estado === 'cancelado') && <button type="button" onClick={() => subidas.quitar(x.id)} className="text-muted underline underline-offset-4 hover:text-black">Quitar</button>}
                 </div>
               </li>
             ))}

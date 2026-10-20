@@ -297,6 +297,84 @@ class PruebasTiktok(unittest.TestCase):
         red = next(r for r in contexto.construir(self.db, uid)["grupos"][0]["redes"] if r["red"] == "tiktok")
         self.assertEqual(red["estado"], "reautorizar")
 
+    # ------------------------------------------------------------------ borrar medios de BulkPublish
+    def con_medios(self, n=3):
+        fake = MediosBP(n)
+        p = mock.patch.object(tiktok, "_http", fake)
+        p.start()
+        self.addCleanup(p.stop)
+        return fake
+
+    def borrar(self, c, gid):
+        return c.post(f"/api/tiktok/cuentas/{gid}/borrar-medios", headers=ORIGEN)
+
+    def test_borrar_medios_vacia_la_biblioteca(self):
+        c, gid = self.listo()
+        fake = self.con_medios(3)
+        r = self.borrar(c, gid)
+        self.assertEqual((r.status_code, r.get_json()), (200, {"borrados": 3, "quedan": 0}))
+        self.assertEqual(fake.medios, [])
+
+    def test_borrar_medios_sin_nada_guardado(self):
+        c, gid = self.listo()
+        self.con_medios(0)
+        self.assertEqual(self.borrar(c, gid).get_json(), {"borrados": 0, "quedan": 0})
+
+    def test_borrar_medios_respeta_el_tope_por_pulsacion(self):
+        c, gid = self.listo()
+        fake = self.con_medios(5)
+        with mock.patch.object(tiktok, "MEDIOS_POR_CLICK", 2):
+            self.assertEqual(self.borrar(c, gid).get_json(), {"borrados": 2, "quedan": 3})
+        self.assertEqual(len(fake.medios), 3)
+
+    def test_borrar_medios_se_niega_si_hay_un_video_publicandose(self):
+        c, gid = self.listo()
+        fake = self.con_medios(2)
+        self.db.run("INSERT INTO tiktok_posts (id, grupo_id, archivo_id, archivo, caption, privacy, programada_para, dia, estado, "
+                    "mensaje, creada, actualizada) VALUES ('p1', %s, 'a', 'a.mp4', '', 'SELF_ONLY', '2026-10-19T10:00:00', "
+                    "'2026-10-19', 'publicando', '', 'x', 'x')", (gid,))
+        r = self.borrar(c, gid)
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(len(fake.medios), 2)
+
+    def test_borrar_medios_explica_si_bulkpublish_rechaza(self):
+        c, gid = self.listo()
+        fake = self.con_medios(2)
+        fake.fallar_borrado = 403
+        r = self.borrar(c, gid)
+        self.assertEqual(r.status_code, 502)
+        self.assertIn("no puede borrar medios", r.get_json()["error"])
+        self.assertNotIn(KEY, r.get_data(as_text=True))
+
+    def test_borrar_medios_sin_cuenta_o_grupo_ajeno(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        self.assertEqual(self.borrar(c, gid).status_code, 409)   # TikTok sin conectar
+        otro = self.cliente(sub="s2", email="beto@gmail.com")
+        self.assertEqual(self.borrar(otro, gid).status_code, 404)   # grupo de otra persona
+
+
+class MediosBP(BulkPublish):
+    """BulkPublish con Media Library: lista paginada (GET /api/media) y borrado por id (DELETE /api/media/{id})."""
+
+    def __init__(self, n=3):
+        super().__init__()
+        self.medios = list(range(101, 101 + n))
+        self.fallar_borrado = None
+
+    def __call__(self, metodo, url, **kw):
+        if metodo == "GET" and url == tiktok.BASE + "/api/media":
+            self.llamadas.append((metodo, url))
+            lote = self.medios[: kw["params"]["limit"]]
+            return Resp(200, {"files": [{"id": i} for i in lote], "page": 1, "limit": kw["params"]["limit"], "total": len(self.medios)})
+        if metodo == "DELETE" and url.startswith(tiktok.BASE + "/api/media/"):
+            self.llamadas.append((metodo, url))
+            if self.fallar_borrado:
+                return Resp(self.fallar_borrado, {"error": {"code": "FORBIDDEN"}})
+            self.medios.remove(int(url.rsplit("/", 1)[1]))
+            return Resp(200, {"success": True})
+        return super().__call__(metodo, url, **kw)
+
 
 if __name__ == "__main__":
     unittest.main()

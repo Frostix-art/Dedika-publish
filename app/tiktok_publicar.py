@@ -275,6 +275,7 @@ def _publicar(app, post_id):
             cuerpo = {"content": (p["caption"] or "")[:CAPTION_MAX],
                       "channels": [{"channelId": canal_id, "platform": "tiktok"}],
                       "mediaFiles": [media_id], "status": "draft",
+                      "deleteMediaAfterPublish": True,   # BulkPublish borra el video al publicar: no llenar el limite del plan Free
                       "postTypeOverrides": {"tiktok": "video"},
                       "platformSpecific": {"tiktok": {"privacyLevel": p["privacy"] or PRIVACIES[0]}}}
             post = _bp(key, "POST", "/api/posts", json=cuerpo)

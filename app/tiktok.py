@@ -202,6 +202,66 @@ def desconectar(grupo_id):
     return jsonify({"cuenta": {"grupo_id": grupo_id, "conectado": False}})
 
 
+MEDIOS_POR_CLICK = 40   # cada pulsacion borra hasta 40; si quedan, se vuelve a pulsar (peticiones cortas y sin pasar el limite de BulkPublish)
+
+
+def _motivo_medios(r):
+    if r.status_code in (401, 403):
+        return "BulkPublish no aceptó la API key o esa key no puede borrar medios (usa una de propietario o administrador)."
+    if r.status_code == 429:
+        return "BulkPublish pide esperar un poco (límite de peticiones). Inténtalo en unos minutos."
+    return "BulkPublish no pudo responder ahora. Inténtalo de nuevo en un momento."
+
+
+@bp.post("/api/tiktok/cuentas/<grupo_id>/borrar-medios")
+def borrar_medios(grupo_id):
+    """Borra los videos guardados en la Media Library de BulkPublish de esta cuenta, para liberar espacio del plan.
+    No toca TikTok ni las publicaciones ya hechas. Se niega si hay un video subiendose o publicandose (fallaria al publicar)."""
+    if not _grupo_mio(grupo_id):
+        return _error("Ese grupo no existe.", 404)
+    db = _db()
+    f = db.uno("SELECT * FROM tiktok_cuentas WHERE grupo_id = %s", (grupo_id,))
+    if not f:
+        return _error("Este grupo todavía no tiene TikTok conectado.", 409)
+    if db.uno("SELECT id FROM tiktok_posts WHERE grupo_id = %s AND estado IN ('subiendo', 'publicando')", (grupo_id,)):
+        return _error("Hay un video publicándose ahora. Espera a que termine para borrar los medios.", 409)
+    key = cifrado.descifrar(_cfg(), f["key_enc"])
+    if not key:
+        return _error("No pude leer la API key guardada. Pégala de nuevo.", 409, reautorizar=True)
+    cab = {"Authorization": "Bearer " + key}
+    borrados, total, desde_lista = 0, 0, 0
+    try:
+        while borrados < MEDIOS_POR_CLICK:
+            r = _http("GET", BASE + "/api/media", headers=cab, params={"page": 1, "limit": 50})
+            if r.status_code != 200:
+                return _error(_motivo_medios(r) + (" Se borraron %d antes del corte." % borrados if borrados else ""), 502, borrados=borrados)
+            try:
+                j = r.json()
+            except ValueError:
+                j = {}
+            archivos = [a for a in ((j.get("files") if isinstance(j, dict) else None) or []) if isinstance(a, dict)]
+            if not archivos:
+                total, desde_lista = 0, 0
+                break
+            total, desde_lista, antes = int(j.get("total") or len(archivos)), 0, borrados
+            for a in archivos:
+                if borrados >= MEDIOS_POR_CLICK:
+                    break
+                if not str(a.get("id", "")).strip().isdigit():
+                    continue
+                d = _http("DELETE", BASE + "/api/media/%s" % a["id"], headers=cab)
+                if d.status_code != 200:
+                    return _error(_motivo_medios(d) + (" Se borraron %d antes del corte." % borrados if borrados else ""), 502, borrados=borrados)
+                borrados += 1
+                desde_lista += 1
+            if borrados == antes:   # la lista no trajo nada borrable: no dar vueltas
+                return _error("No pude leer la lista de medios de BulkPublish.", 502, borrados=borrados)
+    except requests.RequestException:
+        return _error("No pude comunicarme con BulkPublish. Inténtalo de nuevo en un momento." +
+                      (" Se borraron %d antes del corte." % borrados if borrados else ""), 502, borrados=borrados)
+    return jsonify({"borrados": borrados, "quedan": max(0, total - desde_lista)})
+
+
 @bp.put("/api/tiktok/cuentas/<grupo_id>/foto")
 def poner_foto(grupo_id):
     """La foto de perfil la pone la persona (BulkPublish no la entrega). Llega ya recortada y pequeña desde el navegador."""

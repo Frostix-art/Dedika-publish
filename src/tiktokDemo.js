@@ -42,6 +42,7 @@ export function crearTiktokDemo() {
     },
     async desconectar(gid) { cuentas.delete(gid); return { conectado: false, grupo_id: gid } },
     async ponerFoto(gid, foto) { await espera(150); existe(gid); cuentas.get(gid).foto = foto; return resumen(gid) },
+    async borrarMedios(gid) { await espera(500); existe(gid); return { borrados: 3, quedan: 0 } },
     async quitarFoto(gid) { existe(gid); cuentas.get(gid).foto = null; return resumen(gid) },
   }
 }

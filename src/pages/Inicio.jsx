@@ -8,6 +8,8 @@ import { crearTiktokDemo } from '../tiktokDemo.js'
 import { crearYoutubeDemo } from '../youtubeDemo.js'
 import { REDES } from '../components/Iconos.jsx'
 import logoDedika from '../assets/logo-dedika.png'
+import IndicadorSubidas from '../components/IndicadorSubidas.jsx'
+import { subidas } from '../subidas.js'
 import Ajustes from './Ajustes.jsx'
 import Calendario from './Calendario.jsx'
 import Drive from './Drive.jsx'
@@ -139,6 +141,8 @@ export default function Inicio({ usuario, onSalir }) {
   }, [usuario.demo])
 
   async function salir() {
+    if (subidas.hayPendientes() && !window.confirm('Hay subidas a Drive en curso. Si sales, se cancelan. ¿Salir de todos modos?')) return
+    subidas.cancelarTodo() // la cola es de esta persona: no debe quedarle a la siguiente que entre en este navegador
     setSaliendo(true)
     try { await cerrarSesion() } catch { /* sin servidor en local: igual se sale */ } finally { onSalir() }
   }
@@ -284,7 +288,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 shrink-0 items-center gap-4 border-b border-edge bg-white px-4 sm:px-8">
+        <header className="relative flex h-16 shrink-0 items-center gap-4 border-b border-edge bg-white px-4 sm:px-8">
           <label className="relative block w-full max-w-xl">
             <span className="sr-only">Buscar grupos</span>
             <Search size={18} aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate" />
@@ -292,6 +296,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
               className="h-11 w-full rounded-xl border border-edge bg-white pl-11 pr-4 text-sm placeholder:text-slate/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" />
           </label>
           <div className="ml-auto flex items-center gap-3">
+            <IndicadorSubidas onAbrir={irADrive} />
             <button type="button" onClick={salir} disabled={saliendo} aria-label="Salir" title="Salir"
               className="flex h-10 w-10 items-center justify-center rounded-full text-slate transition hover:bg-canvas lg:hidden disabled:opacity-50">
               <LogOut size={18} strokeWidth={1.8} aria-hidden="true" />

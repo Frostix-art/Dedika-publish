@@ -102,6 +102,7 @@ export const tiktokReal = {
   desconectar: (grupoId) => pedir(`/api/tiktok/cuentas/${g(grupoId)}`, { method: 'DELETE' }).then((j) => j.cuenta),
   ponerFoto: (grupoId, foto) => pedir(`/api/tiktok/cuentas/${g(grupoId)}/foto`, enJson('PUT', { foto })).then((j) => j.cuenta),
   quitarFoto: (grupoId) => pedir(`/api/tiktok/cuentas/${g(grupoId)}/foto`, { method: 'DELETE' }).then((j) => j.cuenta),
+  borrarMedios: (grupoId) => pedir(`/api/tiktok/cuentas/${g(grupoId)}/borrar-medios`, { method: 'POST' }), // { borrados, quedan }
 }
 
 // Instagram de cada grupo: cuelga de la pagina de Facebook y usa su token (no se pega nada). Solo se guarda su ID y usuario.

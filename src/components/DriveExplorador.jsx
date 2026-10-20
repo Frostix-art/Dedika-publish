@@ -45,7 +45,7 @@ export default function DriveExplorador({ grupo, cuenta, api, inicialTab = 'arch
 
       <div className="mt-6">
         <div role="tabpanel" id="dp-archivos" aria-labelledby="dt-archivos" className={tab === 'archivos' ? '' : 'hidden'}>
-          <DriveArchivos grupoId={grupo.id} api={api} onFalla={alFallar} onCambio={alCambiar} />
+          <DriveArchivos grupoId={grupo.id} grupoNombre={grupo.nombre} api={api} onFalla={alFallar} onCambio={alCambiar} />
         </div>
         <div role="tabpanel" id="dp-almacenamiento" aria-labelledby="dt-almacenamiento" className={tab === 'almacenamiento' ? '' : 'hidden'}>
           <DriveAlmacenamiento grupoId={grupo.id} api={api} activa={tab === 'almacenamiento'} onFalla={alFallar} onCambio={alCambiar} />

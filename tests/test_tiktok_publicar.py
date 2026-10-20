@@ -403,6 +403,7 @@ class PruebasPublicar(unittest.TestCase):
         self.assertEqual(self.bp.creado, {"contentType": "video/mp4", "sizeBytes": len(VIDEO)})
         self.assertEqual(self.bp.completo["parts"], [{"partNumber": i, "etag": '"e%d"' % i} for i in (1, 2, 3)])
         self.assertEqual(self.bp.cuerpo["mediaFiles"], ["m9"])
+        self.assertIs(self.bp.cuerpo["deleteMediaAfterPublish"], True)   # BulkPublish borra el video al publicar
         self.assertNotIn(("POST", "/api/media"), self.bp.llamadas)                           # no uso la subida simple
 
     def test_falla_una_parte_se_cancela_la_subida_y_el_plan_no_se_pierde(self):

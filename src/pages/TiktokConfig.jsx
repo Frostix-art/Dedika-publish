@@ -72,6 +72,8 @@ export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, a
   const [fotoOcupada, setFotoOcupada] = useState(null)
   const [errorFoto, setErrorFoto] = useState({})   // grupoId -> texto
   const [confirmar, setConfirmar] = useState(null)
+  const [confirmarMedios, setConfirmarMedios] = useState(null)
+  const [borrando, setBorrando] = useState(null)
   const [mensaje, setMensaje] = useState(null)
   const probados = useRef(new Set())
   const sigue = useRef(true)
@@ -125,6 +127,20 @@ export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, a
     } catch (e) {
       setMensaje({ tipo: 'error', texto: e.message || 'No se pudo desconectar.' })
     } finally { setOcupado(null) }
+  }
+
+  async function borrarMedios(g) {
+    setBorrando(g.id); setConfirmarMedios(null); setMensaje(null)
+    try {
+      const r = await api.borrarMedios(g.id)
+      const n = r.borrados
+      const texto = n === 0
+        ? `No había medios guardados en BulkPublish para «${g.nombre}».`
+        : `Se borraron ${n} ${n === 1 ? 'archivo' : 'archivos'} de BulkPublish.${r.quedan > 0 ? ` Quedan ${r.quedan}: vuelve a pulsar «Borrar medios».` : ''}`
+      setMensaje({ tipo: 'ok', texto })
+    } catch (e) {
+      setMensaje({ tipo: 'error', texto: e.message || 'No se pudieron borrar los medios.' })
+    } finally { setBorrando(null) }
   }
 
   async function elegirFoto(g, archivo) {
@@ -217,6 +233,16 @@ export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, a
                       <div className="mt-6 flex flex-wrap items-center gap-2">
                         <button type="button" onClick={() => probar(g.id)} disabled={e.cargando} className={BOTON_NEGRO}>{e.cargando ? 'Probando…' : 'Probar'}</button>
                         <button type="button" onClick={() => setEditando(editando === g.id ? null : g.id)} className={BOTON_LINEA}>{editando === g.id ? 'Cerrar' : reautorizar ? 'Pegar key nueva' : 'Cambiar key'}</button>
+                        {confirmarMedios === g.id ? (
+                          <span className="flex flex-wrap items-center gap-3 pl-2 text-xs">
+                            <span>¿Borrar los videos guardados en BulkPublish? No toca TikTok ni lo ya publicado.</span>
+                            <button type="button" onClick={() => borrarMedios(g)} className="font-semibold underline underline-offset-4 hover:text-rec">Sí, borrar medios</button>
+                            <button type="button" onClick={() => setConfirmarMedios(null)} className="text-muted underline underline-offset-4 hover:text-black">Cancelar</button>
+                          </span>
+                        ) : (
+                          <button type="button" onClick={() => setConfirmarMedios(g.id)} disabled={borrando === g.id}
+                            className="h-9 px-3 text-xs text-muted underline underline-offset-4 transition hover:text-rec disabled:opacity-40">{borrando === g.id ? 'Borrando…' : 'Borrar medios'}</button>
+                        )}
                         {confirmar === g.id ? (
                           <span className="flex flex-wrap items-center gap-3 pl-2 text-xs">
                             <span>¿Desconectar? No borra nada en TikTok.</span>
