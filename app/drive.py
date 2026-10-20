@@ -38,6 +38,7 @@ BANCO_HISTORIAS = "BANCO DE HISTORIAS"
 IMAGENES = "IMAGENES"
 MAX_NOMBRE = 200
 MAX_BYTES = 10 * 1024 ** 3        # tope por archivo
+MAX_CONTADAS = 40                 # carpetas a las que se les cuentan los archivos en cada listado
 MAX_ARBOL = 12                    # niveles de carpetas que se recorren hacia arriba
 LOTE_VACIAR = 60                  # borrados por llamada al vaciar la cache
 ID_VALIDO = re.compile(r"^[A-Za-z0-9_-]{1,120}$")
@@ -397,6 +398,12 @@ def carpeta(grupo_id):
     c = _cuenta(grupo_id)
     ruta = _cadena(c, request.args.get("id") or c["root_id"])
     todos = [_entrada(f) for f in _hijos(c, ruta[-1]["id"])]
+    for x in todos[:MAX_CONTADAS]:       # cuantos archivos tiene cada carpeta dentro (solo los directos, sin contar subcarpetas)
+        if x["carpeta"]:
+            try:
+                x["archivos"] = sum(1 for h in _hijos(c, x["id"]) if h.get("mimeType") != CARPETA)
+            except DriveError:
+                x["archivos"] = None     # si Drive no contesta, la carpeta se muestra sin numero
     return jsonify({"ruta": ruta, "carpetas": [x for x in todos if x["carpeta"]], "archivos": [x for x in todos if not x["carpeta"]],
                     "publicados_id": c["publicados_id"]})
 

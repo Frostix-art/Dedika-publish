@@ -188,6 +188,7 @@ export default function DriveArchivos({ grupoId, grupoNombre, api, onFalla, onCa
                     {f.carpeta ? (
                       <button type="button" onClick={() => cargar(f.id)} className="flex min-w-0 items-center gap-3 text-left text-sm hover:underline hover:underline-offset-4">
                         <Folder size={20} strokeWidth={1.6} className="shrink-0" aria-hidden="true" /><span className="truncate">{f.nombre}</span>
+                        {f.archivos != null && <span title={`${f.archivos} ${f.archivos === 1 ? 'archivo' : 'archivos'} dentro`} className="shrink-0 rounded-full border border-current px-2 text-[11px] leading-5 text-muted no-underline">{f.archivos}</span>}
                       </button>
                     ) : (
                       <span className="flex min-w-0 items-center gap-3 text-sm">

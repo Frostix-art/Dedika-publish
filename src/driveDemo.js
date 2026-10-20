@@ -65,7 +65,7 @@ export function crearDriveDemo() {
       const ruta = []
       for (let x = nodos.get(actual); x; x = x.id === c.raiz ? null : nodos.get(x.padre)) ruta.unshift({ id: x.id, nombre: x.nombre })
       const todos = hijos(actual).map(publico).sort(orden)
-      return { ruta, carpetas: todos.filter((x) => x.carpeta), archivos: todos.filter((x) => !x.carpeta), publicados_id: c.publicados }
+      return { ruta, carpetas: todos.filter((x) => x.carpeta).map((x) => ({ ...x, archivos: hijos(x.id).filter((h) => !h.carpeta).length })), archivos: todos.filter((x) => !x.carpeta), publicados_id: c.publicados }
     },
 
     async crearCarpeta(grupoId, padre, nombre) {
