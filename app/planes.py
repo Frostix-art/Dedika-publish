@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, jsonify, request
 
-from . import drive, facebook_historias as fbh, facebook_imagenes as fbi, facebook_publicar as fbp, gema, publicados, tiktok_publicar as tp, youtube_publicar as yt
+from . import drive, facebook_historias as fbh, facebook_imagenes as fbi, facebook_publicar as fbp, gema, publicados, recordatorios, tiktok_publicar as tp, youtube_publicar as yt
 from .auth import current_user
 from .db import ahora, nuevo_id
 
@@ -39,7 +39,8 @@ RE_CANCEL = re.compile(r"<SUPER_CANCEL>(.*?)</SUPER_CANCEL>", re.DOTALL)
 RE_MARK = re.compile(r"<SUPER_MARK>(.*?)</SUPER_MARK>", re.DOTALL)
 RE_HIST = re.compile(r"<SUPER_HISTORIA>(.*?)</SUPER_HISTORIA>", re.DOTALL)
 RE_IMAG = re.compile(r"<SUPER_IMAGEN>(.*?)</SUPER_IMAGEN>", re.DOTALL)
-RE_SUELTA = re.compile(r"</?SUPER_(?:PLAN|CANCEL|MARK|HISTORIA|IMAGEN)>")
+RE_REC = re.compile(r"<SUPER_RECORDATORIO>(.*?)</SUPER_RECORDATORIO>", re.DOTALL)
+RE_SUELTA = re.compile(r"</?SUPER_(?:PLAN|CANCEL|MARK|HISTORIA|IMAGEN|RECORDATORIO)>")
 NOMBRES = publicados.NOMBRES
 
 
@@ -118,6 +119,7 @@ class _Ctx:
     def __init__(self, app, usuario_id, zona=None):
         self.app, self.db, self.cfg = app, app.config["DB"], app.config["DK"]
         self.tz = gema.zona_de(zona)
+        self.usuario_id = usuario_id
         self.grupos = self.db.run("SELECT id, nombre, redes FROM grupos WHERE usuario_id = %s ORDER BY creado, id", (usuario_id,))
         self.problemas = []
         self._videos = {}
@@ -578,6 +580,76 @@ def _cancelables_imagenes(ctx, grupos, desde, hasta, archivos):
     return out
 
 
+# ---------------------------------------------------------------- recordatorios (se guardan y salen en la campanita)
+MAX_RECORDAR = 20
+
+
+def _plan_recordar(ctx, raw):
+    if not isinstance(raw, list) or not raw:
+        return None, None
+    if len(raw) > MAX_RECORDAR:
+        return None, "⚠ Cancelé la propuesta: trae %d recordatorios y el máximo es %d. No se preparó nada. Pídela por partes." % (len(raw), MAX_RECORDAR)
+    pasos, ahora_local = [], tp._now(ctx.cfg)
+    for it in raw:
+        if not isinstance(it, dict):
+            ctx.problemas.append("un elemento de la propuesta no es válido")
+            continue
+        texto = " ".join(str(it.get("texto") or "").split())
+        if not texto:
+            ctx.problemas.append("a un recordatorio le falta el texto")
+            continue
+        corto = "«%s»" % _corto(texto, 40)
+        if len(texto) > recordatorios.MAX_TEXTO:
+            ctx.problemas.append("%s: el texto pasa de %d caracteres" % (corto, recordatorios.MAX_TEXTO))
+            continue
+        ev_raw = str(it.get("evento") or "").strip() or None
+        av_raw = str(it.get("avisar") or "").strip() or None
+        evento = ev_dt = None
+        if ev_raw:
+            try:
+                if len(ev_raw) == 10:
+                    datetime.strptime(ev_raw, "%Y-%m-%d")
+                    evento = ev_raw
+                else:
+                    evento, ev_dt = _hora(ctx.cfg, ctx.tz, ev_raw)
+            except (TypeError, ValueError):
+                ctx.problemas.append("%s: la fecha del evento no es válida" % corto)
+                continue
+        por_defecto = False
+        try:
+            if av_raw:
+                if len(av_raw) == 10:                    # solo fecha: el aviso sale a la hora de costumbre
+                    av_raw += "T%02d:00:00" % recordatorios.HORA_AVISO
+                iso, dt = _hora(ctx.cfg, ctx.tz, av_raw)
+            elif evento:                                 # no dijo cuándo avisar: un día antes
+                por_defecto = True
+                if ev_dt is not None:
+                    iso, dt = _hora(ctx.cfg, ctx.tz, (datetime.fromisoformat(evento) - recordatorios.ANTES).isoformat(timespec="seconds"))
+                else:
+                    dia = datetime.strptime(evento, "%Y-%m-%d") - recordatorios.ANTES
+                    iso, dt = _hora(ctx.cfg, ctx.tz, dia.strftime("%Y-%m-%dT") + "%02d:00:00" % recordatorios.HORA_AVISO)
+            else:
+                ctx.problemas.append("%s: falta la fecha del evento o cuándo avisar" % corto)
+                continue
+        except (TypeError, ValueError):
+            ctx.problemas.append("%s: la hora del aviso no es válida" % corto)
+            continue
+        if dt < ahora_local + timedelta(minutes=1):
+            ctx.problemas.append("%s: %s" % (corto, "el aviso de un día antes ya pasó; dime a qué hora quieres que te avise" if por_defecto
+                                             else "la hora del aviso ya pasó"))
+            continue
+        pasos.append(dict(id="p%d" % (len(pasos) + 1), accion="recordar", tipo="recordatorio", texto=texto, evento=evento, cuando=iso,
+                          por_defecto=por_defecto, usuario_id=ctx.usuario_id, grupo="", estado="pendiente", mensaje=None))
+    if not pasos:
+        return None, _aviso(ctx, "No pude preparar ningún recordatorio.")
+    return {"tipo": "recordar", "resumen": "%d recordatorio(s) que saldrán en la campanita a su hora" % len(pasos), "pasos": pasos}, _aviso(ctx)
+
+
+def _ejecutar_recordar(app, p):
+    _rid, ya = recordatorios.guardar(app, p["usuario_id"], p["texto"], p.get("evento"), p["cuando"])
+    return True, "Ya lo tenías guardado." if ya else "Guardado. Te aviso en la campanita a su hora."
+
+
 # ---------------------------------------------------------------- cancelar
 def _grupos_filtro(ctx, nombre):
     if nombre in (None, "", "null"):
@@ -739,6 +811,7 @@ def interpretar(app, usuario_id, texto, zona=None):
     resp, crudo_plan = _sacar(RE_PLAN, texto)
     resp, crudo_hist = _sacar(RE_HIST, resp)
     resp, crudo_img = _sacar(RE_IMAG, resp)
+    resp, crudo_rec = _sacar(RE_REC, resp)
     resp, crudo_cancel = _sacar(RE_CANCEL, resp)
     resp, crudo_mark = _sacar(RE_MARK, resp)
     resp = RE_SUELTA.sub("", resp).strip()
@@ -748,6 +821,8 @@ def interpretar(app, usuario_id, texto, zona=None):
         tipo, crudo, hacer = "historia", crudo_hist, _plan_historia
     elif crudo_img is not None:
         tipo, crudo, hacer = "imagen", crudo_img, _plan_imagen
+    elif crudo_rec is not None:
+        tipo, crudo, hacer = "recordar", crudo_rec, _plan_recordar
     elif crudo_cancel is not None:
         tipo, crudo, hacer = "cancelar", crudo_cancel, _plan_cancelar
     elif crudo_mark is not None:
@@ -805,6 +880,8 @@ def _vivo(db, p):
 
 def _publico(f, db=None):
     d = json.loads(f["datos"])
+    for p in d["pasos"]:
+        p.pop("usuario_id", None)      # el paso lo necesita al confirmar, pero la tarjeta no lo muestra
     if db is not None:
         for p in d["pasos"]:
             v = _vivo(db, p)
@@ -857,7 +934,7 @@ def _ejecutar_marcar(app, p):
     return True, "Marcado como publicado en %s. %s" % (NOMBRES[p["red"]], publicados.frase(estado, pendientes))
 
 
-EJECUTORES = {"publicar": _ejecutar_publicar, "cancelar": _ejecutar_cancelar, "marcar": _ejecutar_marcar}
+EJECUTORES = {"publicar": _ejecutar_publicar, "cancelar": _ejecutar_cancelar, "marcar": _ejecutar_marcar, "recordar": _ejecutar_recordar}
 
 
 def _editar(p, ed, cfg, tz):
@@ -1061,4 +1138,5 @@ def texto_cola(app, usuario_id, zona=None):
             for p in db.run("SELECT * FROM youtube_posts WHERE grupo_id = %s AND estado IN ('subiendo', 'publicando', 'fallido', 'sin_confirmar', 'vencido') "
                             "ORDER BY actualizada DESC LIMIT 5", (g["id"],)):
                 lineas.append("  · YouTube, %s: %s. %s" % (_corto(p["archivo"], 60), p["estado"], _corto(p["mensaje"], 120)))
+    lineas += recordatorios.lineas_estado(app, usuario_id, zona)
     return "\n".join(lineas)

@@ -11,6 +11,7 @@ import { crearYoutubeDemo } from '../youtubeDemo.js'
 import { REDES } from '../components/Iconos.jsx'
 import logoDedika from '../assets/logo-dedika.png'
 import IndicadorSubidas from '../components/IndicadorSubidas.jsx'
+import Campanita from '../components/Campanita.jsx'
 import Cielo, { useEscena, RelojPrueba } from '../components/CieloDelDia.jsx'
 import { subidas } from '../subidas.js'
 import Ajustes from './Ajustes.jsx'
@@ -326,6 +327,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
               className="flex h-10 w-10 items-center justify-center rounded-full text-slate transition hover:bg-canvas lg:hidden disabled:opacity-50">
               <LogOut size={18} strokeWidth={1.8} aria-hidden="true" />
             </button>
+            <Campanita demo={!!usuario.demo} />
             <button type="button" onClick={alternarTema} aria-label={tema === 'oscuro' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} title={tema === 'oscuro' ? 'Modo claro' : 'Modo oscuro'}
               className="flex h-10 w-10 items-center justify-center rounded-full text-slate transition hover:bg-canvas hover:text-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
               {tema === 'oscuro' ? <Sun size={20} strokeWidth={1.8} aria-hidden="true" /> : <Moon size={20} strokeWidth={1.8} aria-hidden="true" />}

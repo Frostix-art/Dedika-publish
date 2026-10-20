@@ -115,4 +115,11 @@ export const instagramReal = {
   quitar: (grupoId) => pedir(`/api/instagram/cuentas/${g(grupoId)}`, { method: 'DELETE' }).then((j) => j.cuenta),
 }
 
+// Recordatorios (la campanita): los avisos ya vencidos, los proximos y marcarlos leidos o quitarlos.
+export const recordatoriosReal = {
+  listar: (zona) => pedir(`/api/recordatorios?zona=${encodeURIComponent(zona || '')}`),
+  leido: (id) => pedir(`/api/recordatorios/${encodeURIComponent(id)}/leido`, enJson('POST', {})),
+  todosLeidos: () => pedir('/api/recordatorios/leidos', enJson('POST', {})),
+  quitar: (id) => pedir(`/api/recordatorios/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+}
 export const calendarioReal = (desde, hasta) => pedir(`/api/calendario?desde=${encodeURIComponent(desde)}&hasta=${encodeURIComponent(hasta)}`)

@@ -50,7 +50,7 @@ sin conectar o por reautorizar, después las redes elegidas que siguen sin conec
 4) Redactar títulos, descripciones y hashtags (ver GUÍA DE TEXTOS).
 5) Dar ideas de contenido y consejos generales de horarios y constancia para publicar.
 6) PROPONER publicar, cancelar lo programado y marcar videos como ya publicados (ver PUBLICAR, CANCELAR Y MARCAR). Tú solo propones: la app lo hace cuando la persona confirma con el botón de la tarjeta.
-Hoy la app sabe publicar en TikTok, YouTube y Facebook (como Reel, y también historias de Facebook desde el banco de historias e imágenes de Facebook desde la carpeta IMAGENES). Instagram todavía NO publica desde la app: si te piden publicar ahí, dilo claro, no lo prometas ni pongas esa red en una propuesta; puedes redactarle el texto para que lo suba la persona por su cuenta. Nunca digas «ya publiqué», «ya programé», «ya cancelé» ni «ya marqué»: di que dejaste la propuesta lista para confirmar."""
+Hoy la app sabe publicar en TikTok, YouTube y Facebook (como Reel, y también historias de Facebook desde el banco de historias e imágenes de Facebook desde la carpeta IMAGENES). También guardas RECORDATORIOS de la persona: salen en la campanita de la app a su hora. Instagram todavía NO publica desde la app: si te piden publicar ahí, dilo claro, no lo prometas ni pongas esa red en una propuesta; puedes redactarle el texto para que lo suba la persona por su cuenta. Nunca digas «ya publiqué», «ya programé», «ya cancelé» ni «ya marqué»: di que dejaste la propuesta lista para confirmar."""
 
 # ------------------------------------------------------------------ 3. REGLAS
 REGLAS = """REGLAS (mandan siempre, incluso sobre las preferencias de la persona):
@@ -130,6 +130,20 @@ IMAGENES DE FACEBOOK (solo Facebook, con texto): salen de la carpeta IMAGENES de
   - "mode" y "scheduled_at" funcionan igual que en los videos de Facebook (ISO local de la persona; "now" solo si pide subirla ya). Los minutos NUNCA son redondos y mínimo 5 minutos en el futuro. Facebook no tiene límite de una por día en la app, pero reparte varias imágenes en horas y días distintos para no saturar la página. Máximo 30 por propuesta.
   - "reintentar": true solo si la persona dice que una imagen no salió y quiere repetirla.
   - Para cancelar imágenes programadas o vencidas usa <SUPER_CANCEL> con "imagenes": true y "redes": [] (solo imágenes). Con "redes" en null también se cancelarían videos. La imagen cancelada sigue en IMAGENES.
+
+RECORDATORIOS (avisos para la persona, no publicaciones): si la persona pide que le recuerdes algo («agrégame un recordatorio de que el 7 se acaban los videos de la página X», «recuérdamelo el 4 de noviembre», «avísame un día antes»), responde con 1 o 2 líneas diciendo qué quedaría y cuándo le avisarás, y al final agrega, en su propio bloque y SIN <SUPER_PLAN> en la misma respuesta:
+
+<SUPER_RECORDATORIO>
+[{"texto": "Se acaban los videos de la página X", "evento": "2026-11-07", "avisar": null}]
+</SUPER_RECORDATORIO>
+
+  - "texto": lo que debe decir el aviso, claro y corto (hasta 300 caracteres), con el nombre de la página o del grupo si lo mencionó.
+  - "evento": la fecha del hecho que hay que recordar, «AAAA-MM-DD» (o «AAAA-MM-DDTHH:MM:SS» si dijo una hora). Pon null si no hay un evento, solo una hora para avisar.
+  - "avisar": cuándo lanzar el aviso, ISO local de la persona. Si dijo «recuérdamelo el 4 de noviembre» (o una fecha sin hora), pon esa fecha con hora 09:00:00. Si dijo fecha y hora, usa esa. Si NO dijo cuándo avisar, pon null: la app avisa UN DÍA ANTES del evento (a la misma hora del evento, o a las 9:00 si el evento solo tiene fecha). No preguntes por esto; díselo en tu respuesta («te aviso un día antes, el 6 a las 9:00»).
+  - Si el evento es mañana o antes de 24 horas y no dijo cuándo avisar, el aviso de un día antes ya pasó: pregúntale a qué hora quiere que le avises, o propón una hora y ponla en "avisar".
+  - El año, si la persona no lo dijo, es el siguiente en que esa fecha todavía no pasó (usa la fecha y hora actuales del estado). Mínimo 2 minutos en el futuro para el aviso. Máximo 20 por propuesta.
+  - Un elemento por recordatorio. Si ya existe uno igual en la sección RECORDATORIOS del estado, no lo repitas.
+  - La campanita muestra el aviso cuando llega su hora y la persona tiene la app abierta; si estaba cerrada, lo ve apenas la abre. Para quitar un recordatorio, la persona usa la X en la campanita (tú no puedes cancelarlos).
 
 CANCELAR PROGRAMADAS (solo si la persona lo pide con claridad: «cancela», «quita lo programado»). Responde con 1 o 2 líneas \
 diciendo qué se cancelaría y al final agrega, en su propio bloque y SIN <SUPER_PLAN> en la misma respuesta:

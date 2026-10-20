@@ -4,7 +4,7 @@ import { AlertTriangle, Check, Clock, Loader2, X } from 'lucide-react'
 // Tarjeta de una propuesta de Gema (publicar, cancelar o marcar). Gemini solo propone: aquí la persona corrige texto y hora
 // y confirma. Lo que hace cada paso lo decide el servidor (planes.py); esta tarjeta solo pinta y manda las ediciones.
 const RED = { tiktok: 'TikTok', youtube: 'YouTube', facebook: 'Facebook' }
-const TITULO = { publicar: 'Propuesta para publicar', cancelar: 'Propuesta para cancelar', marcar: 'Propuesta para marcar como publicado' }
+const TITULO = { recordar: 'Propuesta de recordatorio', publicar: 'Propuesta para publicar', cancelar: 'Propuesta para cancelar', marcar: 'Propuesta para marcar como publicado' }
 const ESTADO = {
   pendiente: 'Esperando tu confirmación',
   ejecutando: 'Haciéndolo…',
@@ -16,7 +16,10 @@ const ESTADO = {
 const CAMPO = 'w-full rounded-lg border border-[var(--gm-borde)] bg-[var(--gm-bg)] px-2.5 py-1.5 text-[13px] outline-none transition focus:border-[var(--gm-acento)]'
 const BOTON = 'inline-flex h-9 items-center rounded-full px-4 text-[12px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40'
 
+const fechaCorta = (v) => String(v).replace('T', ' ').slice(0, 16)
+
 function etiqueta(p) {
+  if (p.accion === 'recordar') return `Recordatorio · ${p.texto}`
   if (p.accion === 'marcar') return `${RED[p.red] || p.red} · ${p.archivo}`
   if (p.tipo === 'imagen') return `Facebook · imagen · ${p.archivo}`
   if (p.tipo === 'historia') return `Facebook · historia · ${p.archivo}`
@@ -124,7 +127,8 @@ export default function PlanGema({ plan, api, onPlan }) {
                 <Marca tipo={av.tipo} />
                 <div className="min-w-0 flex-1">
                   <p className="break-words text-[13px] font-medium">{etiqueta(p)}</p>
-                  <p className="text-[11px] text-[var(--gm-suave)]">{p.grupo}{p.accion !== 'publicar' && p.cuando ? ` · ${String(p.cuando).replace('T', ' ').slice(0, 16)}` : ''}</p>
+                  {p.accion === 'recordar' && <p className="text-[11px] text-[var(--gm-suave)]">Te aviso el {fechaCorta(p.cuando)}{p.por_defecto ? ' (un día antes)' : ''}{p.evento ? ` · Evento: ${fechaCorta(p.evento)}` : ''}</p>}
+                  {p.accion !== 'recordar' && <p className="text-[11px] text-[var(--gm-suave)]">{p.grupo}{p.accion !== 'publicar' && p.cuando ? ` · ${String(p.cuando).replace('T', ' ').slice(0, 16)}` : ''}</p>}
 
                   {p.accion === 'publicar' && !editable && (
                     <p className="mt-1 text-[12px] text-[var(--gm-suave)]">{p.cuando ? String(p.cuando).replace('T', ' ').slice(0, 16) : 'Ahora'}</p>

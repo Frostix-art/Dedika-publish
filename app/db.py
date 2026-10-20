@@ -250,6 +250,19 @@ ESQUEMA = (
         actualizado TEXT NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS gema_planes_conversacion ON gema_planes (conversacion_id)",
+    # Recordatorios de la persona (los maneja Gemini; se ven en la campanita). avisar_para es la hora de aviso, en hora de la app;
+    # evento_para es la fecha (AAAA-MM-DD) u hora del evento, si lo hay. estado: pendiente | leido | cancelado
+    """CREATE TABLE IF NOT EXISTS recordatorios (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        texto TEXT NOT NULL,
+        evento_para TEXT,
+        avisar_para TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        creado TEXT NOT NULL,
+        leido TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS recordatorios_usuario ON recordatorios (usuario_id, estado, avisar_para)",
     # Instagram de cada grupo: cuelga de la pagina de Facebook y usa su token. Solo se guardan el ID y el usuario.
     """CREATE TABLE IF NOT EXISTS instagram_cuentas (
         grupo_id TEXT PRIMARY KEY REFERENCES grupos(id) ON DELETE CASCADE,
