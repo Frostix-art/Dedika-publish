@@ -91,14 +91,16 @@ class PruebasRecordatorios(unittest.TestCase):
         self.assertEqual(self.db.run("SELECT * FROM recordatorios"), [])
 
     # ------------------------------------------------------------------ confirmar y la campanita
-    def test_confirmar_guarda_y_aparece_en_proximos(self):
+    def test_confirmar_guarda_y_no_sale_en_la_campanita_hasta_su_hora(self):
         c, gid, conv = self.listo()
         plan = self.confirmar(c, self.proponer(c, conv, [rec()])["plan"])
         self.assertEqual((plan["estado"], plan["pasos"][0]["estado"]), ("terminado", "ok"))
         j = self.lista(c)
-        self.assertEqual((j["sin_leer"], j["avisos"]), (0, []))
-        (r,) = j["proximos"]
-        self.assertEqual((r["texto"], r["avisar"], r["evento"]), ("Se acaban los videos de la página X", "2099-11-06T09:00", "2099-11-07"))
+        self.assertEqual((j["sin_leer"], j["avisos"]), (0, []))          # los que van a vencer no se muestran
+        self.assertNotIn("proximos", j)
+        (r,) = self.db.run("SELECT * FROM recordatorios")
+        self.assertEqual((r["texto"], r["evento_para"], r["estado"]), ("Se acaban los videos de la página X", "2099-11-07", "pendiente"))
+        self.assertEqual(r["avisar_para"][:16], "2099-11-06T09:00")
 
     def test_confirmar_dos_veces_el_mismo_recordatorio_no_se_duplica(self):
         c, gid, conv = self.listo()
@@ -111,24 +113,28 @@ class PruebasRecordatorios(unittest.TestCase):
         c, gid, conv = self.listo()
         rid = self.meter(self.uid(), "Llamar", "2000-01-01T10:00:00", evento="2000-01-02")
         j = self.lista(c)
-        self.assertEqual((j["sin_leer"], [a["id"] for a in j["avisos"]], j["proximos"]), (1, [rid], []))
-        self.assertEqual(c.post(f"/api/recordatorios/{rid}/leido", json={}, headers=ORIGEN).status_code, 200)
+        self.assertEqual((j["sin_leer"], [a["id"] for a in j["avisos"]]), (1, [rid]))
+        self.assertEqual(c.post("/api/recordatorios/leidos", json={"ids": [rid]}, headers=ORIGEN).status_code, 200)
         j = self.lista(c)
-        self.assertEqual((j["sin_leer"], [(a["id"], a["estado"]) for a in j["avisos"]]), (0, [(rid, "leido")]))
+        self.assertEqual((j["sin_leer"], j["avisos"]), (0, []))           # leído = ya no se muestra
         self.assertEqual(c.post(f"/api/recordatorios/{rid}/leido", json={}, headers=ORIGEN).status_code, 404)
 
-    def test_marcar_todo_leido_y_quitar(self):
+    def test_archivar_lo_deja_debajo_y_se_borra_del_archivo(self):
         c, gid, conv = self.listo()
         a, b = self.meter(self.uid(), "Uno", "2000-01-01T10:00:00"), self.meter(self.uid(), "Dos", "2000-01-01T11:00:00")
         futuro = self.meter(self.uid(), "Tres", "2099-01-01T11:00:00")
-        c.post("/api/recordatorios/leidos", json={}, headers=ORIGEN)
+        self.assertEqual(c.post(f"/api/recordatorios/{futuro}/archivar", json={}, headers=ORIGEN).status_code, 404)   # aún no llegó
+        self.assertEqual(c.post(f"/api/recordatorios/{a}/archivar", json={}, headers=ORIGEN).status_code, 200)
         j = self.lista(c)
-        self.assertEqual((j["sin_leer"], len(j["avisos"]), [p["id"] for p in j["proximos"]]), (0, 2, [futuro]))     # el futuro no se toca
+        self.assertEqual((j["sin_leer"], sorted((x["id"], x["estado"]) for x in j["avisos"])), (1, sorted([(a, "archivado"), (b, "pendiente")])))
+        c.post("/api/recordatorios/leidos", json={"ids": [b]}, headers=ORIGEN)             # al cerrar la campanita
+        for _ in range(2):                                                                  # el archivado vuelve cada vez que se abre
+            j = self.lista(c)
+            self.assertEqual((j["sin_leer"], [(x["id"], x["estado"]) for x in j["avisos"]]), (0, [(a, "archivado")]))
         self.assertEqual(c.delete(f"/api/recordatorios/{a}", headers=ORIGEN).status_code, 200)
-        self.assertEqual(c.delete(f"/api/recordatorios/{futuro}", headers=ORIGEN).status_code, 200)
-        j = self.lista(c)
-        self.assertEqual(([x["id"] for x in j["avisos"]], j["proximos"]), ([b], []))
+        self.assertEqual(self.lista(c)["avisos"], [])
         self.assertEqual(c.delete(f"/api/recordatorios/{a}", headers=ORIGEN).status_code, 404)
+        self.assertEqual(self.db.uno("SELECT estado FROM recordatorios WHERE id = %s", (futuro,))["estado"], "pendiente")
 
     def test_cada_persona_ve_solo_los_suyos(self):
         c, gid, conv = self.listo()

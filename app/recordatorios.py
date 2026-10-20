@@ -8,7 +8,8 @@ Cómo funciona:
   es un día antes (a la misma hora del evento, o a las 9:00 si el evento solo tiene fecha). Eso lo decide planes.py.
 - No hay reloj aparte: llegada su hora, el recordatorio pasa a ser un aviso. La campanita consulta cada poco y lo muestra
   como no leído; así aparece apenas la persona abre la página o la tiene abierta a esa hora.
-- Estados: pendiente (esperando o ya avisado, sin leer) | leido | cancelado (la persona lo quitó).
+- Estados: pendiente (esperando su hora o ya avisado sin leer) | leido (ya visto: desaparece de la campanita) | archivado (la persona
+  lo guardó: sigue debajo hasta que lo borre) | cancelado (borrado).
 """
 from datetime import datetime, timedelta
 
@@ -24,8 +25,7 @@ HORA_AVISO = 9           # si solo hay fecha (sin hora), el aviso sale a las 9:0
 ANTES = timedelta(days=1)
 MAX_TEXTO = 300
 MAX_AVISOS = 30          # avisos ya vencidos que muestra la campanita (no leídos primero)
-MAX_PROXIMOS = 30
-MAX_LEIDOS = 10          # lo ya leído que sigue a la vista
+MAX_ARCHIVADOS = 50      # avisos guardados que siguen debajo en la campanita
 
 
 def _db():
@@ -96,18 +96,34 @@ def listar():
     uid, tz, ya = current_user()["id"], gema.zona_de(request.args.get("zona")), _ahora(cfg)
     sin_leer = db.run("SELECT * FROM recordatorios WHERE usuario_id = %s AND estado = 'pendiente' AND avisar_para <= %s "
                       "ORDER BY avisar_para DESC LIMIT " + str(MAX_AVISOS), (uid, ya))
-    leidos = db.run("SELECT * FROM recordatorios WHERE usuario_id = %s AND estado = 'leido' ORDER BY leido DESC LIMIT " + str(MAX_LEIDOS), (uid,))
-    proximos = db.run("SELECT * FROM recordatorios WHERE usuario_id = %s AND estado = 'pendiente' AND avisar_para > %s "
-                      "ORDER BY avisar_para LIMIT " + str(MAX_PROXIMOS), (uid, ya))
-    return jsonify({"sin_leer": len(sin_leer), "avisos": [_publico(cfg, tz, f) for f in sin_leer + leidos],
-                    "proximos": [_publico(cfg, tz, f) for f in proximos]})
+    archivados = db.run("SELECT * FROM recordatorios WHERE usuario_id = %s AND estado = 'archivado' ORDER BY leido DESC LIMIT " + str(MAX_ARCHIVADOS), (uid,))
+    return jsonify({"sin_leer": len(sin_leer), "avisos": [_publico(cfg, tz, f) for f in sin_leer + archivados]})
 
 
 @bp.post("/api/recordatorios/leidos")
 def todos_leidos():
+    """Marca como leídos (y por tanto ya no se ven) los avisos que la persona acaba de ver. `ids` = los que tenía a la vista;
+    sin `ids`, todos los que ya llegaron."""
     db, cfg = _db(), current_app.config["DK"]
-    db.run("UPDATE recordatorios SET estado = 'leido', leido = %s WHERE usuario_id = %s AND estado = 'pendiente' AND avisar_para <= %s",
-           (ahora(), current_user()["id"], _ahora(cfg)))
+    ids = (request.get_json(silent=True) or {}).get("ids")
+    if isinstance(ids, list):
+        for rid in ids[:MAX_AVISOS]:
+            db.run("UPDATE recordatorios SET estado = 'leido', leido = %s WHERE id = %s AND usuario_id = %s AND estado = 'pendiente' AND avisar_para <= %s",
+                   (ahora(), str(rid), current_user()["id"], _ahora(cfg)))
+    else:
+        db.run("UPDATE recordatorios SET estado = 'leido', leido = %s WHERE usuario_id = %s AND estado = 'pendiente' AND avisar_para <= %s",
+               (ahora(), current_user()["id"], _ahora(cfg)))
+    return jsonify({"ok": True})
+
+
+@bp.post("/api/recordatorios/<rid>/archivar")
+def archivar(rid):
+    """Guarda el aviso: se queda debajo cada vez que se abre la campanita, hasta que la persona lo borre del archivo."""
+    hecho = _db().run("UPDATE recordatorios SET estado = 'archivado', leido = %s WHERE id = %s AND usuario_id = %s "
+                      "AND estado IN ('pendiente', 'leido') AND avisar_para <= %s RETURNING id",
+                      (ahora(), rid, current_user()["id"], _ahora(current_app.config["DK"])))
+    if not hecho:
+        return jsonify({"error": "Ese aviso ya no se puede archivar."}), 404
     return jsonify({"ok": True})
 
 
