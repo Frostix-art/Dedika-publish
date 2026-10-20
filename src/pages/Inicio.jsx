@@ -9,8 +9,10 @@ import { crearYoutubeDemo } from '../youtubeDemo.js'
 import { REDES } from '../components/Iconos.jsx'
 import logoDedika from '../assets/logo-dedika.png'
 import IndicadorSubidas from '../components/IndicadorSubidas.jsx'
+import Cielo, { useEscena } from '../components/CieloDelDia.jsx'
 import { subidas } from '../subidas.js'
 import Ajustes from './Ajustes.jsx'
+import Panel from './Panel.jsx'
 import Calendario from './Calendario.jsx'
 import Drive from './Drive.jsx'
 import FacebookConfig from './FacebookConfig.jsx'
@@ -36,6 +38,17 @@ function leerRetornoDrive() {
   if (estado !== 'ok' && estado !== 'error') return null
   return { tipo: estado, grupo: p.get('grupo') || null, motivo: p.get('motivo') || null }
 }
+
+// Solo en `npm run dev`, con /?demo=panel: grupos y cuentas de ejemplo para ver el panel de Inicio lleno.
+const muestraPanel = (usuario) => {
+  try { return !!usuario.demo && new URLSearchParams(window.location.search).get('demo') === 'panel' } catch { return false }
+}
+const GRUPOS_MUESTRA = [
+  { id: 'm1', nombre: 'Cine Express', redes: ['facebook', 'tiktok', 'youtube', 'drive'] },
+  { id: 'm2', nombre: 'La Receta del Día', redes: ['facebook', 'tiktok', 'drive'] },
+  { id: 'm3', nombre: 'Así se hace', redes: ['tiktok', 'youtube', 'drive'] },
+]
+const cuentaMuestra = (grupo, estado = 'conectado') => ({ grupo_id: grupo, conectado: true, estado })
 
 const BOTON_NEGRO = 'h-12 w-48 bg-black text-xs font-semibold tracking-[0.12em] text-white uppercase transition hover:bg-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black'
 
@@ -70,7 +83,8 @@ function Avatar({ usuario, size = 40 }) {
 
 export default function Inicio({ usuario, onSalir }) {
   const [saliendo, setSaliendo] = useState(false)
-  const [grupos, setGrupos] = useState([])
+  const escena = useEscena()
+  const [grupos, setGrupos] = useState(() => (muestraPanel(usuario) ? GRUPOS_MUESTRA : []))
   const [cargando, setCargando] = useState(!usuario.demo)
   const [errorCarga, setErrorCarga] = useState(false)
   const [driveRetorno] = useState(leerRetornoDrive) // al volver de Google con la cuenta de Drive conectada
@@ -91,17 +105,17 @@ export default function Inicio({ usuario, onSalir }) {
   const meta = useMemo(() => (usuario.demo ? crearMetaDemo() : { facebook: facebookReal, instagram: instagramReal }), [usuario.demo])
   const facebookApi = meta.facebook
   const instagramApi = meta.instagram
-  const [cuentasFb, setCuentasFb] = useState([])
+  const [cuentasFb, setCuentasFb] = useState(() => (muestraPanel(usuario) ? [cuentaMuestra('m1'), cuentaMuestra('m2', 'reautorizar')] : []))
   const [cuentasIg, setCuentasIg] = useState([])
   const [fbListo, setFbListo] = useState(!!usuario.demo)
   const [fbAbrir, setFbAbrir] = useState(null)
   // YouTube (opcional por grupo): el dueño del canal autoriza con su Google. En demo vive en memoria.
   const ytApi = useMemo(() => (usuario.demo ? crearYoutubeDemo() : youtubeReal), [usuario.demo])
-  const [cuentasYt, setCuentasYt] = useState([])
+  const [cuentasYt, setCuentasYt] = useState(() => (muestraPanel(usuario) ? [cuentaMuestra('m1'), cuentaMuestra('m3')] : []))
   const [ytListo, setYtListo] = useState(!!usuario.demo)
   // TikTok (opcional por grupo): API key de BulkPublish de cada cuenta, guardada cifrada. La foto de perfil la pone la persona.
   const ttApi = useMemo(() => (usuario.demo ? crearTiktokDemo() : tiktokReal), [usuario.demo])
-  const [cuentasTt, setCuentasTt] = useState([])
+  const [cuentasTt, setCuentasTt] = useState(() => (muestraPanel(usuario) ? [cuentaMuestra('m1'), cuentaMuestra('m2'), cuentaMuestra('m3')] : []))
   const [ttListo, setTtListo] = useState(!!usuario.demo)
   const [ttAbrir, setTtAbrir] = useState(null)
 
@@ -207,6 +221,7 @@ export default function Inicio({ usuario, onSalir }) {
   const [busqueda, setBusqueda] = useState('')
   const alBuscar = (texto) => { setBusqueda(texto); if (texto.trim() && vista !== 'grupos') setVista('grupos') }
   const enGrupos = vista === 'grupos' || vista === 'crear' || vista === 'facebook' || vista === 'youtube' || vista === 'tiktok'
+  const conCielo = vista === 'home' && (cargando || grupos.length > 0) // el cielo y el panel solo en Inicio; sin grupos queda la invitación a crear el primero
   const driveConectado = (grupoId) => cuentasDrive.some((c) => c.grupo_id === grupoId && c.conectado)
   const faltaDrive = driveListo && grupos.some((g) => !driveConectado(g.id))
   const irADrive = (grupoId) => { setDriveAbrir(grupoId); setVista('drive') }
@@ -287,8 +302,9 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="relative flex h-16 shrink-0 items-center gap-4 border-b border-edge bg-white px-4 sm:px-8">
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        {conCielo && <Cielo escena={escena} />}
+        <header className={`relative z-10 flex h-16 shrink-0 items-center gap-4 border-b px-4 sm:px-8 ${conCielo ? 'border-white/30 bg-white/60 backdrop-blur-md' : 'border-edge bg-white'}`}>
           <label className="relative block w-full max-w-xl">
             <span className="sr-only">Buscar grupos</span>
             <Search size={18} aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate" />
@@ -305,7 +321,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
           </div>
         </header>
 
-        <main className="flex flex-1 flex-col">
+        <main className="relative z-10 flex flex-1 flex-col">
             {vista === 'crear' && ajustesListos && (
               <CrearGrupo primero={!grupos.length} preguntarGemini={!grupos.length && !gemini.configurada}
                 onCrear={crear} onCancelar={() => setVista('grupos')} />
@@ -315,7 +331,12 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
                 elevenlabs={voz} onGuardarVoz={guardarClaveVoz} onQuitarVoz={quitarClaveVoz} onCambiarVoz={alternarVoz} />
             )}
             {vista === 'gemini' && ajustesListos && (gemini.configurada ? <Gemini demo={!!usuario.demo} voz={voz} /> : <GeminiSetup onGuardar={guardarClave} />)}
-            {vista === 'home' && <Home grupos={grupos} cargando={cargando} onNuevo={() => setVista('crear')} onVer={() => setVista('grupos')} />}
+            {vista === 'home' && (conCielo && !cargando ? (
+              <Panel usuario={usuario} grupos={grupos} escena={escena} leerCalendario={leerCalendario} driveApi={driveApi} driveListo={driveListo}
+                cuentasDrive={cuentasDrive} redesListas={fbListo && ytListo && ttListo && !cargando} fotoPagina={fotoPagina}
+                cuentas={{ facebook: cuentasFb, instagram: cuentasIg, youtube: cuentasYt, tiktok: cuentasTt }}
+                onIr={(id) => { if (id === 'drive') setDriveAbrir(null); setVista(id) }} />
+            ) : <Home grupos={grupos} cargando={cargando} onNuevo={() => setVista('crear')} onVer={() => setVista('grupos')} />)}
             {vista === 'calendario' && (
               <Calendario grupos={grupos} cargando={cargando} leer={leerCalendario} fotoPagina={fotoPagina}
                 onNueva={() => setVista('gemini')} onNuevoGrupo={() => setVista('crear')} />

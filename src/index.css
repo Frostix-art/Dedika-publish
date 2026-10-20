@@ -43,6 +43,19 @@ body {
   text-transform: uppercase;
 }
 
+/* Cielo del Inicio. La duracion y el retraso van en cada elemento; aqui solo el movimiento y la pausa de las escenas ocultas.
+   Con "reducir movimiento" activado en el sistema, todo queda quieto. */
+@keyframes cielo-titilar { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.15); } }
+@keyframes cielo-deriva { from { transform: translateX(-5%); } to { transform: translateX(7%); } }
+@keyframes cielo-latir { 0%, 100% { opacity: .86; } 50% { opacity: 1; } }
+@keyframes cielo-girar { to { transform: rotate(360deg); } }
+.cielo-anim { animation-play-state: var(--cielo-pausa, running); animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.cielo-titilar { animation-name: cielo-titilar; }
+.cielo-deriva { animation-name: cielo-deriva; animation-direction: alternate; }
+.cielo-latir { animation-name: cielo-latir; }
+.cielo-girar { animation-name: cielo-girar; animation-timing-function: linear; }
+@media (prefers-reduced-motion: reduce) { .cielo-anim { animation: none !important; } }
+
 /* Pantalla de Gemini: dos modos, claro y oscuro (solo esa pantalla; el resto de la app es blanco y negro). */
 .gm-claro {
   --gm-bg: #ffffff;
