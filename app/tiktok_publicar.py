@@ -188,7 +188,22 @@ def _bajar(app, grupo_id, archivo_id, carpeta_tmp):
 
 
 # ---------------------------------------------------------------- estado de cada publicacion
+def _canal_numerico(valor):
+    """BulkPublish exige channelId NUMERICO (un entero). En la base va como texto, asi que se convierte aqui.
+    Si no es un entero positivo se corta antes de bajar/subir nada, con un mensaje claro."""
+    texto = str(valor if valor is not None else "").strip()
+    if not texto.isdigit() or int(texto) <= 0:
+        raise BPError("El ID del canal de TikTok guardado (%r) no es numerico. Vuelve a pegar la API key en la "
+                      "configuracion de TikTok del grupo para que se guarde bien." % texto[:40])
+    return int(texto)
+
+
 def _set(db, post_id, **kw):
+    if "estado" in kw:  # queda en los logs de Railway: que paso y por que, sin preguntarle a Gema
+        try:
+            print("[tiktok] post %s -> %s | %s" % (post_id, kw["estado"], str(kw.get("mensaje") or "")[:200]), flush=True)
+        except Exception:  # noqa: BLE001  (un log nunca debe impedir guardar el estado)
+            pass
     kw["actualizada"] = ahora()
     db.run("UPDATE tiktok_posts SET %s WHERE id = %%s" % ", ".join(k + " = %s" for k in kw), list(kw.values()) + [post_id])
 
@@ -251,13 +266,14 @@ def _publicar(app, post_id):
         if not key:
             raise BPError("No pude leer la API key guardada. Pégala de nuevo en la configuración de TikTok.")
         if not bp_id:
+            canal_id = _canal_numerico(c["canal_id"])   # antes de bajar nada: si esta mal, falla rapido y claro
             tmp = tempfile.mkdtemp(prefix="dk_tt_")
             with app.app_context():
                 ruta, nombre = _bajar(app, p["grupo_id"], p["archivo_id"], tmp)
             media_id = _subir_media(key, ruta, nombre)
             etapa = "post"
             cuerpo = {"content": (p["caption"] or "")[:CAPTION_MAX],
-                      "channels": [{"channelId": c["canal_id"], "platform": "tiktok"}],
+                      "channels": [{"channelId": canal_id, "platform": "tiktok"}],
                       "mediaFiles": [media_id], "status": "draft",
                       "postTypeOverrides": {"tiktok": "video"},
                       "platformSpecific": {"tiktok": {"privacyLevel": p["privacy"] or PRIVACIES[0]}}}

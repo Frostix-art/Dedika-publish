@@ -149,6 +149,8 @@ def conectar(grupo_id):
     if not r["ok"]:
         return _error(r["error"], 502 if r["motivo"] == "red" else 400)
     canal = r["canales"][0]
+    if not str(canal["id"]).strip().isdigit():   # BulkPublish exige channelId numerico al publicar: no se guarda uno que no lo sea
+        return _error("BulkPublish no devolvió un ID de canal numérico para esa cuenta de TikTok. No se guardó nada.", 502)
     if db.uno("SELECT x.grupo_id FROM tiktok_cuentas x JOIN grupos g ON g.id = x.grupo_id "
               "WHERE g.usuario_id = %s AND x.canal_id = %s AND x.grupo_id <> %s", (uid, canal["id"], grupo_id)):
         return _error("Esa cuenta de TikTok ya está conectada a otro de tus grupos.", 409)

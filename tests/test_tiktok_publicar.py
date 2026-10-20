@@ -264,7 +264,7 @@ class PruebasPublicar(unittest.TestCase):
         self.assertEqual((p["estado"], p["url"]), ("publicado", "https://tiktok.com/@x/1"))
         self.assertEqual(self.bp.subidos, [VIDEO])                                   # llego el video de Drive, completo
         self.assertEqual(self.bp.cuerpo["content"], "mi video")
-        self.assertEqual(self.bp.cuerpo["channels"], [{"channelId": "11", "platform": "tiktok"}])
+        self.assertEqual(self.bp.cuerpo["channels"], [{"channelId": 11, "platform": "tiktok"}])
         self.assertEqual(self.bp.cuerpo["platformSpecific"]["tiktok"]["privacyLevel"], "SELF_ONLY")
         self.assertEqual(self.bp.cuerpo["status"], "draft")                          # nunca status=scheduled de BulkPublish
         self.assertEqual(self.drive.archivos["V1"]["parents"], ["PUB"])
