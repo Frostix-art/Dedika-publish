@@ -267,7 +267,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
     <div className="flex min-h-screen flex-col bg-canvas text-navy lg:flex-row">
       <aside className="flex shrink-0 flex-col border-b border-edge bg-white lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:border-b-0 lg:border-r">
         <div className="flex h-16 items-center gap-3 px-5 lg:h-20 lg:px-6">
-          <img src={logoDedika} alt="Dedika Studio" className="h-12 w-auto lg:h-14" />
+          <img src={logoDedika} alt="Dedika Studio" className="logo-dedika h-12 w-auto lg:h-14" />
         </div>
         <nav aria-label="Menú principal" className="flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-1 lg:flex-col lg:overflow-visible lg:pt-2">
           <button type="button" onClick={() => setVista('home')} aria-current={vista === 'home' ? 'page' : undefined} className={itemMenu(vista === 'home')}>
@@ -300,10 +300,6 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
               <p className="truncate text-sm font-semibold">{usuario.nombre || usuario.email}</p>
               <p className="truncate text-xs text-slate">{usuario.email}</p>
             </div>
-            <button type="button" onClick={alternarTema} aria-label={tema === 'oscuro' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} title={tema === 'oscuro' ? 'Modo claro' : 'Modo oscuro'}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate transition hover:bg-canvas hover:text-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
-              {tema === 'oscuro' ? <Sun size={18} strokeWidth={1.8} aria-hidden="true" /> : <Moon size={18} strokeWidth={1.8} aria-hidden="true" />}
-            </button>
             <button type="button" onClick={salir} disabled={saliendo} aria-label="Salir" title="Salir"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate transition hover:bg-canvas hover:text-navy disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
               <LogOut size={18} strokeWidth={1.8} aria-hidden="true" />
@@ -326,13 +322,13 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
           </label>
           <div className="ml-auto flex items-center gap-3">
             <IndicadorSubidas onAbrir={irADrive} />
-            <button type="button" onClick={alternarTema} aria-label={tema === 'oscuro' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} title={tema === 'oscuro' ? 'Modo claro' : 'Modo oscuro'}
-              className="flex h-10 w-10 items-center justify-center rounded-full text-slate transition hover:bg-canvas lg:hidden">
-              {tema === 'oscuro' ? <Sun size={18} strokeWidth={1.8} aria-hidden="true" /> : <Moon size={18} strokeWidth={1.8} aria-hidden="true" />}
-            </button>
             <button type="button" onClick={salir} disabled={saliendo} aria-label="Salir" title="Salir"
               className="flex h-10 w-10 items-center justify-center rounded-full text-slate transition hover:bg-canvas lg:hidden disabled:opacity-50">
               <LogOut size={18} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            <button type="button" onClick={alternarTema} aria-label={tema === 'oscuro' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} title={tema === 'oscuro' ? 'Modo claro' : 'Modo oscuro'}
+              className="flex h-10 w-10 items-center justify-center rounded-full text-slate transition hover:bg-canvas hover:text-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+              {tema === 'oscuro' ? <Sun size={20} strokeWidth={1.8} aria-hidden="true" /> : <Moon size={20} strokeWidth={1.8} aria-hidden="true" />}
             </button>
             <Avatar usuario={usuario} size={40} />
           </div>
