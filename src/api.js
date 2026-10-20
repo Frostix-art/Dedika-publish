@@ -124,3 +124,4 @@ export const recordatoriosReal = {
   quitar: (id) => pedir(`/api/recordatorios/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 }
 export const calendarioReal = (desde, hasta) => pedir(`/api/calendario?desde=${encodeURIComponent(desde)}&hasta=${encodeURIComponent(hasta)}`)
+export const estadisticasReal = () => pedir('/api/estadisticas')

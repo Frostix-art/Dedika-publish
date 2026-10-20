@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarDays, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Settings, Sparkles, Sun, Users } from 'lucide-react'
+import { CalendarDays, ChartColumn, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Settings, Sparkles, Sun, Users } from 'lucide-react'
 import { guardarTema } from '../api.js'
 import { aplicarTema, leerTema } from '../tema.js'
-import { calendarioReal, cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
+import { calendarioReal, cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, estadisticasReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
 import { crearDriveDemo } from '../driveDemo.js'
 import { calendarioDemo } from '../calendarioDemo.js'
+import { estadisticasDemo } from '../estadisticasDemo.js'
 import { crearMetaDemo } from '../facebookDemo.js'
 import { crearTiktokDemo } from '../tiktokDemo.js'
 import { crearYoutubeDemo } from '../youtubeDemo.js'
@@ -17,6 +18,7 @@ import { subidas } from '../subidas.js'
 import Ajustes from './Ajustes.jsx'
 import Panel from './Panel.jsx'
 import Calendario from './Calendario.jsx'
+import Estadisticas from './Estadisticas.jsx'
 import Drive from './Drive.jsx'
 import FacebookConfig from './FacebookConfig.jsx'
 import Gemini from './Gemini.jsx'
@@ -110,6 +112,8 @@ export default function Inicio({ usuario, onSalir }) {
   const [driveAbrir, setDriveAbrir] = useState(null)
   // Calendario: en demo se inventa a partir de los grupos; en Railway lee la API. Cambia solo si cambian los grupos (en demo).
   const leerCalendario = useMemo(() => (usuario.demo ? calendarioDemo(grupos) : calendarioReal), [usuario.demo, grupos])
+  // Estadísticas: en demo se inventan a partir de los grupos; en Railway lee la API.
+  const leerEstadisticas = useMemo(() => (usuario.demo ? estadisticasDemo(grupos) : estadisticasReal), [usuario.demo, grupos])
   // Facebook (opcional por grupo): nombre + ID + token de la pagina. Instagram cuelga de esa pagina y usa su token.
   // En demo viven en memoria (comparten estado); en Railway son la API real.
   const meta = useMemo(() => (usuario.demo ? crearMetaDemo() : { facebook: facebookReal, instagram: instagramReal }), [usuario.demo])
@@ -280,6 +284,9 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
           <button type="button" onClick={() => setVista('calendario')} aria-current={vista === 'calendario' ? 'page' : undefined} className={itemMenu(vista === 'calendario')}>
             <CalendarDays size={20} strokeWidth={1.8} aria-hidden="true" /><span>Calendario</span>
           </button>
+          <button type="button" onClick={() => setVista('estadisticas')} aria-current={vista === 'estadisticas' ? 'page' : undefined} className={itemMenu(vista === 'estadisticas')}>
+            <ChartColumn size={20} strokeWidth={1.8} aria-hidden="true" /><span>Estadísticas</span>
+          </button>
           {/* Drive: obligatorio en cada grupo. El punto avisa que todavía hay grupos sin Drive conectado. */}
           <button type="button" onClick={() => { setDriveAbrir(null); setVista('drive') }} aria-current={vista === 'drive' ? 'page' : undefined} className={itemMenu(vista === 'drive')}>
             <Cloud size={20} strokeWidth={1.8} aria-hidden="true" /><span>Drive</span>
@@ -355,6 +362,9 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             {vista === 'calendario' && (
               <Calendario grupos={grupos} cargando={cargando} leer={leerCalendario} fotoPagina={fotoPagina}
                 onNueva={() => setVista('gemini')} onNuevoGrupo={() => setVista('crear')} />
+            )}
+            {vista === 'estadisticas' && (
+              <Estadisticas grupos={grupos} cargando={cargando} leer={leerEstadisticas} fotoPagina={fotoPagina} onNuevoGrupo={() => setVista('crear')} />
             )}
             {vista === 'drive' && (
               <Drive grupos={grupos} cuentas={cuentasDrive} listo={driveListo && !cargando} onCuentas={setCuentasDrive} api={driveApi} fotoPagina={fotoPagina}
