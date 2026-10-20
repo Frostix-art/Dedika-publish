@@ -8,6 +8,7 @@ const ERRORES = {
   google_fallo: 'Google no pudo confirmar tu cuenta. Vuelve a intentarlo.',
   correo_no_verificado: 'El correo de esa cuenta de Google no está verificado.',
   registro_cerrado: 'Por ahora no se están creando cuentas nuevas. Pide acceso al administrador.',
+  sin_acceso: 'Esta cuenta todavía no tiene acceso. Pide al administrador que la agregue a la lista.',
   bloqueado: 'Esta cuenta está bloqueada. Habla con el administrador.',
   cuenta_duplicada: 'Ese correo ya está asociado a otra cuenta de Google.',
 }
@@ -26,11 +27,14 @@ function LogoGoogle() {
 export default function Login({ onDemo }) {
   const [config, setConfig] = useState(null)
   const [error, setError] = useState(null)
+  const [sinAcceso, setSinAcceso] = useState(null)
 
   useEffect(() => {
-    const codigo = new URLSearchParams(window.location.search).get('error')
+    const params = new URLSearchParams(window.location.search)
+    const codigo = params.get('error')
     if (codigo) {
       setError(ERRORES[codigo] || 'No se pudo iniciar sesión.')
+      if (codigo === 'sin_acceso') setSinAcceso(params.get('correo') || '')
       window.history.replaceState({}, '', window.location.pathname)
     }
     leerConfig().then(setConfig).catch(() => setConfig({ google_listo: true, faltan: [], apiCaida: true }))
@@ -56,11 +60,19 @@ export default function Login({ onDemo }) {
 
         <main className="flex flex-1 flex-col items-center px-6 pt-20 sm:pt-28">
           <h1 className="text-center text-4xl font-medium tracking-tight sm:text-5xl">Iniciar sesión</h1>
-          <p className="mt-6 text-center text-sm">Entra o crea tu cuenta con Google</p>
+          <p className="mt-6 text-center text-sm">Entra con tu cuenta de Google</p>
 
           <div className="mt-12 w-full max-w-[300px]">
             {error && (
-              <p role="alert" className="mb-5 border border-rec px-3.5 py-3 text-xs leading-relaxed text-rec">{error}</p>
+              <div role="alert" className="mb-5 border border-rec px-3.5 py-3 text-xs leading-relaxed text-rec">
+                <p>{error}</p>
+                {sinAcceso !== null && (
+                  <>
+                    {sinAcceso && <p className="mt-2">Correo que intentó entrar: <span className="font-mono break-all">{sinAcceso}</span></p>}
+                    {config?.contacto_acceso && <p className="mt-2">Para pedir acceso: {config.contacto_acceso}</p>}
+                  </>
+                )}
+              </div>
             )}
 
             <a href={IR_A_GOOGLE} aria-disabled={sinConfigurar} onClick={alPulsarGoogle}
@@ -70,7 +82,7 @@ export default function Login({ onDemo }) {
             </a>
 
             <p className="mt-5 text-center text-xs leading-relaxed text-muted">
-              Si es tu primera vez, tu cuenta se crea sola al entrar.
+              Solo entran los correos autorizados por el administrador.
             </p>
 
             {onDemo && (

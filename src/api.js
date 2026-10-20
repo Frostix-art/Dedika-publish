@@ -21,6 +21,12 @@ export const cerrarSesion = () => pedir('/api/auth/logout', { method: 'POST' })
 // La entrada con Google es una navegacion completa (Google devuelve al usuario a la pagina).
 export const IR_A_GOOGLE = '/api/auth/google/start'
 
+// Lista de acceso (solo el administrador): quien puede entrar y quien lo pidio.
+export const leerAcceso = () => pedir('/api/acceso')
+export const agregarCorreo = (email) => pedir('/api/acceso/correos', enJson('POST', { email }))
+export const quitarCorreo = (email) => pedir(`/api/acceso/correos/${encodeURIComponent(email)}`, { method: 'DELETE' })
+export const ignorarSolicitud = (email) => pedir(`/api/acceso/solicitudes/${encodeURIComponent(email)}`, { method: 'DELETE' })
+
 export const listarGrupos = () => pedir('/api/grupos').then((j) => j.grupos)
 export const crearGrupo = (nombre, redes) => pedir('/api/grupos', enJson('POST', { nombre, redes })).then((j) => j.grupo)
 export const cambiarGrupo = (id, cambios) => pedir(`/api/grupos/${encodeURIComponent(id)}`, enJson('PATCH', cambios)).then((j) => j.grupo)

@@ -3,15 +3,19 @@
 La primera vez que alguien entra con Google se crea su cuenta. Despues entra directo.
 Sesiones: cookie con un token al azar; en la base solo se guarda su huella (SHA-256).
 
-Reglas de acceso (variables en Railway):
-- REGISTRO_ABIERTO=true  -> cualquier cuenta de Google puede crear su cuenta. false -> solo ADMIN_EMAILS.
+Reglas de acceso:
+- Solo entran los administradores y los correos de la LISTA DE ACCESO (tabla correos_autorizados), que maneja el administrador desde
+  Configuracion. Quien entra con Google sin estar en la lista no recibe cuenta: queda anotado como solicitud (con su correo ya
+  verificado por Google) y ve una pagina que le explica como pedir acceso.
 - ADMIN_EMAILS           -> esos correos son administradores. Si no se define, el primer usuario lo es.
+- REGISTRO_ABIERTO=true  -> (solo pruebas o emergencia) cualquier cuenta de Google entra. Por defecto es false.
+- CONTACTO_ACCESO        -> texto opcional que ve quien no esta en la lista (un WhatsApp, un correo...).
 """
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from urllib.parse import urlencode, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 import requests
 from flask import Blueprint, current_app, g, jsonify, redirect, request
@@ -95,7 +99,9 @@ def current_user():
     if token:
         g.dk_usuario = _db().uno(
             "SELECT u.* FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id "
-            "WHERE s.token_hash = %s AND s.vence > %s AND u.estado = 'activo'", (_huella(token), ahora()))
+            "WHERE s.token_hash = %s AND s.vence > %s AND u.estado = 'activo' "
+            "AND (u.rol = 'admin' OR 1 = %s OR EXISTS (SELECT 1 FROM correos_autorizados c WHERE c.email = u.email))",
+            (_huella(token), ahora(), 1 if _cfg()["REGISTRO_ABIERTO"] else 0))     # si lo sacan de la lista, pierde el acceso de inmediato
     return g.dk_usuario
 
 
@@ -129,22 +135,47 @@ def _guardia():
 
 
 # --------------------------------------------------------------------------- cuentas
+def _tiene_acceso(db, cfg, email, rol=None):
+    """Administradores y correos de la lista de acceso (o registro abierto, solo pruebas)."""
+    return bool(cfg["REGISTRO_ABIERTO"] or rol == "admin" or email in cfg["ADMIN_EMAILS"]
+                or db.uno("SELECT email FROM correos_autorizados WHERE email = %s", (email,)))
+
+
+MAX_SOLICITUDES = 200
+
+
+def _anotar_solicitud(db, email, nombre):
+    """Deja a la vista del administrador que este correo (verificado por Google) pidio entrar."""
+    t = ahora()
+    try:
+        if db.run("UPDATE solicitudes_acceso SET nombre = %s, ultimo = %s WHERE email = %s RETURNING email", (nombre, t, email)):
+            return
+        if db.uno("SELECT COUNT(*) AS n FROM solicitudes_acceso")["n"] >= MAX_SOLICITUDES:
+            return
+        db.run("INSERT INTO solicitudes_acceso (email, nombre, creado, ultimo) VALUES (%s, %s, %s, %s)", (email, nombre, t, t))
+    except Exception:  # noqa: BLE001  (dos intentos a la vez: ya quedo anotado)
+        pass
+
+
 def _usuario_para(info, email):
     """(usuario, None) si puede entrar; (None, motivo) si no."""
     cfg, db = _cfg(), _db()
     admins = cfg["ADMIN_EMAILS"]
+    nombre = info.get("name") or email.split("@")[0]
     u = db.uno("SELECT * FROM usuarios WHERE google_sub = %s", (info["sub"],))
     if u is None:
         if db.uno("SELECT id FROM usuarios WHERE email = %s", (email,)):
             return None, "cuenta_duplicada"
-        if not (cfg["REGISTRO_ABIERTO"] or email in admins):
-            return None, "registro_cerrado"
         total = db.uno("SELECT COUNT(*) AS n FROM usuarios")["n"]
-        rol = "admin" if (email in admins or (not admins and total == 0)) else "miembro"
+        primero = not admins and total == 0          # la primera cuenta de una instalacion nueva es la del administrador
+        if not (primero or _tiene_acceso(db, cfg, email)):
+            _anotar_solicitud(db, email, nombre)
+            return None, "sin_acceso"
+        rol = "admin" if (email in admins or primero) else "miembro"
         try:
             db.run("INSERT INTO usuarios (id, google_sub, email, nombre, foto, rol, estado, creado, ultimo_acceso) "
                    "VALUES (%s, %s, %s, %s, %s, %s, 'activo', %s, %s)",
-                   (nuevo_id(), info["sub"], email, info.get("name") or email.split("@")[0], info.get("picture"),
+                   (nuevo_id(), info["sub"], email, nombre, info.get("picture"),
                     rol, ahora(), ahora()))
         except Exception:  # noqa: BLE001  (dos entradas a la vez: la otra ya la creo)
             pass
@@ -152,14 +183,17 @@ def _usuario_para(info, email):
         return (u, None) if u else (None, "google_fallo")
     if u["estado"] != "activo":
         return None, "bloqueado"
+    if not _tiene_acceso(db, cfg, email, u["rol"]):
+        _anotar_solicitud(db, email, nombre)
+        return None, "sin_acceso"
     rol = "admin" if (email in admins or u["rol"] == "admin") else u["rol"]
     db.run("UPDATE usuarios SET nombre = %s, foto = %s, rol = %s, ultimo_acceso = %s WHERE id = %s",
            (info.get("name") or u["nombre"], info.get("picture") or u["foto"], rol, ahora(), u["id"]))
     return db.uno("SELECT * FROM usuarios WHERE id = %s", (u["id"],)), None
 
 
-def _volver(codigo):
-    resp = redirect("/?error=" + codigo)
+def _volver(codigo, correo=None):
+    resp = redirect("/?error=" + codigo + (("&correo=" + quote(correo)) if correo else ""))
     resp.delete_cookie(COOKIE_OAUTH, path="/api/auth")
     return resp
 
@@ -169,7 +203,8 @@ def configuracion():
     cfg = _cfg()
     faltan = [k for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET") if not cfg[k]]
     return jsonify({"google_listo": config.google_listo(cfg), "faltan": faltan,
-                    "registro_abierto": cfg["REGISTRO_ABIERTO"], "redirect_uri": redirect_uri()})
+                    "registro_abierto": cfg["REGISTRO_ABIERTO"], "contacto_acceso": cfg.get("CONTACTO_ACCESO") or "",
+                    "redirect_uri": redirect_uri()})
 
 
 @bp.get("/api/auth/google/start")
@@ -206,7 +241,7 @@ def google_callback():
         return _volver("correo_no_verificado")
     usuario, motivo = _usuario_para(info, email)
     if motivo:
-        return _volver(motivo)
+        return _volver(motivo, email if motivo == "sin_acceso" else None)
     resp = redirect("/")
     resp.set_cookie(COOKIE_SESION, _crear_sesion(usuario["id"]), max_age=_cfg()["SESION_DIAS"] * 86400, httponly=True,
                     secure=request.is_secure, samesite="Lax", path="/")

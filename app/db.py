@@ -263,6 +263,19 @@ ESQUEMA = (
         leido TEXT
     )""",
     "CREATE INDEX IF NOT EXISTS recordatorios_usuario ON recordatorios (usuario_id, estado, avisar_para)",
+    # Lista de acceso: solo los correos de aqui (y los administradores) entran a la pagina. Los agrega el administrador.
+    """CREATE TABLE IF NOT EXISTS correos_autorizados (
+        email TEXT PRIMARY KEY,
+        agregado_por TEXT,
+        creado TEXT NOT NULL
+    )""",
+    # Quien intento entrar sin estar en la lista (correo verificado por Google): el administrador lo ve y lo aprueba o lo ignora.
+    """CREATE TABLE IF NOT EXISTS solicitudes_acceso (
+        email TEXT PRIMARY KEY,
+        nombre TEXT,
+        creado TEXT NOT NULL,
+        ultimo TEXT NOT NULL
+    )""",
     # Instagram de cada grupo: cuelga de la pagina de Facebook y usa su token. Solo se guardan el ID y el usuario.
     """CREATE TABLE IF NOT EXISTS instagram_cuentas (
         grupo_id TEXT PRIMARY KEY REFERENCES grupos(id) ON DELETE CASCADE,

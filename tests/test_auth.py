@@ -86,8 +86,10 @@ class PruebasAuth(unittest.TestCase):
 
     def test_registro_cerrado_solo_deja_a_los_admins(self):
         c = self.crear(REGISTRO_ABIERTO=False, ADMIN_EMAILS={"jefe@gmail.com"})
-        r = self.entrar(c, info("s1", "intruso@gmail.com"))
-        self.assertIn("error=registro_cerrado", r.headers["Location"])
+        r = self.entrar(c, info("s1", "intruso@gmail.com", name="Intruso"))
+        self.assertIn("error=sin_acceso", r.headers["Location"])
+        self.assertIn("correo=intruso%40gmail.com", r.headers["Location"])
+        self.assertEqual(self.db.run("SELECT email, nombre FROM solicitudes_acceso"), [{"email": "intruso@gmail.com", "nombre": "Intruso"}])
         self.assertIsNone(c.get("/api/auth/me").get_json()["usuario"])
         self.assertEqual(self.entrar(c, info("s2", "jefe@gmail.com")).headers["Location"], "/")
 

@@ -4,7 +4,7 @@ from pathlib import Path
 from flask import Flask, jsonify, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, grupos, instagram, planes, publicados, recordatorios, tiktok, tiktok_publicar, voz, youtube, youtube_publicar
+from . import acceso, ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, grupos, instagram, planes, publicados, recordatorios, tiktok, tiktok_publicar, voz, youtube, youtube_publicar
 from .db import Database
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -31,6 +31,7 @@ def create_app(extra=None, db=None):
     app.config["DB"] = db or Database(url=cfg["DATABASE_URL"])
     app.config["DB"].crear_esquema()
     app.register_blueprint(auth.bp)
+    app.register_blueprint(acceso.bp)
     app.register_blueprint(grupos.bp)
     app.register_blueprint(drive.bp)
     app.register_blueprint(facebook.bp)
