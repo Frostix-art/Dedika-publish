@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarClock, CircleCheck, Eye, Heart, Share2, Users } from 'lucide-react'
+import { CalendarClock, CalendarRange, Eye, Heart, Share2, Users } from 'lucide-react'
 import { Facebook, TikTok, YouTube } from '../components/Iconos.jsx'
 import { NOMBRE_RED } from '../panelDatos.js'
 import { compacto, cuandoRelativo, delFiltro, entero, mejorVideo, proximoYUltimo, seguidoresDe, alcanceDe, serieTotal, totales } from '../estadisticasDatos.js'
 
 // Estadísticas: lo básico y con aire. Seguidores por página, alcance del día, próxima publicación, crecimiento, mejor video,
-// y el próximo y el último lanzamiento. Lo que una red no pudo leer se ve como "—" (nunca un cero inventado).
+// el próximo lanzamiento y hasta qué día está programada cada página. Lo que una red no pudo leer se ve como "—" (nunca un cero inventado).
 const TARJETA = 'rounded-2xl border border-edge bg-white p-6 shadow-[0_10px_30px_-14px_rgba(23,21,63,0.16)]'
 const PERIODOS = [{ dias: 7, texto: '7 días' }, { dias: 30, texto: '30 días' }, { dias: 90, texto: '90 días' }]
 
@@ -137,7 +137,7 @@ export default function Estadisticas({ grupos, cargando, leer, fotoPagina, onNue
                   nota={t.nuevos != null ? `${t.nuevos >= 0 ? '+' : ''}${entero(t.nuevos)} en ${dias} días` : 'Suma de tus páginas conectadas'} />
                 <Cifra Icono={Eye} titulo="Alcance del día" valor={compacto(t.alcance)} nota="Personas alcanzadas en el último día medido" tono="bg-[#e8f0ff] text-[#3b6fe0]" />
                 <Lanzamiento Icono={CalendarClock} titulo="Próximo lanzamiento" dato={proximo} nombreGrupo={nombreGrupo} vacio="No hay nada programado todavía." tono="bg-brand-soft text-brand" />
-                <Lanzamiento Icono={CircleCheck} titulo="Último lanzamiento" dato={ultimo} nombreGrupo={nombreGrupo} vacio="Aún no se ha publicado nada." tono="bg-good-soft text-good" />
+                <Lanzamiento Icono={CalendarRange} titulo="Último programado" dato={ultimo} nombreGrupo={nombreGrupo} vacio="No hay nada programado todavía." tono="bg-good-soft text-good" />
               </>
             )}
           </section>
@@ -187,17 +187,19 @@ export default function Estadisticas({ grupos, cargando, leer, fotoPagina, onNue
                     <th scope="col" className="pb-3 pr-4 font-medium">Redes</th>
                     <th scope="col" className="pb-3 pr-4 text-right font-medium">Seguidores</th>
                     <th scope="col" className="pb-3 pr-4 text-right font-medium">Alcance del día</th>
-                    <th scope="col" className="pb-3 font-medium">Próxima publicación</th>
+                    <th scope="col" className="pb-3 pr-4 font-medium">Próxima publicación</th>
+                    <th scope="col" className="pb-3 font-medium">Programado hasta</th>
                   </tr></thead>
                   <tbody>
-                    {espera && [0, 1, 2].map((i) => <tr key={i}><td colSpan={5} className="py-2"><Esqueleto className="h-12" /></td></tr>)}
+                    {espera && [0, 1, 2].map((i) => <tr key={i}><td colSpan={6} className="py-2"><Esqueleto className="h-12" /></td></tr>)}
                     {!espera && visibles.map((g) => (
                       <tr key={g.grupo_id} className="border-t border-edge">
                         <td className="py-4 pr-4"><span className="flex items-center gap-3"><Avatar foto={fotoPagina(g.grupo_id)} nombre={nombreGrupo(g.grupo_id)} /><span className="truncate font-semibold text-navy">{nombreGrupo(g.grupo_id)}</span></span></td>
                         <td className="py-4 pr-4"><span className="flex items-center gap-1.5">{g.redes.length ? g.redes.map((r) => <Insignia key={r.red} red={r.red} size={20} />) : <span className="text-slate">—</span>}</span></td>
                         <td className="py-4 pr-4 text-right font-semibold text-navy">{compacto(seguidoresDe(g))}</td>
                         <td className="py-4 pr-4 text-right text-navy">{compacto(alcanceDe(g))}</td>
-                        <td className="py-4 text-slate">{g.proxima ? <>{g.proxima.titulo}<span className="block text-xs">{cuandoRelativo(g.proxima.cuando)}</span></> : 'Sin programar'}</td>
+                        <td className="py-4 pr-4 text-slate">{g.proxima ? <>{g.proxima.titulo}<span className="block text-xs">{cuandoRelativo(g.proxima.cuando)}</span></> : 'Sin programar'}</td>
+                        <td className="py-4 text-slate">{g.ultima ? <>{cuandoRelativo(g.ultima.cuando)}<span className="block truncate text-xs">{g.ultima.titulo}</span></> : 'Sin programar'}</td>
                       </tr>
                     ))}
                   </tbody>

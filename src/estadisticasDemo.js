@@ -24,7 +24,7 @@ function de(grupo) {
   return {
     grupo_id: grupo.id, redes, serie,
     proxima: redes.length ? { titulo: TITULOS[h % TITULOS.length], red, cuando: en(8 + (h % 30)) } : null,
-    ultima: redes.length ? { titulo: TITULOS[(h >> 3) % TITULOS.length], red, cuando: en(-(3 + (h % 20))) } : null,
+    ultima: redes.length ? { titulo: TITULOS[(h >> 3) % TITULOS.length], red, cuando: en(8 + (h % 30) + 3 + (h % 12)) } : null,
     mejor: redes.length ? { titulo: TITULOS[(h >> 5) % TITULOS.length], red, vistas: 90000 + (h % 1300000), me_gusta: 4000 + (h % 90000), compartidos: 300 + (h % 9000), cuando: en(-(200 + (h % 500))) } : null,
   }
 }

@@ -101,6 +101,25 @@ class PruebasEstadisticas(unittest.TestCase):
             est.tick(self.app)
             self.assertEqual(self.estadisticas(c)["grupos"][0]["mejor"]["titulo"], "Tres")
 
+    def test_ultimo_es_el_video_programado_mas_lejano_y_no_el_ultimo_publicado(self):
+        c, gid = self.listo()
+        h = "2099-03-01T00:00:00"
+        for pid, cuando, estado in (("f0", "2099-03-09T10:00:00", "publicado"), ("f1", "2099-03-12T10:00:00", "programado"),
+                                    ("f2", "2099-03-15T18:30:00", "programado"), ("f3", "2099-03-14T09:00:00", "programado"),
+                                    ("f4", "2099-03-20T09:00:00", "vencido"), ("f5", "2099-03-22T09:00:00", "cancelado")):
+            self.db.run("INSERT INTO facebook_posts (id, grupo_id, archivo_id, archivo, programada_para, estado, creada, actualizada) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)", (pid, gid, "A-" + pid, "video_" + pid + ".mp4", cuando, estado, h, h))
+        with al(DIA1), mock.patch.object(est, "_leer_facebook", return_value=lectura()):
+            g = self.estadisticas(c)["grupos"][0]
+        self.assertEqual(g["proxima"]["cuando"], "2099-03-12T10:00:00")
+        self.assertEqual((g["ultima"]["cuando"], g["ultima"]["titulo"]), ("2099-03-15T18:30:00", "video f2"))
+
+    def test_sin_nada_programado_no_hay_proxima_ni_ultima(self):
+        c, _ = self.listo()
+        with al(DIA1), mock.patch.object(est, "_leer_facebook", return_value=lectura()):
+            g = self.estadisticas(c)["grupos"][0]
+        self.assertEqual((g["proxima"], g["ultima"]), (None, None))
+
 
 if __name__ == "__main__":
     unittest.main()

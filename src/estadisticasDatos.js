@@ -46,7 +46,7 @@ export function totales(grupos, dias) {
   }
 }
 
-// El lanzamiento más cercano que viene y el último que ya salió, entre los grupos elegidos.
+// El próximo lanzamiento programado y el último programado (el más lejano del calendario), entre los grupos elegidos.
 export function proximoYUltimo(grupos) {
   let proximo = null
   let ultimo = null

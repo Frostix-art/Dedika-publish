@@ -9,7 +9,8 @@ De donde sale cada dato. Lo que una red no responde queda en None y la pantalla 
   la red no reporta una metrica, asi que un 0 de TikTok se trata como "sin dato".
 - Crecimiento: una foto por dia y red (tabla estadisticas_dias) que se guarda al leer. BulkPublish rellena hasta 30 dias atras.
 - Mejor video a la fecha: se guarda el mejor que se haya visto (estadisticas_mejor) y solo lo reemplaza uno con mas vistas.
-- Proximo y ultimo lanzamiento: de lo programado y publicado desde la app (las mismas tablas que usa el calendario).
+- Proximo programado y ultimo programado (el mas lejano del calendario: hasta que dia tiene programada la pagina), de lo
+  programado desde la app (las mismas tablas que usa el calendario).
 Cada persona solo ve sus propios grupos.
 LAS REDES SE LEEN UNA SOLA VEZ AL DIA por cuenta: un hilo en segundo plano (iniciar) lo hace despues de las 3 a.m. hora local, y al
 abrir la pantalla solo se lee una cuenta que nunca se habia leido (recien conectada). Abrir la pantalla, recargarla o abrirla
@@ -218,13 +219,14 @@ def _mejor(db, gid, candidatos):
 
 
 def _lanzamientos(db, gid, ahora_iso):
-    """(proxima, ultima): lo programado que sigue y lo ultimo publicado, entre TikTok, YouTube y Facebook (videos, historias e imagenes)."""
+    """(proxima, ultima): lo programado que sigue y lo programado MAS LEJANO (hasta que dia tiene videos la pagina), entre TikTok,
+    YouTube y Facebook (videos, historias e imagenes). Solo cuenta lo que esta por salir; si no hay nada programado, ambas son None."""
     proxima = ultima = None
+    consulta = ("SELECT archivo, programada_para FROM %s WHERE grupo_id = %%s AND estado IN ('programado', 'subiendo', 'publicando') "
+                "AND programada_para >= %%s ORDER BY programada_para %s LIMIT 1")
     for red, tabla, tipo in calendario.FUENTES:
-        p = db.uno("SELECT archivo, programada_para FROM %s WHERE grupo_id = %%s AND estado IN ('programado', 'subiendo', 'publicando') "
-                   "AND programada_para >= %%s ORDER BY programada_para LIMIT 1" % tabla, (gid, ahora_iso))
-        u = db.uno("SELECT archivo, programada_para FROM %s WHERE grupo_id = %%s AND estado = 'publicado' "
-                   "ORDER BY programada_para DESC LIMIT 1" % tabla, (gid,))
+        p = db.uno(consulta % (tabla, ""), (gid, ahora_iso))
+        u = db.uno(consulta % (tabla, "DESC"), (gid, ahora_iso))
         for f, es_proxima in ((p, True), (u, False)):
             if not f:
                 continue
