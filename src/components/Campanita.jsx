@@ -5,7 +5,7 @@ import { recordatoriosReal } from '../api.js'
 // Campanita de notificaciones (arriba, junto al botón de modo claro/oscuro). Los recordatorios los crea Gemini; aquí solo salen
 // los avisos que YA llegaron a su hora, con un número rojo. Al abrir la campanita se leen: al cerrarla se marcan como leídos y
 // desaparecen. Si uno se quiere conservar, el botón «Archivar» lo deja debajo cada vez que se abra, hasta que se borre del archivo.
-const CADA_MS = 30000
+const CADA_MS = 3600000 // una vez por hora
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
 
 function cuando(v) {
