@@ -56,28 +56,81 @@ function Lanzamiento({ Icono, titulo, dato, nombreGrupo, vacio, tono }) {
 }
 
 function Crecimiento({ serie }) {
+  const [activo, setActivo] = useState(null)
   if (serie.length < 2) {
     return <p className="flex h-52 items-center text-sm leading-relaxed text-slate">La gráfica se va llenando con un punto cada día. Vuelve mañana para ver cómo avanzan tus seguidores.</p>
   }
-  const W = 640, H = 200, M = 12
+  const n = serie.length
+  const PAD = 8 // margen vertical interno (%) para que la línea no pegue con los bordes
   const vs = serie.map((p) => p.valor)
   const min = Math.min(...vs), max = Math.max(...vs)
-  const rango = max - min || 1
-  const x = (i) => M + (i / (serie.length - 1)) * (W - 2 * M)
-  const y = (v) => H - M - ((v - min) / rango) * (H - 2 * M - 8)
-  const linea = serie.map((p, i) => `${i ? 'L' : 'M'} ${x(i).toFixed(1)} ${y(p.valor).toFixed(1)}`).join(' ')
-  const area = `${linea} L ${x(serie.length - 1).toFixed(1)} ${H} L ${x(0).toFixed(1)} ${H} Z`
+  const holgura = Math.max(1, Math.round((max - min) * 0.15))
+  const yMin = Math.max(0, Math.floor(min - holgura)), yMax = Math.ceil(max + holgura)
+  const rango = yMax - yMin || 1
+  const xp = (i) => (i / (n - 1)) * 100
+  const yp = (v) => PAD + (1 - (v - yMin) / rango) * (100 - 2 * PAD)
+  // Marcas del eje vertical: 4 valores enteros, sin repetirse.
+  const marcas = [...new Set([0, 1 / 3, 2 / 3, 1].map((f) => Math.round(yMin + f * rango)))]
+  // Fechas del eje horizontal: hasta 5, repartidas parejo.
+  const nMarcasX = Math.min(5, n)
+  const idxX = [...new Set(Array.from({ length: nMarcasX }, (_, k) => Math.round((k / (nMarcasX - 1)) * (n - 1))))]
   const corto = (dia) => new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(new Date(`${dia}T12:00:00`)).replace(/\./g, '')
+  const largo = (dia) => new Intl.DateTimeFormat('es-MX', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${dia}T12:00:00`)).replace(/\./g, '')
+  const linea = serie.map((p, i) => `${i ? 'L' : 'M'} ${xp(i).toFixed(2)} ${yp(p.valor).toFixed(2)}`).join(' ')
+  const area = `${linea} L 100 100 L 0 100 Z`
+
+  const mover = (e) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    if (!r.width) return
+    const f = (e.clientX - r.left) / r.width
+    setActivo(Math.min(n - 1, Math.max(0, Math.round(f * (n - 1)))))
+  }
+  const p = activo != null ? serie[activo] : null
+  const cambio = p && activo > 0 ? p.valor - serie[activo - 1].valor : null
+  const desdeInicio = p ? p.valor - serie[0].valor : null
+  const signo = (v) => `${v >= 0 ? '+' : ''}${entero(v)}`
+  const alinear = activo == null ? '' : xp(activo) < 15 ? '0%' : xp(activo) > 85 ? '-100%' : '-50%'
+
   return (
     <div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-52 w-full" role="img" aria-label={`Seguidores de ${entero(vs[0])} a ${entero(vs[vs.length - 1])} entre el ${corto(serie[0].dia)} y el ${corto(serie[serie.length - 1].dia)}`}>
-        <defs><linearGradient id="relleno-crecimiento" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="var(--color-brand)" stopOpacity="0.18" /><stop offset="1" stopColor="var(--color-brand)" stopOpacity="0" /></linearGradient></defs>
-        {[0.25, 0.5, 0.75].map((f) => <line key={f} x1={M} x2={W - M} y1={H * f} y2={H * f} stroke="var(--color-edge)" strokeDasharray="4 6" />)}
-        <path d={area} fill="url(#relleno-crecimiento)" />
-        <path d={linea} fill="none" stroke="var(--color-brand)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx={x(serie.length - 1)} cy={y(vs[vs.length - 1])} r="5" fill="white" stroke="var(--color-brand)" strokeWidth="3" />
-      </svg>
-      <div className="mt-2 flex justify-between text-xs text-slate"><span>{corto(serie[0].dia)}</span><span>{corto(serie[serie.length - 1].dia)}</span></div>
+      <div className="flex">
+        {/* Eje vertical: cuántos seguidores */}
+        <div className="relative h-52 w-12 shrink-0" aria-hidden="true">
+          {marcas.map((m) => (
+            <span key={m} className="absolute right-2 -translate-y-1/2 text-[11px] tabular-nums text-slate" style={{ top: `${yp(m)}%` }}>{entero(m)}</span>
+          ))}
+        </div>
+        <div className="relative h-52 min-w-0 flex-1 cursor-crosshair touch-pan-y select-none" onPointerMove={mover} onPointerDown={mover} onPointerLeave={() => setActivo(null)}
+          role="img" aria-label={`Seguidores de ${entero(vs[0])} a ${entero(vs[n - 1])} entre el ${corto(serie[0].dia)} y el ${corto(serie[n - 1].dia)}`}>
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible">
+            <defs><linearGradient id="relleno-crecimiento" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="var(--color-brand)" stopOpacity="0.18" /><stop offset="1" stopColor="var(--color-brand)" stopOpacity="0" /></linearGradient></defs>
+            {marcas.map((m) => <line key={m} x1="0" x2="100" y1={yp(m)} y2={yp(m)} stroke="var(--color-edge)" strokeDasharray="4 6" vectorEffect="non-scaling-stroke" />)}
+            <path d={area} fill="url(#relleno-crecimiento)" />
+            <path d={linea} fill="none" stroke="var(--color-brand)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            {activo != null && <line x1={xp(activo)} x2={xp(activo)} y1="0" y2="100" stroke="var(--color-brand)" strokeOpacity="0.35" strokeDasharray="3 4" vectorEffect="non-scaling-stroke" />}
+          </svg>
+          {/* Punto final siempre visible; punto activo al pasar el mouse */}
+          <span aria-hidden="true" className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-brand bg-white" style={{ left: `${xp(n - 1)}%`, top: `${yp(vs[n - 1])}%` }} />
+          {p && (
+            <>
+              <span aria-hidden="true" className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-brand bg-white shadow" style={{ left: `${xp(activo)}%`, top: `${yp(p.valor)}%` }} />
+              <div role="status" className="pointer-events-none absolute z-10 min-w-[9rem] rounded-xl border border-edge bg-white px-3 py-2 text-xs shadow-[0_10px_30px_-10px_rgba(23,21,63,0.35)]"
+                style={{ left: `${xp(activo)}%`, bottom: `calc(${100 - yp(p.valor)}% + 14px)`, transform: `translateX(${alinear})` }}>
+                <p className="capitalize text-slate">{largo(p.dia)}</p>
+                <p className="mt-0.5 text-base font-semibold tabular-nums text-navy">{entero(p.valor)} <span className="text-xs font-medium text-slate">seguidores</span></p>
+                {cambio != null && <p className={`mt-0.5 tabular-nums ${cambio > 0 ? 'text-good' : cambio < 0 ? 'text-rec' : 'text-slate'}`}>{signo(cambio)} vs. día anterior</p>}
+                {activo > 0 && <p className="tabular-nums text-slate">{signo(desdeInicio)} desde el {corto(serie[0].dia)}</p>}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+      {/* Eje horizontal: fechas */}
+      <div className="relative ml-12 mt-2 h-4 text-xs text-slate" aria-hidden="true">
+        {idxX.map((i) => (
+          <span key={i} className="absolute whitespace-nowrap" style={{ left: `${xp(i)}%`, transform: `translateX(${i === 0 ? '0' : i === n - 1 ? '-100%' : '-50%'})` }}>{corto(serie[i].dia)}</span>
+        ))}
+      </div>
     </div>
   )
 }
