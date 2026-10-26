@@ -53,9 +53,9 @@ export default function TiktokSandbox() {
   }
 
   return (
-    <div className="fixed bottom-3 right-3 z-50 max-w-[calc(100vw-1.5rem)] text-sm">
+    <div className="fixed bottom-1.5 right-3 z-50 max-w-[calc(100vw-1.5rem)] text-sm">
       {!abierto ? (
-        <button onClick={() => setAbierto(true)} className="rounded-full bg-black px-4 py-2 text-xs font-medium text-white shadow-lg">
+        <button onClick={() => setAbierto(true)} className="rounded-md px-2 py-1 text-[10px] text-slate opacity-50 transition hover:opacity-100">
           TikTok oficial (Sandbox)
         </button>
       ) : (

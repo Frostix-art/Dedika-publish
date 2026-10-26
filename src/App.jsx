@@ -46,7 +46,7 @@ function guardarVisto(valor) {
 
 function AvisoDemo() {
   return (
-    <div role="status" className="pointer-events-none fixed bottom-3 left-3 z-50 max-w-[calc(100vw-1.5rem)] rounded-full bg-black/85 px-4 py-2 text-xs font-medium text-white shadow-lg">
+    <div role="status" className="pointer-events-none fixed bottom-1.5 left-3 z-50 max-w-[calc(100vw-1.5rem)] text-[10px] text-slate opacity-50">
       Modo demo · nada se publica ni se borra de verdad
     </div>
   )
