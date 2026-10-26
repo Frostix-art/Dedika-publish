@@ -101,3 +101,5 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - 2026-10-26: Publicar: boton 'Desconectar' en la tarjeta de TikTok (POST /api/tiktok/oauth/desconectar, revoca el token en TikTok si la sesion sigue en memoria del servidor).
 
 - 2026-10-26: Publicar: videos del Drive ya se envian a TikTok como borrador. Nuevo POST /api/tiktok/oauth/subir-drive (exige sesion real y grupo propio; baja el video con tiktok_publicar._bajar a un temporal y lo sube por partes con _enviar, refactor de subir). Con grupos de ejemplo sigue simulado. Pruebas no ejecutadas (Flask no instalado en el Python local); solo py_compile y build OK.
+
+- 2026-10-26: CONTACTO_EMAIL ya esta configurada en Railway (confirmado por el usuario). Error de ffmpeg: resuelto segun el usuario. Pendientes: regenerar client secret del Sandbox, probar Conectar/Desconectar y subir-drive, grabar demo real, reemplazar video provisional y enviar a revision.
