@@ -189,6 +189,7 @@ export default function Inicio({ usuario, onSalir }) {
     if (subidas.hayPendientes() && !window.confirm('Hay subidas a Drive en curso. Si sales, se cancelan. ¿Salir de todos modos?')) return
     subidas.cancelarTodo() // la cola es de esta persona: no debe quedarle a la siguiente que entre en este navegador
     setSaliendo(true)
+    try { window.sessionStorage.removeItem(CLAVE_VISTA) } catch { /* sin almacenamiento */ }
     try { await cerrarSesion() } catch { /* sin servidor en local: igual se sale */ } finally { onSalir() }
   }
 

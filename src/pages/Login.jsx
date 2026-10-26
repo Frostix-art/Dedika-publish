@@ -43,6 +43,8 @@ export default function Login({ onDemo, destino = null }) {
   const sinConfigurar = config && !config.google_listo
 
   function alPulsarGoogle(e) {
+    // Cada entrada nueva empieza en Inicio: se olvida la vista recordada de esta pestaña (solo F5 la conserva).
+    try { Object.keys(window.sessionStorage).filter((k) => k.startsWith('dk_vista:')).forEach((k) => window.sessionStorage.removeItem(k)) } catch { /* sin almacenamiento */ }
     if (config?.apiCaida) {
       e.preventDefault()
       setError(onDemo

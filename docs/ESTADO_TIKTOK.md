@@ -196,3 +196,5 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Sin probar en navegador; solo compilo.
 
 - Inicio.jsx: en modo publicador el bloque inferior del menu (usuario + Configuracion) lleva lg:pb-16 para que no lo tape el pie legal.
+
+- Login: cada entrada nueva abre Inicio. Login.jsx borra las claves dk_vista:* de sessionStorage al pulsar Google, e Inicio.jsx borra la vista guardada al Salir. F5 sigue conservando la vista de la pestana.
