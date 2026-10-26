@@ -355,6 +355,10 @@ def _publicar(app, post_id):
         if not key:
             raise BPError("No pude leer la API key guardada. Pégala de nuevo en la configuración de TikTok.")
         if not bp_id:
+            try:   # solo informativo: deja en los logs el uso y el limite REALES del plan de BulkPublish
+                print("[tiktok] post %s: cuota BulkPublish: %s" % (post_id, _bp(key, "GET", "/api/quotas/usage")), flush=True)
+            except Exception as exc:  # noqa: BLE001
+                print("[tiktok] post %s: no pude leer la cuota: %s" % (post_id, exc), flush=True)
             canal_id = _canal_numerico(c["canal_id"])   # antes de bajar nada: si esta mal, falla rapido y claro
             tmp = tempfile.mkdtemp(prefix="dk_tt_")
             with app.app_context():
