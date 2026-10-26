@@ -97,3 +97,5 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - 2026-10-26: Login oficial TikTok ahora envia disable_auto_auth=1 para mostrar siempre la pantalla de permisos al pulsar Conectar (necesario para grabar el video demo). Pruebas no ejecutadas (Flask no instalado en el Python local); solo py_compile OK.
 
 - 2026-10-26: Publicar: titulo 'Seleccionar video de Drive' y cuadricula de 3 videos por fila.
+
+- 2026-10-26: Publicar: boton 'Desconectar' en la tarjeta de TikTok (POST /api/tiktok/oauth/desconectar, revoca el token en TikTok si la sesion sigue en memoria del servidor).

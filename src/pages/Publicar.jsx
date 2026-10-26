@@ -261,6 +261,10 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
                       <span className={`flex items-center gap-1.5 text-xs ${conectado ? 'text-emerald-600' : 'text-slate'}`}>
                         <span className={`h-1.5 w-1.5 rounded-full ${conectado ? 'bg-emerald-500' : 'bg-slate/50'}`} />{conectado ? 'Conectado' : 'Desconectado'}
                       </span>
+                      {id === 'tiktok' && tt.conectado && (
+                        <button type="button" onClick={(ev) => { ev.preventDefault(); ev.stopPropagation(); fetch('/api/tiktok/oauth/desconectar', { method: 'POST' }).catch(() => {}).finally(() => setTt((t) => ({ ...t, conectado: false, nombre: '' }))) }}
+                          className="mt-1 text-xs font-semibold text-red-500 underline hover:opacity-80">Desconectar</button>
+                      )}
                     </span>
                     {puede
                       ? <input type="checkbox" checked={marcado} onChange={(ev) => setRedes((r) => ({ ...r, [id]: ev.target.checked }))} aria-label={`Publicar en ${nombre}`} className="h-5 w-5 shrink-0 accent-[var(--color-brand,#5b4be0)]" />
