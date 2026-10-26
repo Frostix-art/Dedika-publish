@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CalendarClock, CalendarRange, Eye, Heart, Share2, Users } from 'lucide-react'
 import { Facebook, TikTok, YouTube } from '../components/Iconos.jsx'
 import { NOMBRE_RED } from '../panelDatos.js'
-import { compacto, cuandoRelativo, delFiltro, entero, mejorVideo, proximoYUltimo, seguidoresDe, alcanceDe, serieTotal, totales } from '../estadisticasDatos.js'
+import { compacto, cuandoRelativo, delFiltro, entero, ganancias, mejorVideo, proximoYUltimo, seguidoresDe, alcanceDe, serieTotal, totales } from '../estadisticasDatos.js'
 
 // Estadísticas: lo básico y con aire. Seguidores por página, alcance del día, próxima publicación, crecimiento, mejor video,
 // el próximo lanzamiento y hasta qué día está programada cada página. Lo que una red no pudo leer se ve como "—" (nunca un cero inventado).
@@ -135,6 +135,63 @@ function Crecimiento({ serie }) {
   )
 }
 
+const diaCorto = (dia) => new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(new Date(`${dia}T12:00:00`)).replace(/\./g, '')
+const diaLargo = (dia) => new Intl.DateTimeFormat('es-MX', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${dia}T12:00:00`)).replace(/\./g, '')
+const conSigno = (v) => `${v > 0 ? '+' : ''}${entero(v)}`
+const colorCambio = (v) => (v > 0 ? 'text-good' : v < 0 ? 'text-rec' : 'text-slate')
+
+// Lo que la línea no dice: cuántos seguidores entraron CADA día (no acumulado), cuándo fue el mejor día y el detalle día por día.
+function PorDia({ datos, serie }) {
+  if (!datos.length) return null
+  const total = datos.reduce((s, d) => s + d.cambio, 0)
+  const mejor = datos.reduce((m, d) => (d.cambio > m.cambio ? d : m), datos[0])
+  const promedio = total / datos.length
+  const maxAbs = Math.max(1, ...datos.map((d) => Math.abs(d.cambio)))
+  const rotulos = datos.length <= 15
+  const totalDe = new Map(serie.map((p) => [p.dia, p.valor]))
+  return (
+    <div className="mt-6 border-t border-edge pt-5">
+      <h3 className="text-sm font-semibold text-navy">Seguidores nuevos por día</h3>
+      <p className="mt-1 text-xs text-slate">
+        <span className={`font-semibold ${colorCambio(total)}`}>{conSigno(total)}</span> en {datos.length} {datos.length === 1 ? 'día' : 'días'}
+        {mejor.cambio > 0 && <> · mejor día: <span className="font-semibold text-navy">{diaCorto(mejor.dia)} ({conSigno(mejor.cambio)})</span></>}
+        {' '}· promedio {promedio >= 0 ? '+' : ''}{promedio.toLocaleString('es-MX', { maximumFractionDigits: 1 })} por día
+      </p>
+      <div className="mt-4 flex h-28 items-end gap-1" role="img" aria-label={`Seguidores nuevos por día, del ${diaCorto(datos[0].dia)} al ${diaCorto(datos[datos.length - 1].dia)}`}>
+        {datos.map((d) => (
+          <div key={d.dia} title={`${diaLargo(d.dia)}: ${conSigno(d.cambio)}`} className="flex h-full min-w-0 flex-1 flex-col justify-end">
+            {rotulos && <span className={`mb-1 text-center text-[10px] font-semibold tabular-nums ${colorCambio(d.cambio)}`}>{conSigno(d.cambio)}</span>}
+            <div className={`w-full rounded-t ${d.cambio < 0 ? 'bg-rec' : d.cambio > 0 ? 'bg-brand' : 'bg-edge'}`} style={{ height: `${Math.max(3, (Math.abs(d.cambio) / maxAbs) * (rotulos ? 70 : 100))}%` }} />
+          </div>
+        ))}
+      </div>
+      {rotulos ? (
+        <div className="mt-1 flex gap-1" aria-hidden="true">
+          {datos.map((d) => <span key={d.dia} className="min-w-0 flex-1 text-center text-[10px] leading-tight text-slate">{diaCorto(d.dia)}</span>)}
+        </div>
+      ) : (
+        <div className="mt-1 flex justify-between text-[10px] text-slate" aria-hidden="true"><span>{diaCorto(datos[0].dia)}</span><span>{diaCorto(datos[datos.length - 1].dia)}</span></div>
+      )}
+      <div className="mt-5 max-h-64 overflow-y-auto rounded-xl border border-edge">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 bg-white text-xs text-slate">
+            <tr><th scope="col" className="px-4 py-2 text-left font-medium">Día</th><th scope="col" className="px-4 py-2 text-right font-medium">Nuevos ese día</th><th scope="col" className="px-4 py-2 text-right font-medium">Total ese día</th></tr>
+          </thead>
+          <tbody>
+            {[...datos].reverse().map((d) => (
+              <tr key={d.dia} className="border-t border-edge">
+                <td className="px-4 py-2 capitalize text-navy">{diaLargo(d.dia)}</td>
+                <td className={`px-4 py-2 text-right font-semibold tabular-nums ${colorCambio(d.cambio)}`}>{conSigno(d.cambio)}</td>
+                <td className="px-4 py-2 text-right tabular-nums text-slate">{entero(totalDe.get(d.dia))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 export default function Estadisticas({ grupos, cargando, leer, fotoPagina, onNuevoGrupo }) {
   const [datos, setDatos] = useState({ cargando: true })
   const [filtro, setFiltro] = useState(null)
@@ -153,6 +210,7 @@ export default function Estadisticas({ grupos, cargando, leer, fotoPagina, onNue
   const visibles = useMemo(() => delFiltro(datos.grupos || [], filtro), [datos.grupos, filtro])
   const t = useMemo(() => totales(visibles, dias), [visibles, dias])
   const serie = useMemo(() => serieTotal(visibles, dias), [visibles, dias])
+  const porDia = useMemo(() => ganancias(visibles, dias), [visibles, dias])
   const { proximo, ultimo } = useMemo(() => proximoYUltimo(visibles), [visibles])
   const mejor = useMemo(() => mejorVideo(visibles), [visibles])
   const sinGrupos = !cargando && !grupos.length
@@ -207,6 +265,7 @@ export default function Estadisticas({ grupos, cargando, leer, fotoPagina, onNue
                 </div>
               </div>
               <div className="mt-5">{espera ? <Esqueleto className="h-52" /> : <Crecimiento serie={serie} />}</div>
+              {!espera && <PorDia datos={porDia} serie={serie} />}
             </article>
 
             <article className={TARJETA}>

@@ -1,7 +1,7 @@
 // Pruebas de los cálculos de Estadísticas. Se corren con: node --test tests/estadisticasDatos.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { compacto, cuandoRelativo, delFiltro, mejorVideo, proximoYUltimo, serieTotal, totales, seguidoresDe, alcanceDe } from '../src/estadisticasDatos.js'
+import { compacto, cuandoRelativo, delFiltro, ganancias, mejorVideo, proximoYUltimo, serieTotal, totales, seguidoresDe, alcanceDe } from '../src/estadisticasDatos.js'
 
 const A = { grupo_id: 'a', redes: [{ red: 'facebook', seguidores: 1000, alcance: 500 }, { red: 'tiktok', seguidores: 200, alcance: null }],
   serie: [{ dia: '2026-10-01', seguidores: 1100 }, { dia: '2026-10-02', seguidores: 1150 }, { dia: '2026-10-03', seguidores: 1200 }],
@@ -55,4 +55,11 @@ test('la fecha se dice en español: hoy, mañana, ayer', () => {
   assert.match(cuandoRelativo('2026-10-20T20:00:00', ahora), /^hoy, 8:00/)
   assert.match(cuandoRelativo('2026-10-21T11:15:00', ahora), /^mañana, 11:15/)
   assert.match(cuandoRelativo('2026-10-19T09:00:00', ahora), /^ayer, 9:00/)
+})
+
+test('ganancias: cambio de cada dia (no acumulado), por grupo, sin inventar saltos', () => {
+  // A: 1100 -> 1150 -> 1200. B aparece desde el 02 (300 -> 330): su primer dia no tiene dia anterior y no cuenta como salto.
+  assert.deepEqual(ganancias([A, B], 30), [{ dia: '2026-10-02', cambio: 50 }, { dia: '2026-10-03', cambio: 80 }])
+  assert.deepEqual(ganancias([A], 2), [{ dia: '2026-10-03', cambio: 50 }])
+  assert.deepEqual(ganancias([], 30), [])
 })

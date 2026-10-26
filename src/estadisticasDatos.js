@@ -33,6 +33,23 @@ export function serieTotal(grupos, dias) {
   return cola.map((dia) => ({ dia, valor: porDia.get(dia) }))
 }
 
+// Cambio de cada día (NO acumulado): cuántos seguidores se ganaron o perdieron ese día. Se calcula por grupo contra su propio día
+// anterior y luego se suma, así un grupo sin dato un día no inventa un salto en el total. El primer día de la ventana no tiene
+// día anterior dentro de ella y no se incluye.
+export function ganancias(grupos, dias) {
+  const ventana = [...new Set(serieTotal(grupos, dias).map((p) => p.dia))].sort()
+  const dentro = new Set(ventana)
+  const porDia = new Map()
+  for (const g of grupos) {
+    const pts = (g.serie || []).filter((p) => p.seguidores != null).sort((a, b) => (a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0))
+    for (let i = 1; i < pts.length; i++) {
+      if (!dentro.has(pts[i].dia)) continue
+      porDia.set(pts[i].dia, (porDia.get(pts[i].dia) || 0) + Number(pts[i].seguidores) - Number(pts[i - 1].seguidores))
+    }
+  }
+  return ventana.slice(1).filter((dia) => porDia.has(dia)).map((dia) => ({ dia, cambio: porDia.get(dia) }))
+}
+
 // Totales de arriba: seguidores, alcance y cuántos seguidores nuevos hubo en el periodo de la gráfica.
 export function totales(grupos, dias) {
   const serie = serieTotal(grupos, dias)
