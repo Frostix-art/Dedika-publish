@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarDays, ChartColumn, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Settings, Sparkles, Sun, Users } from 'lucide-react'
+import { CalendarDays, ChartColumn, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Send, Settings, Sparkles, Sun, Users } from 'lucide-react'
 import { guardarTema } from '../api.js'
 import { aplicarTema, leerTema } from '../tema.js'
 import { calendarioReal, cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, estadisticasReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
@@ -20,6 +20,7 @@ import Panel from './Panel.jsx'
 import Calendario from './Calendario.jsx'
 import Estadisticas from './Estadisticas.jsx'
 import Drive from './Drive.jsx'
+import Publicar from './Publicar.jsx'
 import FacebookConfig from './FacebookConfig.jsx'
 import Gemini from './Gemini.jsx'
 import GeminiSetup from './GeminiSetup.jsx'
@@ -129,7 +130,8 @@ export default function Inicio({ usuario, onSalir }) {
   const [ytListo, setYtListo] = useState(!!usuario.demo)
   // TikTok (opcional por grupo): API key de BulkPublish de cada cuenta, guardada cifrada. La foto de perfil la pone la persona.
   const ttApi = useMemo(() => (usuario.demo ? crearTiktokDemo() : tiktokReal), [usuario.demo])
-  const [cuentasTt, setCuentasTt] = useState(() => (muestraPanel(usuario) ? [cuentaMuestra('m1'), cuentaMuestra('m2'), cuentaMuestra('m3')] : []))
+  // En el demo TikTok arranca desconectado: se conecta con el login oficial (Sandbox) desde Publicar.
+  const [cuentasTt, setCuentasTt] = useState([])
   const [ttListo, setTtListo] = useState(!!usuario.demo)
   const [ttAbrir, setTtAbrir] = useState(null)
 
@@ -284,6 +286,11 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
           <button type="button" onClick={() => setVista('calendario')} aria-current={vista === 'calendario' ? 'page' : undefined} className={itemMenu(vista === 'calendario')}>
             <CalendarDays size={20} strokeWidth={1.8} aria-hidden="true" /><span>Calendario</span>
           </button>
+          {usuario.demo && (
+            <button type="button" onClick={() => setVista('publicar')} aria-current={vista === 'publicar' ? 'page' : undefined} className={itemMenu(vista === 'publicar')}>
+              <Send size={20} strokeWidth={1.8} aria-hidden="true" /><span>Publicar</span>
+            </button>
+          )}
           <button type="button" onClick={() => setVista('estadisticas')} aria-current={vista === 'estadisticas' ? 'page' : undefined} className={itemMenu(vista === 'estadisticas')}>
             <ChartColumn size={20} strokeWidth={1.8} aria-hidden="true" /><span>Estadísticas</span>
           </button>
@@ -363,6 +370,10 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             {vista === 'calendario' && (
               <Calendario grupos={grupos} cargando={cargando} leer={leerCalendario} fotoPagina={fotoPagina}
                 onNueva={() => setVista('gemini')} onNuevoGrupo={() => setVista('crear')} />
+            )}
+            {vista === 'publicar' && usuario.demo && (
+              <Publicar grupos={grupos} cargando={cargando} driveApi={driveApi} onCuentasDrive={setCuentasDrive} demo
+                conectada={(gid, red) => (red === 'facebook' ? facebookConectado(gid) : red === 'youtube' ? youtubeConectado(gid) : false)} />
             )}
             {vista === 'estadisticas' && (
               <Estadisticas grupos={grupos} cargando={cargando} leer={leerEstadisticas} fotoPagina={fotoPagina} onNuevoGrupo={() => setVista('crear')} />
