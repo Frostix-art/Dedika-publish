@@ -276,12 +276,12 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
         {/* Izquierda: video, modalidad y botón */}
         <section className={TARJETA} aria-label="Video y publicación">
-          <Titulo Icono={Film} color="bg-fuchsia-50 text-fuchsia-600">Seleccionar video</Titulo>
+          <Titulo Icono={Film} color="bg-fuchsia-50 text-fuchsia-600">Seleccionar video de Drive</Titulo>
           {cargandoV && <p className="py-10 text-center text-sm text-slate">Buscando videos en el Drive…</p>}
           {errorV && <p role="alert" className="py-4 text-sm text-red-600">{errorV}</p>}
           {!cargandoV && !errorV && !videos.length && <p className="py-6 text-sm text-slate">No hay videos pendientes en el Drive de este grupo.</p>}
           {!!videos.length && (
-            <div className="grid max-h-[30rem] grid-cols-2 gap-3 overflow-y-auto pr-1" role="listbox" aria-label="Videos del Drive">
+            <div className="grid max-h-[30rem] grid-cols-3 gap-2 overflow-y-auto pr-1" role="listbox" aria-label="Videos del Drive">
               {videos.map((v) => (
                 <Miniatura key={v.id} v={v} activo={seleccion?.tipo === 'drive' && seleccion.id === v.id}
                   onElegir={() => setSeleccion({ tipo: 'drive', id: v.id, nombre: v.nombre, tamano: v.tamano })} />
