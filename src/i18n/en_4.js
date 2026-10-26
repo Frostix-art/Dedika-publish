@@ -63,4 +63,10 @@ export const EN_4 = [
   [`Política de privacidad`, `Privacy Policy`],
   [`Términos y condiciones`, `Terms and Conditions`],
   [`Términos del servicio`, `Terms of Service`],
+
+  // --- TikTok: aviso para cuentas nuevas ---
+  [`Publicar en TikTok estará disponible pronto`, `Posting to TikTok will be available soon`],
+  [`Estamos esperando la autorización de TikTok para usar su publicación directa. Cuando esté lista, podrás conectar tu cuenta aquí con tu inicio de sesión de TikTok.`, `We are waiting for TikTok's authorization to use its direct posting. When it is ready, you will be able to connect your account here with your TikTok login.`],
+  [`Mientras tanto, tus otras redes funcionan con normalidad.`, `In the meantime, your other networks work as usual.`],
+  [`Para probar TikTok ahora, abre Publicar y pulsa «Conectar con TikTok».`, `To try TikTok now, open Publish and press "Connect with TikTok".`],
 ]

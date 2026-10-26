@@ -151,3 +151,7 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - REGISTRO_ABIERTO ahora es true por defecto en app/config.py: cualquier cuenta de Google crea su cuenta (rol miembro). Para cerrarlo: variable REGISTRO_ABIERTO=false en Railway. OJO: si Railway ya tiene REGISTRO_ABIERTO=false definida, esa variable gana; hay que borrarla o ponerla en true.
 - Aislamiento revisado: grupos, Drive, Facebook, YouTube y planes filtran por usuario; TikTok oficial usa cookie aleatoria por visitante.
 - Tests nuevos en tests/test_auth.py (regreso a /publicador, destino en lista cerrada, errores, registro abierto). Suite: 405 tests, 1 falla previa (test_video_mas_pesado...).
+
+## 2026-10-26 - Aviso de TikTok en cuentas nuevas
+- TiktokConfig.jsx: si el grupo NO tiene cuenta conectada, en lugar de pedir la API key de BulkPublish sale 'Publicar en TikTok estara disponible pronto' (esperando autorizacion de TikTok). Quien ya tiene cuenta conectada conserva Probar / Cambiar key / Desconectar. En /publicador el aviso agrega 'abre Publicar y pulsa Conectar con TikTok'. EN en en_4.js.
+- PENDIENTE en portal TikTok: la Web URL de la app apunta a la raiz (https://dedika-app.up.railway.app/), no a /publicador.

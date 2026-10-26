@@ -64,6 +64,20 @@ function Formulario({ id, onConectar, onCancelar }) {
   )
 }
 
+// Cuentas nuevas: mientras TikTok no autorice la app para publicar, no se pide ninguna API key; se explica el motivo.
+// En /publicador (la página que ve el revisor de TikTok) se indica dónde sí funciona el login oficial.
+function AvisoTiktok({ id }) {
+  const enPublicador = /^\/publicador(\/|$)/.test(window.location.pathname)
+  return (
+    <div id={id} tabIndex={-1} role="status" className="max-w-md border border-soft px-4 py-4 outline-none">
+      <p className="text-sm font-semibold">Publicar en TikTok estará disponible pronto</p>
+      <p className="mt-2 text-xs leading-relaxed text-[#333]">Estamos esperando la autorización de TikTok para usar su publicación directa. Cuando esté lista, podrás conectar tu cuenta aquí con tu inicio de sesión de TikTok.</p>
+      <p className="mt-2 text-xs leading-relaxed text-muted">Mientras tanto, tus otras redes funcionan con normalidad.</p>
+      {enPublicador && <p className="mt-2 text-xs leading-relaxed text-[#333]">Para probar TikTok ahora, abre Publicar y pulsa «Conectar con TikTok».</p>}
+    </div>
+  )
+}
+
 // Pantalla TikTok: una cuenta por grupo, conectada con la API key de BulkPublish. Se abre desde el "+" de TikTok de cada grupo.
 export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, abrir, onVolver }) {
   const [editando, setEditando] = useState(null)   // grupoId cuyo formulario está abierto aunque ya tenga cuenta
@@ -193,7 +207,6 @@ export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, a
           const e = estados[g.id] || {}
           const reautorizar = c?.estado === 'reautorizar'
           const trabajando = ocupado === g.id
-          const formulario = !c || editando === g.id
           const usuario = c?.usuario ? (c.usuario.startsWith('@') ? c.usuario : `@${c.usuario}`) : null
           return (
             <section key={g.id} id={`tt-${g.id}`} aria-label={`TikTok de ${g.nombre}`} className="py-8 first:pt-0">
@@ -257,9 +270,10 @@ export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, a
                     </>
                   )}
 
-                  {formulario && (
-                    <div className={c ? 'mt-8 border-t border-soft pt-6' : ''}>
-                      <Formulario id={`tt-key-${g.id}`} onConectar={(k) => conectar(g, k)} onCancelar={c ? () => setEditando(null) : null} />
+                  {!c && <AvisoTiktok id={`tt-key-${g.id}`} />}
+                  {c && editando === g.id && (
+                    <div className="mt-8 border-t border-soft pt-6">
+                      <Formulario id={`tt-key-${g.id}`} onConectar={(k) => conectar(g, k)} onCancelar={() => setEditando(null)} />
                     </div>
                   )}
 
