@@ -252,9 +252,10 @@ def _ajustar_peso(app, ruta, nombre, post_id):
             round(dur / 60), tope))
     _set(db, post_id, mensaje="Reduciendo el peso del video para TikTok (%d MB)..." % (antes // 1048576))
     salida = ruta.with_name("tiktok.mp4")
+    t0 = time.time()
     for _ in range(INTENTOS_COMPRIMIR):
         cmd = [ff, "-y", "-hide_banner", "-loglevel", "error", "-i", str(ruta), "-map", "0:v:0", "-map", "0:a:0?",
-               "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-x264-params", "rc-lookahead=10", "-b:v", "%dk" % kbps, "-maxrate", "%dk" % int(kbps * 1.2),
+               "-c:v", "libx264", "-preset", "superfast", "-threads", "4", "-vf", "scale='min(720,iw)':-2", "-b:v", "%dk" % kbps, "-maxrate", "%dk" % int(kbps * 1.2),
                "-bufsize", "%dk" % (kbps * 2), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "%dk" % AUDIO_KBPS,
                "-movflags", "+faststart", str(salida)]
         try:
@@ -269,7 +270,7 @@ def _ajustar_peso(app, ruta, nombre, post_id):
             raise BPError("No pude reducir el peso del video (ffmpeg falló, código %s): %s" % (r.returncode, detalle or "sin detalle"))
         despues = salida.stat().st_size
         if despues <= objetivo:
-            print("[tiktok] post %s: video reducido %d MB -> %d MB para BulkPublish" % (post_id, antes // 1048576, despues // 1048576), flush=True)
+            print("[tiktok] post %s: video reducido %d MB -> %d MB en %d s para BulkPublish" % (post_id, antes // 1048576, despues // 1048576, time.time() - t0), flush=True)
             return salida, Path(nombre).with_suffix(".mp4").name
         kbps = int(kbps * 0.85)   # quedo un poco grande: otra vuelta con menos bitrate
     raise BPError("No logré dejar el video bajo %d MB para TikTok." % tope)
