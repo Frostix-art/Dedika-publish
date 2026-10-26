@@ -8,6 +8,29 @@ import Inicio from './pages/Inicio.jsx'
 const USUARIO_DEMO = { id: 'demo', email: 'demo@dedika.local', nombre: 'Usuario Demo', foto: null, rol: 'admin', demo: true }
 const CLAVE_VISTO = 'dk_bienvenida_vista'
 
+// /publicador = la misma app en modo demo: todo vive en memoria, no pide sesión y NO puede llamar a la API real.
+const ES_PUBLICADOR = /^\/publicador(\/|$)/.test(window.location.pathname)
+
+if (ES_PUBLICADOR) {
+  // Candado duro: aunque la persona tenga su sesión real abierta en este navegador, cualquier llamada a /api/* se rechaza
+  // antes de salir. Así nada real se crea, se publica ni se borra desde esta ruta, pase lo que pase en las pantallas.
+  const fetchOriginal = window.fetch.bind(window)
+  window.fetch = (entrada, opciones) => {
+    try {
+      const url = new URL(typeof entrada === 'string' ? entrada : entrada.url, window.location.origin)
+      if (url.origin === window.location.origin && url.pathname.startsWith('/api/')) {
+        return Promise.reject(new Error('Modo demo: esta página no se conecta al servidor real.'))
+      }
+    } catch { /* URL rara: se deja pasar solo si no es de /api */ }
+    return fetchOriginal(entrada, opciones)
+  }
+  // Es una página de demostración: que los buscadores no la indexen.
+  const meta = document.createElement('meta')
+  meta.name = 'robots'
+  meta.content = 'noindex'
+  document.head.appendChild(meta)
+}
+
 function leerVisto() {
   try { return sessionStorage.getItem(CLAVE_VISTO) === '1' } catch { return false }
 }
@@ -15,8 +38,26 @@ function guardarVisto(valor) {
   try { valor ? sessionStorage.setItem(CLAVE_VISTO, '1') : sessionStorage.removeItem(CLAVE_VISTO) } catch { /* sin almacenamiento */ }
 }
 
+function AvisoDemo() {
+  return (
+    <div role="status" className="pointer-events-none fixed bottom-3 left-3 z-50 max-w-[calc(100vw-1.5rem)] rounded-full bg-black/85 px-4 py-2 text-xs font-medium text-white shadow-lg">
+      Modo demo · nada se publica ni se borra de verdad
+    </div>
+  )
+}
+
+function Publicador() {
+  // Sin sesión ni servidor: los datos de ejemplo viven en memoria y se pierden al recargar.
+  return (
+    <>
+      <Inicio usuario={USUARIO_DEMO} onSalir={() => { window.location.href = '/' }} />
+      <AvisoDemo />
+    </>
+  )
+}
+
 // Orden: 1) Iniciar sesión  2) Bienvenida (botón Siguiente)  3) Inicio.
-export default function App() {
+function AppReal() {
   // undefined = comprobando sesión, null = sin sesión, objeto = usuario dentro
   const [usuario, setUsuario] = useState(undefined)
   const [visto, setVisto] = useState(leerVisto)
@@ -32,4 +73,8 @@ export default function App() {
   if (!usuario) return <Login onDemo={import.meta.env.MODE === 'development' ? () => setUsuario(USUARIO_DEMO) : null} />
   if (!visto) return <Bienvenida onSiguiente={siguiente} />
   return <Inicio usuario={usuario} onSalir={salir} />
+}
+
+export default function App() {
+  return ES_PUBLICADOR ? <Publicador /> : <AppReal />
 }
