@@ -99,3 +99,5 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - 2026-10-26: Publicar: titulo 'Seleccionar video de Drive' y cuadricula de 3 videos por fila.
 
 - 2026-10-26: Publicar: boton 'Desconectar' en la tarjeta de TikTok (POST /api/tiktok/oauth/desconectar, revoca el token en TikTok si la sesion sigue en memoria del servidor).
+
+- 2026-10-26: Publicar: videos del Drive ya se envian a TikTok como borrador. Nuevo POST /api/tiktok/oauth/subir-drive (exige sesion real y grupo propio; baja el video con tiktok_publicar._bajar a un temporal y lo sube por partes con _enviar, refactor de subir). Con grupos de ejemplo sigue simulado. Pruebas no ejecutadas (Flask no instalado en el Python local); solo py_compile y build OK.

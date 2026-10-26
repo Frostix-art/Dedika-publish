@@ -195,7 +195,15 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
         return { ok: r.ok, texto: r.ok ? (j.mensaje || 'Enviado a TikTok como borrador.') : (j.error || 'TikTok no aceptó el video.') }
       } catch { return { ok: false, texto: 'No se pudo subir el video a TikTok.' } }
     }
-    return { ok: true, texto: 'Este video es del Drive. Para enviarlo a TikTok sube un video de tu equipo.' }
+    if (!modoReal) return { ok: true, texto: 'Enviado a TikTok como borrador (simulación: este video de ejemplo no tiene archivo real).' }
+    try {
+      const r = await fetch('/api/tiktok/oauth/subir-drive', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ grupo_id: grupo.id, archivo_id: seleccion.id }),
+      })
+      const j = await r.json().catch(() => ({}))
+      return { ok: r.ok, texto: r.ok ? (j.mensaje || 'Enviado a TikTok como borrador.') : (j.error || 'TikTok no aceptó el video.') }
+    } catch { return { ok: false, texto: 'No se pudo subir el video del Drive a TikTok.' } }
   }
 
   async function publicar() {

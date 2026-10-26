@@ -9,6 +9,7 @@ Reglas de seguridad de este modulo:
 - Rutas: /api/tiktok/oauth/{iniciar,callback,estado,subir,desconectar}. El callback es el Redirect URI guardado en el portal.
 """
 import secrets
+import tempfile
 import time
 from urllib.parse import urlencode
 
@@ -190,7 +191,12 @@ def subir():
         return jsonify({"error": "El archivo esta vacio."}), 400
     if len(datos) > MAX_BYTES:
         return jsonify({"error": "En esta demo el video puede pesar hasta 50 MB."}), 413
-    total = len(datos)
+    mime = f.mimetype if (f.mimetype or "").startswith("video/") else "video/mp4"
+    return _enviar(s, len(datos), lambda a, b: datos[a:b], mime)
+
+
+def _enviar(s, total, leer, mime):
+    """Sube el video a la bandeja de TikTok (borrador). leer(ini, fin) devuelve esos bytes del video."""
     partes = max(1, total // CHUNK)          # la ultima parte absorbe el resto, como pide TikTok
     tam_parte = total if partes == 1 else CHUNK
     try:
@@ -203,11 +209,10 @@ def subir():
         if r.status_code != 200 or not info.get("upload_url"):
             print("[tiktok-oauth] init fallo:", r.status_code, str(j)[:300], flush=True)
             return jsonify({"error": _error_tiktok(r, "TikTok no acepto iniciar la subida.")}), 502
-        mime = f.mimetype if (f.mimetype or "").startswith("video/") else "video/mp4"
         for i in range(partes):
             ini = i * tam_parte
             fin = total if i == partes - 1 else ini + tam_parte
-            p = _http("PUT", info["upload_url"], data=datos[ini:fin], timeout=120,
+            p = _http("PUT", info["upload_url"], data=leer(ini, fin), timeout=120,
                       headers={"Content-Type": mime, "Content-Length": str(fin - ini),
                                "Content-Range": "bytes %d-%d/%d" % (ini, fin - 1, total)})
             if p.status_code not in (200, 201, 206):
@@ -219,3 +224,27 @@ def subir():
         return jsonify({"error": "No pude comunicarme con TikTok. Intentalo de nuevo."}), 502
     return jsonify({"ok": True, "publish_id": info.get("publish_id"),
                     "mensaje": "Listo: el video esta en tu bandeja de TikTok como borrador. Abre la app de TikTok para revisarlo."})
+
+
+@bp.post("/api/tiktok/oauth/subir-drive")
+def subir_drive():
+    """Baja un video del Drive del grupo (solo con sesion real y grupo propio) y lo sube a TikTok como borrador."""
+    s = _sesion()
+    if not s:
+        return jsonify({"error": "Primero conecta tu cuenta de TikTok."}), 401
+    from . import tiktok_publicar as tp
+    j = request.get_json(silent=True) or {}
+    grupo_id, archivo_id = str(j.get("grupo_id") or ""), str(j.get("archivo_id") or "")
+    if not (grupo_id and archivo_id) or not tp._grupo_mio(grupo_id):
+        return jsonify({"error": "No encontre ese video en tu Drive."}), 404
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            ruta, _nombre = tp._bajar(current_app, grupo_id, archivo_id, tmp)
+        except tp.BPError as e:
+            return jsonify({"error": str(e)}), 400
+        mime = "video/quicktime" if ruta.suffix.lower() == ".mov" else "video/mp4"
+        with open(ruta, "rb") as fh:
+            def leer(ini, fin):
+                fh.seek(ini)
+                return fh.read(fin - ini)
+            return _enviar(s, ruta.stat().st_size, leer, mime)
