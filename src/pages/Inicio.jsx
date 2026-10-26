@@ -60,6 +60,17 @@ const cuentaMuestra = (grupo, estado = 'conectado') => ({ grupo_id: grupo, conec
 // /publicador = la app en solo lectura (candado en App.jsx): ahí aparece Publicar en el menú.
 const EN_PUBLICADOR = /^\/publicador(\/|$)/.test(window.location.pathname)
 
+// Al recargar la página la app se queda en la vista donde estabas (por pestaña). Solo se restauran las vistas que se pueden
+// abrir sin contexto previo; facebook/youtube/tiktok/crear dependen de un grupo elegido y vuelven a Inicio.
+const CLAVE_VISTA = `dk_vista:${window.location.pathname}`
+const VISTAS_RESTAURABLES = ['home', 'grupos', 'calendario', 'estadisticas', 'drive', 'gemini', 'ajustes', ...(EN_PUBLICADOR ? ['publicar'] : [])]
+function leerVistaGuardada() {
+  try {
+    const v = window.sessionStorage.getItem(CLAVE_VISTA)
+    return VISTAS_RESTAURABLES.includes(v) ? v : null
+  } catch { return null }
+}
+
 const BOTON_NEGRO = 'h-12 w-48 bg-black text-xs font-semibold tracking-[0.12em] text-white uppercase transition hover:bg-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black'
 
 // Home: bienvenida corta. Con grupos lleva a "Mis grupos"; sin grupos invita a crear el primero.
@@ -105,7 +116,8 @@ export default function Inicio({ usuario, onSalir }) {
   const [errorCarga, setErrorCarga] = useState(false)
   const [driveRetorno] = useState(leerRetornoDrive) // al volver de Google con la cuenta de Drive conectada
   const [ytRetorno] = useState(leerRetornoYoutube)   // al volver de Google con el canal de YouTube conectado
-  const [vista, setVista] = useState(driveRetorno ? 'drive' : ytRetorno ? 'youtube' : 'home') // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube'
+  const [vista, setVista] = useState(driveRetorno ? 'drive' : ytRetorno ? 'youtube' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube'
+  useEffect(() => { try { window.sessionStorage.setItem(CLAVE_VISTA, vista) } catch { /* sin almacenamiento: no se recuerda la vista */ } }, [vista])
   const [gemini, setGemini] = useState({ configurada: false, ultimos4: null })
   const [voz, setVoz] = useState({ configurada: false, ultimos4: null, activa: true })
   const [ajustesListos, setAjustesListos] = useState(!!usuario.demo)

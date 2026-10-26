@@ -259,7 +259,7 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
                 const puede = id !== 'tiktok' || tt.conectado
                 const marcado = id === 'tiktok' ? tiktokActivo : redes[id]
                 return (
-                  <label key={id} className={`flex items-center gap-3 rounded-2xl border-2 p-3 transition ${puede ? 'cursor-pointer' : 'cursor-default'} ${marcado ? 'border-brand bg-brand-soft' : 'border-edge hover:bg-canvas'}`}>
+                  <label key={id} className={`flex flex-wrap items-center gap-3 rounded-2xl border-2 p-3 transition ${puede ? 'cursor-pointer' : 'cursor-default'} ${marcado ? 'border-brand bg-brand-soft' : 'border-edge hover:bg-canvas'}`}>
                     <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-edge ${fondo}`}><Icono size={22} /></span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-semibold">{nombre}</span>
@@ -269,7 +269,7 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
                     </span>
                     {puede
                       ? <input type="checkbox" checked={marcado} onChange={(ev) => setRedes((r) => ({ ...r, [id]: ev.target.checked }))} aria-label={`Publicar en ${nombre}`} className="h-5 w-5 shrink-0 accent-[var(--color-brand,#5b4be0)]" />
-                      : <a href="/api/tiktok/oauth/iniciar" className="shrink-0 rounded-lg bg-brand px-3 py-2 text-xs font-semibold text-white shadow transition hover:opacity-90">Conectar</a>}
+                      : <a href="/api/tiktok/oauth/iniciar" className="w-full shrink-0 rounded-lg bg-brand px-3 py-2 text-center text-xs font-semibold text-white shadow transition hover:opacity-90">Conectar</a>}
                   </label>
                 )
               })}

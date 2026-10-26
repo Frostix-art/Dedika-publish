@@ -80,3 +80,8 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Publicar rediseñado segun referencia del usuario: selector de grupo + redes (TikTok, Facebook, YouTube) arriba; video en cuadricula 2 columnas; modalidad (Publicar ahora/Programar) y boton Publicar debajo de los videos; detalles a la derecha.
 - Boton generico 'Publicar'. Solo TikTok publica de verdad (borrador en Sandbox); Facebook y YouTube se simulan.
 
+
+## 2026-10-26 (recarga y boton Conectar)
+- Al recargar, la app se queda en la vista actual (sessionStorage 'dk_vista:<ruta>' en Inicio.jsx; solo vistas sin contexto: home, grupos, calendario, estadisticas, drive, gemini, ajustes y publicar en /publicador).
+- Publicar: el boton Conectar de TikTok va en su propia fila (ya no se empalma).
+
