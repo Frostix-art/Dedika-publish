@@ -14,7 +14,7 @@ Ultima actualizacion: 2026-10-26 (madrugada). Sin secretos en este archivo: clie
 
 ## Pendiente / bloqueos
 
-1. TikTok NO deja guardar mientras falten dos campos de "App review": descripcion de uso (texto) y al menos un video demo (mp4/mov, hasta 50 MB, 5 archivos max) del flujo completo. Por eso lo llenado en el formulario no esta guardado; si se recarga la pagina hay que repetirlo.
+1. BORRADOR GUARDADO (26 oct, ~00:51) con un video PROVISIONAL (`dedika-demo-provisional.mp4`, 5 s con el logo, en el Escritorio) solo para que TikTok permita guardar. NO ENVIAR A REVISION con ese video: hay que reemplazarlo por el demo real (mp4/mov, hasta 50 MB) antes de pulsar "Submit for review". Tambien quedo guardado el texto de descripcion de uso y el Redirect URI de Login Kit `https://dedika-app.up.railway.app/api/tiktok/oauth/callback` (esa ruta aun NO existe en el codigo; hay que implementarla con ese mismo nombre o cambiarlo en el portal).
 2. La app hoy conecta TikTok por BulkPublish (key de terceros, app/tiktok.py y app/tiktok_publicar.py). NO existe login OAuth oficial con TikTok. Para tener algo que mostrar en el video demo hay que construir:
    - Login Kit: ruta de inicio y callback (propuesta: `https://dedika-app.up.railway.app/api/tiktok/oauth/callback`, mismo patron que YouTube) y guardar tokens cifrados.
    - Content Posting API (subida como borrador con `video.upload`; publicacion directa requiere `video.publish` + auditoria de TikTok).
