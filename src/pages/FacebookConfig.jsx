@@ -20,48 +20,111 @@ const MOTIVOS = {
   grupo_no_existe: 'Ese grupo ya no existe.',
 }
 
+// Avatar por defecto de la página (letra inicial en un círculo con gradiente de Facebook).
+function AvatarPagina({ nombre, size = 48 }) {
+  const letra = (nombre || '?')[0].toUpperCase()
+  return (
+    <span
+      className="flex shrink-0 items-center justify-center rounded-full text-white font-bold select-none"
+      style={{ width: size, height: size, fontSize: size * 0.42, background: 'linear-gradient(135deg, #1877f2, #42a5f5)' }}
+      aria-hidden="true"
+    >
+      {letra}
+    </span>
+  )
+}
+
 // Selector cuando la persona autoriza varias páginas en Facebook y debe elegir cuál conectar a este grupo.
 function SelectorPagina({ g, paginas, seleccionada, onSeleccionar, onConfirmar, onCancelar, ocupado, cargando }) {
   return (
-    <div className="max-w-md border border-black p-5">
-      <h3 className="font-semibold text-sm">Elige qué página conectar</h3>
-      <p className="mt-1 text-xs leading-relaxed text-muted">
-        Tu cuenta de Facebook administra varias páginas. Elige cuál corresponde al grupo «{g.nombre}»:
-      </p>
+    <div className="max-w-lg">
+      {/* Cabecera */}
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1877f2]">
+          <IconoFacebook size={22} />
+        </span>
+        <div>
+          <h3 className="text-base font-semibold leading-tight">Elige tu página</h3>
+          <p className="text-xs leading-relaxed text-muted">
+            Selecciona cuál corresponde al grupo «{g.nombre}»
+          </p>
+        </div>
+      </div>
+
       {cargando ? (
-        <p className="mt-4 text-xs text-muted">Cargando tus páginas…</p>
+        <div className="mt-6 flex items-center gap-3 text-xs text-muted">
+          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          Cargando tus páginas…
+        </div>
       ) : paginas.length === 0 ? (
-        <p className="mt-4 text-xs text-warn">No encontramos páginas disponibles para este grupo.</p>
+        <p className="mt-6 text-xs text-warn">No encontramos páginas disponibles para este grupo.</p>
       ) : (
-        <div className="mt-4 max-h-60 space-y-2 overflow-y-auto">
+        <div className="mt-5 max-h-[22rem] space-y-2.5 overflow-y-auto pr-1">
           {paginas.map((p) => {
             const activa = seleccionada === p.id
             return (
-              <label key={p.id} className={`flex cursor-pointer items-center gap-3 border p-3 text-xs transition ${activa ? 'border-black bg-[#fafafa]' : 'border-soft hover:border-black'}`}>
-                <input type="radio" name={`pag-${g.id}`} value={p.id} checked={activa} onChange={() => onSeleccionar(p.id)} />
+              <label
+                key={p.id}
+                className={`group flex cursor-pointer items-center gap-4 rounded-xl border-2 px-4 py-3.5 transition-all duration-150 ${
+                  activa
+                    ? 'border-[#1877f2] bg-[#f0f7ff] shadow-sm'
+                    : 'border-transparent bg-[#fafafa] hover:border-[#d0d7de] hover:bg-white hover:shadow-sm'
+                }`}
+              >
+                {/* Radio oculto */}
+                <input type="radio" name={`pag-${g.id}`} value={p.id} checked={activa} onChange={() => onSeleccionar(p.id)} className="sr-only" />
+
+                {/* Avatar */}
+                <AvatarPagina nombre={p.nombre} size={44} />
+
+                {/* Info */}
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate font-medium text-black">{p.nombre}</span>
-                    {p.instagram ? (
-                      <span className="inline-flex items-center gap-1 rounded bg-[#fdf2f8] px-1.5 py-0.5 text-[11px] font-semibold text-[#db2777]">
-                        <IconoInstagram size={12} /> @{p.instagram}
-                      </span>
-                    ) : (
-                      <span className="text-[11px] text-muted">(sin Instagram vinculado)</span>
-                    )}
-                  </div>
-                  <span className="block text-[11px] text-muted">ID {p.id}</span>
+                  <span className="block truncate text-sm font-semibold text-black">{p.nombre}</span>
+                  {p.instagram ? (
+                    <span className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#fdf2f8] to-[#fce7f3] px-2.5 py-0.5 text-[11px] font-semibold text-[#be185d]">
+                      <IconoInstagram size={13} /> @{p.instagram}
+                    </span>
+                  ) : (
+                    <span className="mt-1 block text-[11px] text-muted">Sin Instagram vinculado</span>
+                  )}
                 </div>
+
+                {/* Indicador de selección */}
+                <span
+                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-150 ${
+                    activa ? 'border-[#1877f2] bg-[#1877f2]' : 'border-[#ccc] bg-white group-hover:border-[#999]'
+                  }`}
+                >
+                  {activa && (
+                    <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+                      <path d="M2 5.2L4.2 7.5L8 2.5" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  )}
+                </span>
               </label>
             )
           })}
         </div>
       )}
-      <div className="mt-5 flex items-center gap-3">
-        <button type="button" onClick={onConfirmar} disabled={!seleccionada || ocupado || cargando} className={BOTON_NEGRO}>
-          {ocupado ? 'Conectando…' : 'Conectar página elegida'}
+
+      {/* Acciones */}
+      <div className="mt-6 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onConfirmar}
+          disabled={!seleccionada || ocupado || cargando}
+          className="inline-flex h-11 items-center gap-2 rounded-lg bg-[#1877f2] px-6 text-sm font-semibold text-white shadow-sm transition hover:bg-[#166fe5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1877f2] disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {ocupado ? (
+            <>
+              <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+              Conectando…
+            </>
+          ) : (
+            'Conectar página elegida'
+          )}
         </button>
-        <button type="button" onClick={onCancelar} disabled={ocupado} className="text-xs text-muted underline hover:text-black">
+        <button type="button" onClick={onCancelar} disabled={ocupado} className="text-xs text-muted underline underline-offset-4 hover:text-black transition">
           Cancelar
         </button>
       </div>
@@ -160,23 +223,37 @@ function Lecturas({ lecturas }) {
 // Instagram cuelga de la página de Facebook: usa su mismo token. Aquí se decide si agregarlo al grupo.
 function BloqueInstagram({ cuentaIg, deteccion, ocupado, onAgregar, onDejar, onQuitar }) {
   const [confirmar, setConfirmar] = useState(false)
+
+  // Gradiente de Instagram para acentos visuales.
+  const gradienteIg = 'linear-gradient(135deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888)'
+
   if (cuentaIg) {
     const revisar = cuentaIg.estado === 'reautorizar'
     return (
-      <div className="mt-8 border-t border-soft pt-6">
-        <p className="flex items-center gap-2 text-sm">
-          <IconoInstagram size={20} />
-          <span className="font-medium">Instagram {cuentaIg.usuario ? `@${cuentaIg.usuario}` : ''}</span>
-          <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${revisar ? 'bg-warn' : 'bg-ok'}`} />
-          <span className={`text-xs ${revisar ? 'text-warn' : 'text-ok'}`}>{revisar ? 'Hay que revisarlo' : 'Agregado'}</span>
-        </p>
+      <div className="mt-8 rounded-xl border border-soft bg-white p-5 shadow-sm">
+        {/* Cabecera con icono gradiente */}
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full text-white" style={{ background: gradienteIg }}>
+            <IconoInstagram size={22} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-black">
+              Instagram {cuentaIg.usuario ? `@${cuentaIg.usuario}` : ''}
+            </span>
+            <span className={`flex items-center gap-1.5 text-xs ${revisar ? 'text-warn' : 'text-ok'}`}>
+              <span aria-hidden="true" className={`inline-block h-1.5 w-1.5 rounded-full ${revisar ? 'bg-warn' : 'bg-ok'}`} />
+              {revisar ? 'Necesita revisión' : 'Conectado'}
+            </span>
+          </div>
+        </div>
+
         {revisar && (
-          <p className="mt-2 max-w-md text-xs leading-relaxed text-warn">
-            Ya no se puede leer este Instagram con el token de la página (se desvinculó o falta el permiso de Instagram).
+          <p className="mt-3 rounded-lg bg-[#fffbeb] px-3.5 py-2.5 text-xs leading-relaxed text-[#92400e]">
+            Ya no se puede leer este Instagram con el token de la página (se desvinculó o falta el permiso).
             Arréglalo en Facebook, cambia el token en «Cambiar datos» y pulsa «Probar».
           </p>
         )}
-        <p className="mt-2 max-w-md text-xs leading-relaxed text-muted">
+        <p className="mt-3 text-xs leading-relaxed text-muted">
           Usa el token de la página. La lectura está comprobada; el permiso de publicar queda sin comprobar hasta el primer post real.
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
@@ -196,11 +273,27 @@ function BloqueInstagram({ cuentaIg, deteccion, ocupado, onAgregar, onDejar, onQ
 
   if (deteccion?.estado === 'vinculado' && !deteccion.descartado) {
     return (
-      <div className="mt-8 border-t border-soft pt-6">
-        <p className="flex items-center gap-2 text-sm"><IconoInstagram size={20} /><span>Esta página viene conectada a <span className="font-semibold">@{deteccion.usuario}</span></span></p>
-        <p className="mt-2 max-w-md text-xs leading-relaxed text-muted">¿Quieres usar ese Instagram en este grupo? Usa el mismo token de la página.</p>
+      <div className="mt-8 rounded-xl border-2 border-dashed border-[#e4508f] bg-gradient-to-br from-[#fdf2f8] to-[#fce7f3] p-5">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full text-white" style={{ background: gradienteIg }}>
+            <IconoInstagram size={22} />
+          </span>
+          <div>
+            <span className="block text-sm font-semibold text-black">Instagram detectado</span>
+            <span className="text-xs text-[#be185d]">Esta página está vinculada a <strong>@{deteccion.usuario}</strong></span>
+          </div>
+        </div>
+        <p className="mt-3 text-xs leading-relaxed text-[#6b213f]">¿Quieres usar ese Instagram en este grupo? Comparte el token de la página, no necesitas configurar nada más.</p>
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onAgregar} disabled={ocupado} className={BOTON_NEGRO}>{ocupado ? 'Agregando…' : 'Agregar Instagram'}</button>
+          <button type="button" onClick={onAgregar} disabled={ocupado}
+            className="inline-flex h-10 items-center gap-2 rounded-lg px-5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90 disabled:opacity-40"
+            style={{ background: gradienteIg }}>
+            {ocupado ? (
+              <><span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" /> Agregando…</>
+            ) : (
+              <><IconoInstagram size={16} /> Agregar Instagram</>
+            )}
+          </button>
           <button type="button" onClick={onDejar} disabled={ocupado} className={BOTON_LINEA}>Dejar solo Facebook</button>
         </div>
       </div>
@@ -209,10 +302,19 @@ function BloqueInstagram({ cuentaIg, deteccion, ocupado, onAgregar, onDejar, onQ
 
   if (deteccion?.estado === 'sin_permiso') {
     return (
-      <div className="mt-8 border-t border-soft pt-6">
-        <p className="flex items-center gap-2 text-sm"><IconoInstagram size={20} />
-          <span>{deteccion.usuario ? <>Esta página tiene el Instagram <span className="font-semibold">@{deteccion.usuario}</span> vinculado</> : 'No pude revisar si esta página tiene Instagram'}</span></p>
-        <p className="mt-2 max-w-md text-xs leading-relaxed text-warn">
+      <div className="mt-8 rounded-xl border border-soft bg-[#fffbeb] p-5">
+        <div className="flex items-center gap-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#fef3c7] text-[#92400e]">
+            <IconoInstagram size={20} />
+          </span>
+          <div>
+            <span className="block text-sm font-semibold text-[#92400e]">
+              {deteccion.usuario ? `Instagram @${deteccion.usuario} detectado` : 'Instagram'}
+            </span>
+            <span className="text-xs text-[#a16207]">Falta permiso en el token</span>
+          </div>
+        </div>
+        <p className="mt-3 text-xs leading-relaxed text-[#92400e]">
           El token no tiene permiso de Instagram, así que por ahora queda solo Facebook. Genera un token con instagram_basic e
           instagram_content_publish, cámbialo en «Cambiar datos» y pulsa «Probar»: la app lo vuelve a revisar.
         </p>
@@ -224,7 +326,8 @@ function BloqueInstagram({ cuentaIg, deteccion, ocupado, onAgregar, onDejar, onQ
   if (deteccion?.estado === 'ninguno') return null
   return (
     <div className="mt-6">
-      <button type="button" onClick={onAgregar} disabled={ocupado} className="inline-flex items-center gap-2 text-xs text-muted underline underline-offset-4 transition hover:text-black disabled:opacity-40">
+      <button type="button" onClick={onAgregar} disabled={ocupado}
+        className="inline-flex items-center gap-2 rounded-lg border border-dashed border-[#d0d7de] bg-[#fafafa] px-4 py-2.5 text-xs text-muted transition hover:border-[#999] hover:bg-white hover:text-black disabled:opacity-40">
         <IconoInstagram size={16} />{ocupado ? 'Buscando Instagram…' : 'Agregar Instagram'}
       </button>
     </div>
