@@ -89,3 +89,7 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 ## 2026-10-26 (sin letreros de demo)
 - Quitados el aviso fijo 'Modo demo', los textos de modo prueba/simulado en Publicar y la frase 'Nada se publica' del panel TikTok. Facebook y YouTube siguen sin publicar nada (resultado 'Listo.'); el candado de solo lectura sigue igual.
 
+
+## 2026-10-26 (sin interruptor ni panel flotante)
+- Quitados el interruptor 'Usar mis cuentas reales' (con sesion se usan siempre) y el panel flotante 'TikTok oficial - Sandbox' (App.jsx ya no lo monta; el componente TiktokSandbox.jsx sigue en el repo). Conectar y subir se hacen desde Publicar. Ya no hay boton Desconectar en pantalla.
+

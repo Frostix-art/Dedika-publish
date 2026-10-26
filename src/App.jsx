@@ -3,7 +3,6 @@ import { leerSesion } from './api.js'
 import Login from './pages/Login.jsx'
 import Bienvenida from './pages/Bienvenida.jsx'
 import Inicio from './pages/Inicio.jsx'
-import TiktokSandbox from './components/TiktokSandbox.jsx'
 
 // Solo existe al correr `npm run dev`; en la versión compilada (Railway) MODE es 'production' y se elimina.
 const USUARIO_DEMO = { id: 'demo', email: 'demo@dedika.local', nombre: 'Usuario Demo', foto: null, rol: 'admin', demo: true }
@@ -57,8 +56,7 @@ function Publicador() {
   return (
     <>
       <Inicio usuario={usuario} onSalir={() => { window.location.href = '/' }} />
-      <TiktokSandbox />
-    </>
+          </>
   )
 }
 

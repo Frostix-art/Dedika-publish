@@ -72,7 +72,7 @@ function Miniatura({ v, activo, onElegir }) {
 export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, driveApi: driveDemo, onCuentasDrive, conectada }) {
   // Mis cuentas reales (solo lectura): con sesión real el servidor entrega tus grupos y su Drive; sin ella queda el ejemplo.
   const [real, setReal] = useState({ estado: 'comprobando', grupos: [] })
-  const [usarReal, setUsarReal] = useState(true)
+  const usarReal = true // con sesión real siempre se usan tus cuentas (solo lectura)
   useEffect(() => {
     let vivo = true
     listarGrupos().then((g) => { if (vivo) setReal({ estado: 'si', grupos: g }) }).catch(() => { if (vivo) setReal({ estado: 'no', grupos: [] }) })
@@ -235,11 +235,6 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
           <h1 className="text-4xl font-semibold tracking-tight">Publicar contenido</h1>
           <p className="mt-1 text-slate">Sube y programa tus videos en TikTok, Facebook y YouTube.</p>
         </div>
-        {real.estado === 'si' && (
-          <div className="rounded-2xl border border-edge bg-white px-4 py-1 shadow-sm">
-            <Interruptor activo={usarReal} onChange={(v) => { setUsarReal(v); setGrupoId(''); setResultado([]); setSeleccion(null) }}>Usar mis cuentas reales (solo lectura)</Interruptor>
-          </div>
-        )}
       </div>
 
       {/* Grupo y redes de destino */}
