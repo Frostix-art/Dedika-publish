@@ -16,7 +16,9 @@ puede correr en varios procesos, tomar una publicacion es una operacion atomica 
 La cola son los videos sueltos dentro de DEDIKA APP del grupo (opcion A).
 """
 import mimetypes
+import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -187,6 +189,86 @@ def _bajar(app, grupo_id, archivo_id, carpeta_tmp):
     return ruta, nombre
 
 
+# ---------------------------------------------------------------- peso del video SOLO para TikTok
+# El plan Free de BulkPublish guarda 100 MB en total y revisa el tamano del archivo ya en multipart/create: un video de 105 MB
+# se rechaza (403) aunque no haya nada guardado. Por eso, si pesa mas que el tope, se sube a BulkPublish una COPIA recomprimida.
+# El original en Drive no se toca: las demas redes (YouTube, etc.) siguen usando el archivo completo.
+AUDIO_KBPS = 128
+INTENTOS_COMPRIMIR = 3
+COMPRIMIR_SEG = 900     # tiempo maximo de cada recompresion
+
+
+def _tope_tiktok(cfg):
+    """MB maximos de la copia que se sube a BulkPublish (TIKTOK_MAX_MB, por defecto 95). 0 = nunca recomprimir."""
+    valor = str(cfg.get("TIKTOK_MAX_MB") if cfg.get("TIKTOK_MAX_MB") is not None else "").strip()
+    try:
+        return max(0, int(valor)) if valor else 95
+    except ValueError:
+        return 95
+
+
+def _ffmpeg():
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg   # trae su propio ffmpeg: no hace falta instalarlo en el servidor
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _duracion(ffmpeg, ruta):
+    r = subprocess.run([ffmpeg, "-hide_banner", "-i", str(ruta)], capture_output=True, text=True, timeout=60)
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr or "")
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
+
+
+def _kbps_video(duracion_seg, objetivo_bytes):
+    """Bitrate de video (kbps) para que video + audio quepan en objetivo_bytes (con 5% de margen para el contenedor)."""
+    return int(objetivo_bytes * 8 * 0.95 / duracion_seg / 1000 - AUDIO_KBPS)
+
+
+def _ajustar_peso(app, ruta, nombre, post_id):
+    """Si el video pesa mas que el tope de TikTok, devuelve (ruta, nombre) de una copia mas ligera; si no, los mismos."""
+    db, cfg = app.config["DB"], app.config["DK"]
+    tope = _tope_tiktok(cfg)
+    objetivo = tope * 1048576
+    antes = ruta.stat().st_size
+    if not tope or antes <= objetivo:
+        return ruta, nombre
+    ff = _ffmpeg()
+    if not ff:
+        raise BPError("El video pesa %d MB y el tope para TikTok es %d MB, pero el servidor no tiene ffmpeg para reducirlo." % (
+            antes // 1048576, tope))
+    dur = _duracion(ff, ruta)
+    if dur <= 0:
+        raise BPError("No pude leer la duración del video para reducir su peso.")
+    kbps = _kbps_video(dur, objetivo)
+    if kbps < 400:
+        raise BPError("El video dura %d min y no cabe en %d MB sin quedar con muy mala calidad. Divídelo o sube de plan en BulkPublish." % (
+            round(dur / 60), tope))
+    _set(db, post_id, mensaje="Reduciendo el peso del video para TikTok (%d MB)..." % (antes // 1048576))
+    salida = ruta.with_name("tiktok.mp4")
+    for _ in range(INTENTOS_COMPRIMIR):
+        cmd = [ff, "-y", "-hide_banner", "-loglevel", "error", "-i", str(ruta), "-map", "0:v:0", "-map", "0:a:0?",
+               "-c:v", "libx264", "-preset", "veryfast", "-b:v", "%dk" % kbps, "-maxrate", "%dk" % int(kbps * 1.2),
+               "-bufsize", "%dk" % (kbps * 2), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "%dk" % AUDIO_KBPS,
+               "-movflags", "+faststart", str(salida)]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=COMPRIMIR_SEG)
+        except subprocess.TimeoutExpired:
+            raise BPError("Reducir el peso del video tardó demasiado. Puedes volver a intentarlo.")
+        if r.returncode != 0 or not salida.exists():
+            raise BPError("No pude reducir el peso del video (ffmpeg falló).")
+        despues = salida.stat().st_size
+        if despues <= objetivo:
+            print("[tiktok] post %s: video reducido %d MB -> %d MB para BulkPublish" % (post_id, antes // 1048576, despues // 1048576), flush=True)
+            return salida, Path(nombre).with_suffix(".mp4").name
+        kbps = int(kbps * 0.85)   # quedo un poco grande: otra vuelta con menos bitrate
+    raise BPError("No logré dejar el video bajo %d MB para TikTok." % tope)
+
+
 # ---------------------------------------------------------------- estado de cada publicacion
 def _canal_numerico(valor):
     """BulkPublish exige channelId NUMERICO (un entero). En la base va como texto, asi que se convierte aqui.
@@ -270,6 +352,7 @@ def _publicar(app, post_id):
             tmp = tempfile.mkdtemp(prefix="dk_tt_")
             with app.app_context():
                 ruta, nombre = _bajar(app, p["grupo_id"], p["archivo_id"], tmp)
+            ruta, nombre = _ajustar_peso(app, ruta, nombre, post_id)   # solo la copia para TikTok; el original en Drive no cambia
             media_id = _subir_media(key, ruta, nombre)
             etapa = "post"
             cuerpo = {"content": (p["caption"] or "")[:CAPTION_MAX],
