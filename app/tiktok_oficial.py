@@ -108,7 +108,8 @@ def iniciar():
         return _volver("no_configurado")
     nonce = secrets.token_urlsafe(16)
     url = AUTH_URL + "?" + urlencode({"client_key": cid, "scope": SCOPES, "response_type": "code",
-                                      "redirect_uri": _redirect_uri(), "state": _firmador().dumps({"n": nonce})})
+                                      "redirect_uri": _redirect_uri(), "state": _firmador().dumps({"n": nonce}),
+                                      "disable_auto_auth": 1})
     resp = redirect(url)
     resp.set_cookie(COOKIE_ESTADO, nonce, max_age=600, httponly=True, secure=request.is_secure,
                     samesite="Lax", path="/api/tiktok/oauth")

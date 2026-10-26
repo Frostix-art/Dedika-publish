@@ -93,3 +93,5 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 ## 2026-10-26 (sin interruptor ni panel flotante)
 - Quitados el interruptor 'Usar mis cuentas reales' (con sesion se usan siempre) y el panel flotante 'TikTok oficial - Sandbox' (App.jsx ya no lo monta; el componente TiktokSandbox.jsx sigue en el repo). Conectar y subir se hacen desde Publicar. Ya no hay boton Desconectar en pantalla.
 
+
+- 2026-10-26: Login oficial TikTok ahora envia disable_auto_auth=1 para mostrar siempre la pantalla de permisos al pulsar Conectar (necesario para grabar el video demo). Pruebas no ejecutadas (Flask no instalado en el Python local); solo py_compile OK.
