@@ -134,3 +134,9 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Compilo bien (npm run build). NO probado en navegador.
 - Antes de grabar: Railway debe estar Active con be8fab8; Desconectar y Conectar TikTok; no desplegar entre conectar y grabar.
 - Pendiente: CONTACTO_EMAIL, error ffmpeg (pedir mensaje nuevo), regenerar client secret Sandbox, decidir registro abierto vs invitacion, grabar demo y reemplazar video provisional, Submit for review.
+
+## 2026-10-26 - Login de /publicador
+- /publicador siempre pide Google al abrir una pestaña nueva (marca en sessionStorage dk_publicador_entrado; no toca la sesion de la app principal).
+- Google start acepta ?volver=/publicador (lista cerrada); el callback regresa a /publicador?entrado=1 y cae en la home. Errores tambien regresan a /publicador.
+- Salir en /publicador borra la marca y vuelve al login (no cierra la sesion real).
+- No probado en navegador; Python solo py_compile.

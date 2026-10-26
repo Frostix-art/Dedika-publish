@@ -24,7 +24,7 @@ function LogoGoogle() {
   )
 }
 
-export default function Login({ onDemo }) {
+export default function Login({ onDemo, destino = null }) {
   const [config, setConfig] = useState(null)
   const [error, setError] = useState(null)
   const [sinAcceso, setSinAcceso] = useState(null)
@@ -75,7 +75,7 @@ export default function Login({ onDemo }) {
               </div>
             )}
 
-            <a href={IR_A_GOOGLE} aria-disabled={sinConfigurar} onClick={alPulsarGoogle}
+            <a href={destino ? `${IR_A_GOOGLE}?volver=${encodeURIComponent(destino)}` : IR_A_GOOGLE} aria-disabled={sinConfigurar} onClick={alPulsarGoogle}
               className={`flex h-12 w-full items-center justify-center gap-3 bg-black text-xs font-semibold text-white transition hover:bg-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black ${sinConfigurar ? 'pointer-events-none opacity-40' : ''}`}>
               <span className="flex h-6 w-6 items-center justify-center bg-white"><LogoGoogle /></span>
               Continuar con Google

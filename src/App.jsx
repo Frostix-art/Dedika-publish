@@ -46,18 +46,28 @@ function guardarVisto(valor) {
   try { valor ? sessionStorage.setItem(CLAVE_VISTO, '1') : sessionStorage.removeItem(CLAVE_VISTO) } catch { /* sin almacenamiento */ }
 }
 
+const CLAVE_PUB = 'dk_publicador_entrado'
+// /publicador pide Google en cada pestaña nueva: aunque haya sesión en el navegador, se ignora hasta volver del login (?entrado=1).
+// La marca vive en sessionStorage (se borra al cerrar la pestaña) y NO toca la sesión de la app principal.
+function leerEntrada() {
+  try {
+    if (new URLSearchParams(window.location.search).get('entrado') === '1') {
+      sessionStorage.setItem(CLAVE_PUB, '1')
+      window.history.replaceState({}, '', '/publicador')
+    }
+    return sessionStorage.getItem(CLAVE_PUB) === '1'
+  } catch { return false }
+}
+function borrarEntrada() { try { sessionStorage.removeItem(CLAVE_PUB) } catch { /* sin almacenamiento */ } }
+
 function Publicador() {
-  // Con sesión real: la app idéntica con tus datos, pero solo lectura (el candado de arriba y el servidor rechazan escrituras).
-  // Sin sesión: login de Google y, si prefieres, la demo con datos de ejemplo en memoria.
+  // Siempre empieza en el login de Google; al entrar, cae en la home de /publicador (solo lectura, candado de arriba).
   const [usuario, setUsuario] = useState(undefined)
+  const [entrado, setEntrado] = useState(leerEntrada)
   useEffect(() => { leerSesion().then(setUsuario).catch(() => setUsuario(null)) }, [])
   if (usuario === undefined) return <div className="min-h-screen" />
-  if (!usuario) return <Login onDemo={() => setUsuario(USUARIO_DEMO)} />
-  return (
-    <>
-      <Inicio usuario={usuario} onSalir={() => { window.location.href = '/' }} />
-          </>
-  )
+  if (!usuario || !entrado) return <Login destino="/publicador" onDemo={() => { setUsuario(USUARIO_DEMO); setEntrado(true) }} />
+  return <Inicio usuario={usuario} onSalir={() => { borrarEntrada(); window.location.href = '/publicador' }} />
 }
 
 // Orden: 1) Iniciar sesión  2) Bienvenida (botón Siguiente)  3) Inicio.
