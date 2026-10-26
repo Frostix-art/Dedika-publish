@@ -51,3 +51,11 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 2. Railway: variables `TIKTOK_SANDBOX_CLIENT_KEY` y `TIKTOK_SANDBOX_CLIENT_SECRET` (nunca en el repo).
 3. Probar en /publicador: Conectar con TikTok -> subir un video -> verlo como borrador en la app de TikTok. Corregir lo que TikTok rechace.
 4. Grabar el video demo real (mp4/mov, hasta 50 MB), reemplazar el provisional en el portal y recien entonces "Submit for review".
+## Avance 26 oct (sesion 3): Sandbox configurado
+
+- Sandbox "Dedika Sandbox": target user charlasimposibles1 agregado y "Apply changes" guardado.
+- Railway (servicio publisher): variables TIKTOK_SANDBOX_CLIENT_KEY y TIKTOK_SANDBOX_CLIENT_SECRET creadas, redeploy hecho. /api/tiktok/oauth/estado responde configurado=true.
+- /publicador -> "Conectar con TikTok" ya redirige al login oficial de TikTok con la client key del Sandbox (flujo OAuth arranca bien).
+- SIGUE: el usuario inicia sesion con charlasimposibles1 y autoriza; luego probar "Subir como borrador" y verlo en la app de TikTok. Despues grabar el video demo real, reemplazar el provisional y recien entonces "Submit for review".
+- RECOMENDADO: regenerar el client secret del Sandbox al terminar (se vio en una captura de pantalla de la sesion).
+- Pendientes: CONTACTO_EMAIL en Railway y error de ffmpeg (reintentar publicar un video y pasar el mensaje).
