@@ -64,7 +64,7 @@ export default function TiktokSandbox() {
             <strong>TikTok oficial · Sandbox</strong>
             <button onClick={() => setAbierto(false)} aria-label="Cerrar" className="px-2 text-lg leading-none">×</button>
           </div>
-          <p className="mb-3 text-xs text-black/60">Conecta una cuenta de prueba y sube un video como borrador. Nada se publica.</p>
+          <p className="mb-3 text-xs text-black/60">Conecta una cuenta de prueba y sube un video como borrador.</p>
           {info && !info.configurado && <p className="mb-2 text-xs text-red-600">Faltan las credenciales Sandbox en el servidor.</p>}
           {info?.conectado ? (
             <>

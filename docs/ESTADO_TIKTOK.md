@@ -85,3 +85,7 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Al recargar, la app se queda en la vista actual (sessionStorage 'dk_vista:<ruta>' en Inicio.jsx; solo vistas sin contexto: home, grupos, calendario, estadisticas, drive, gemini, ajustes y publicar en /publicador).
 - Publicar: el boton Conectar de TikTok va en su propia fila (ya no se empalma).
 
+
+## 2026-10-26 (sin letreros de demo)
+- Quitados el aviso fijo 'Modo demo', los textos de modo prueba/simulado en Publicar y la frase 'Nada se publica' del panel TikTok. Facebook y YouTube siguen sin publicar nada (resultado 'Listo.'); el candado de solo lectura sigue igual.
+

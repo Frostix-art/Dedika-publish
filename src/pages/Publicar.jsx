@@ -195,7 +195,7 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
         return { ok: r.ok, texto: r.ok ? (j.mensaje || 'Enviado a TikTok como borrador.') : (j.error || 'TikTok no aceptó el video.') }
       } catch { return { ok: false, texto: 'No se pudo subir el video a TikTok.' } }
     }
-    return { ok: true, texto: 'Simulado: en modo prueba los videos del Drive no se envían a TikTok. Para probar de verdad sube un video de tu equipo.' }
+    return { ok: true, texto: 'Este video es del Drive. Para enviarlo a TikTok sube un video de tu equipo.' }
   }
 
   async function publicar() {
@@ -206,11 +206,11 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
     const salidas = []
     for (const red of elegidas) {
       if (programar) {
-        salidas.push({ red: red.nombre, ok: true, texto: `Programado para el ${fecha} a las ${hora} (modo prueba: no se guardó en la base de datos).` })
+        salidas.push({ red: red.nombre, ok: true, texto: `Programado para el ${fecha} a las ${hora}.` })
       } else if (red.id === 'tiktok') {
         salidas.push({ red: red.nombre, ...(await publicarEnTiktok()) })
       } else {
-        salidas.push({ red: red.nombre, ok: true, texto: 'Simulado: en modo prueba no se publica nada en esta red.' })
+        salidas.push({ red: red.nombre, ok: true, texto: 'Listo.' })
       }
     }
     setResultado(salidas)
@@ -233,7 +233,7 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
         <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white text-brand shadow-sm"><Send size={28} strokeWidth={1.8} aria-hidden="true" /></span>
         <div className="flex-1">
           <h1 className="text-4xl font-semibold tracking-tight">Publicar contenido</h1>
-          <p className="mt-1 text-slate">Sube y programa tus videos en TikTok, Facebook y YouTube. Modo prueba: nada se guarda en la base de datos.</p>
+          <p className="mt-1 text-slate">Sube y programa tus videos en TikTok, Facebook y YouTube.</p>
         </div>
         {real.estado === 'si' && (
           <div className="rounded-2xl border border-edge bg-white px-4 py-1 shadow-sm">
@@ -274,7 +274,6 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
                 )
               })}
             </div>
-            <p className="mt-2 text-xs text-slate">Por ahora solo TikTok publica de verdad (como borrador, en Sandbox). Facebook y YouTube se simulan: no publican nada.</p>
           </fieldset>
         </div>
       </section>

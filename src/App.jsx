@@ -47,14 +47,6 @@ function guardarVisto(valor) {
   try { valor ? sessionStorage.setItem(CLAVE_VISTO, '1') : sessionStorage.removeItem(CLAVE_VISTO) } catch { /* sin almacenamiento */ }
 }
 
-function AvisoDemo() {
-  return (
-    <div role="status" className="pointer-events-none fixed bottom-1.5 left-3 z-50 max-w-[calc(100vw-1.5rem)] text-[10px] text-slate opacity-50">
-      Modo demo · nada se publica ni se borra de verdad
-    </div>
-  )
-}
-
 function Publicador() {
   // Con sesión real: la app idéntica con tus datos, pero solo lectura (el candado de arriba y el servidor rechazan escrituras).
   // Sin sesión: login de Google y, si prefieres, la demo con datos de ejemplo en memoria.
@@ -65,7 +57,6 @@ function Publicador() {
   return (
     <>
       <Inicio usuario={usuario} onSalir={() => { window.location.href = '/' }} />
-      <AvisoDemo />
       <TiktokSandbox />
     </>
   )
