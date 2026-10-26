@@ -161,3 +161,9 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Registro abierto confirmado en produccion (/api/config registro_abierto=true).
 - CONTACTO_EMAIL=dedikastudio@gmail.com puesto en Railway. ffmpeg resuelto.
 - Pendiente: probar /publicador en EN y ES, regenerar client secret Sandbox, grabar demo real, reemplazar video provisional, Submit for review.
+
+## 2026-10-26 - Ingles completo (cfc5531)
+- index.html: translate=no y meta notranslate (Chrome retraducia la app al espanol y daba errores: Hogar, Conducir, Geminis).
+- src/i18n/en_5.js: fragmentos y patrones faltantes (Drive, Facebook, TikTok, calendario, estadisticas). Nombres de grupos y carpetas ya no se traducen.
+- Verificado en pantalla: login en ingles. Pendiente: recorrer en pantalla Inicio, Mis grupos, Calendario, Estadisticas, Drive, Gemini, Ajustes y Publicar con sesion.
+- Pendiente: ~550 mensajes del servidor (app/*.py) siguen en espanol; prioridad tiktok_oficial.py, tiktok_publicar.py, auth.py, drive.py.
