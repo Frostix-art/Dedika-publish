@@ -75,3 +75,8 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Publicar aparece en el menu con sesion real en /publicador.
 - Pendiente: probar Conectar TikTok + subir borrador en Sandbox; ffmpeg; CONTACTO_EMAIL; regenerar client secret del Sandbox; borrar %TEMP%\tk_key.txt y tk_secret.txt; demo real y Submit for review; test viejo que falla (test_video_mas_pesado...).
 
+
+## 2026-10-26 (rediseno de Publicar)
+- Publicar rediseñado segun referencia del usuario: selector de grupo + redes (TikTok, Facebook, YouTube) arriba; video en cuadricula 2 columnas; modalidad (Publicar ahora/Programar) y boton Publicar debajo de los videos; detalles a la derecha.
+- Boton generico 'Publicar'. Solo TikTok publica de verdad (borrador en Sandbox); Facebook y YouTube se simulan.
+

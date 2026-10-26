@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { CalendarClock, CircleAlert, CircleCheck, Film, Globe, ImagePlus, Lock, Play, Send, Upload, Users } from 'lucide-react'
-import { TikTok } from '../components/Iconos.jsx'
+import { Facebook, TikTok, YouTube } from '../components/Iconos.jsx'
 import { driveReal, listarGrupos } from '../api.js'
 
 // Publicador manual (solo /publicador, modo prueba): nada se guarda en la base de datos.
-// Solo TikTok: login oficial (Sandbox); sube como borrador cuando el video es de este equipo. Programar solo muestra un aviso.
+// Sirve para TikTok, Facebook y YouTube, pero por ahora SOLO TikTok publica de verdad (login oficial, Sandbox: sube como borrador
+// cuando el video es de este equipo). Facebook y YouTube se simulan. Programar solo muestra un aviso.
 const EXT_VIDEO = /\.(mp4|mov|webm|m4v)$/i
 const MB = 1024 * 1024
 const tam = (b) => (b ? `${(b / MB).toFixed(1)} MB` : '')
@@ -14,8 +15,14 @@ const PRIVACIDAD = [
   { id: 'amigos', texto: 'Solo amigos', Icono: Users, color: 'text-sky-600 bg-sky-50' },
   { id: 'privado', texto: 'Privado', Icono: Lock, color: 'text-amber-600 bg-amber-50' },
 ]
+const REDES_DESTINO = [
+  { id: 'tiktok', nombre: 'TikTok', Icono: TikTok, fondo: 'bg-black text-white' },
+  { id: 'facebook', nombre: 'Facebook', Icono: Facebook, fondo: 'bg-white' },
+  { id: 'youtube', nombre: 'YouTube', Icono: YouTube, fondo: 'bg-white' },
+]
 const TARJETA = 'rounded-2xl border border-edge bg-white p-6 shadow-sm'
 const CAMPO = 'w-full rounded-xl border border-edge bg-white px-4 py-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
+const ETIQUETA = 'mb-2 block text-xs font-semibold tracking-[0.12em] text-slate uppercase'
 const pad = (n) => String(n).padStart(2, '0')
 const hoyLocal = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }
 
@@ -46,7 +53,7 @@ function Miniatura({ v, activo, onElegir }) {
   const url = grande(v.miniatura)
   return (
     <button type="button" role="option" aria-selected={activo} onClick={onElegir}
-      className={`group relative h-52 w-36 shrink-0 snap-start overflow-hidden rounded-2xl text-left shadow-sm ring-2 transition ${activo ? 'ring-brand' : 'ring-transparent hover:ring-edge'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}>
+      className={`group relative h-56 w-full overflow-hidden rounded-2xl text-left shadow-sm ring-2 transition ${activo ? 'ring-brand' : 'ring-transparent hover:ring-edge'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}>
       {url && !rota
         ? <img src={url} alt="" referrerPolicy="no-referrer" loading="lazy" onError={() => setRota(true)} className="absolute inset-0 h-full w-full object-cover" />
         : <span className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white"><Film size={34} strokeWidth={1.5} aria-hidden="true" /></span>}
@@ -62,7 +69,7 @@ function Miniatura({ v, activo, onElegir }) {
   )
 }
 
-export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, driveApi: driveDemo, onCuentasDrive }) {
+export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, driveApi: driveDemo, onCuentasDrive, conectada }) {
   // Mis cuentas reales (solo lectura): con sesión real el servidor entrega tus grupos y su Drive; sin ella queda el ejemplo.
   const [real, setReal] = useState({ estado: 'comprobando', grupos: [] })
   const [usarReal, setUsarReal] = useState(true)
@@ -88,7 +95,7 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
   const archivoVideo = useRef(null)
 
   const [tt, setTt] = useState({ configurado: false, conectado: false, nombre: '' })
-  const [usarTiktok, setUsarTiktok] = useState(true)
+  const [redes, setRedes] = useState({ tiktok: true, facebook: false, youtube: false })
   const [descripcion, setDescripcion] = useState('')
   const [privacidad, setPrivacidad] = useState('')
   const [comentarios, setComentarios] = useState(false)
@@ -159,16 +166,18 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
     return () => URL.revokeObjectURL(url)
   }, [portada])
 
-  const activo = usarTiktok && tt.conectado
+  // Estado de cada red: TikTok sale del login oficial; Facebook y YouTube, de las cuentas del grupo (solo informativo, se simulan).
+  const estadoRed = (id) => (id === 'tiktok' ? tt.conectado : !!(grupo && conectada?.(grupo.id, id)))
+  const tiktokActivo = redes.tiktok && tt.conectado
+  const elegidas = REDES_DESTINO.filter((r) => (r.id === 'tiktok' ? tiktokActivo : redes[r.id]))
 
   function validar() {
     const e = []
     if (!seleccion) e.push('Elige un video del Drive o sube uno de tu equipo.')
-    if (!tt.conectado) e.push('Conecta TikTok primero.')
-    else if (!usarTiktok) e.push('Enciende TikTok para publicar.')
-    if (activo && !privacidad) e.push('TikTok pide que elijas quién puede ver el video.')
-    if (activo && comercial && !marcaPropia && !marcaTercero) e.push('Si el video promociona algo, indica si es tu marca o contenido de marca.')
-    if (activo && comercial && marcaTercero && privacidad === 'privado') e.push('El contenido de marca no puede ser privado en TikTok.')
+    if (!elegidas.length) e.push('Elige al menos una red para publicar (TikTok necesita estar conectado).')
+    if (tiktokActivo && !privacidad) e.push('TikTok pide que elijas quién puede ver el video.')
+    if (tiktokActivo && comercial && !marcaPropia && !marcaTercero) e.push('Si el video promociona algo, indica si es tu marca o contenido de marca.')
+    if (tiktokActivo && comercial && marcaTercero && privacidad === 'privado') e.push('El contenido de marca no puede ser privado en TikTok.')
     if (programar) {
       if (!fecha || !hora) e.push('Elige el día y la hora para programar.')
       else if (new Date(`${fecha}T${hora}`).getTime() <= Date.now()) e.push('La fecha y hora programadas ya pasaron.')
@@ -176,26 +185,35 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
     return e
   }
 
-  async function publicar() {
-    const e = validar()
-    setErrores(e)
-    if (e.length) return
-    setEnviando(true); setResultado([])
-    let salida
-    if (programar) {
-      salida = { ok: true, texto: `Programado para el ${fecha} a las ${hora} (modo prueba: no se guardó en la base de datos).` }
-    } else if (seleccion.tipo === 'local') {
+  async function publicarEnTiktok() {
+    if (seleccion.tipo === 'local') {
       try {
         const datos = new FormData()
         datos.append('video', seleccion.archivo)
         const r = await fetch('/api/tiktok/oauth/subir', { method: 'POST', body: datos })
         const j = await r.json().catch(() => ({}))
-        salida = { ok: r.ok, texto: r.ok ? (j.mensaje || 'Enviado a TikTok como borrador.') : (j.error || 'TikTok no aceptó el video.') }
-      } catch { salida = { ok: false, texto: 'No se pudo subir el video a TikTok.' } }
-    } else {
-      salida = { ok: true, texto: 'Simulado: en modo prueba los videos del Drive no se envían a TikTok. Para probar de verdad sube un video de tu equipo.' }
+        return { ok: r.ok, texto: r.ok ? (j.mensaje || 'Enviado a TikTok como borrador.') : (j.error || 'TikTok no aceptó el video.') }
+      } catch { return { ok: false, texto: 'No se pudo subir el video a TikTok.' } }
     }
-    setResultado([salida])
+    return { ok: true, texto: 'Simulado: en modo prueba los videos del Drive no se envían a TikTok. Para probar de verdad sube un video de tu equipo.' }
+  }
+
+  async function publicar() {
+    const e = validar()
+    setErrores(e)
+    if (e.length) return
+    setEnviando(true); setResultado([])
+    const salidas = []
+    for (const red of elegidas) {
+      if (programar) {
+        salidas.push({ red: red.nombre, ok: true, texto: `Programado para el ${fecha} a las ${hora} (modo prueba: no se guardó en la base de datos).` })
+      } else if (red.id === 'tiktok') {
+        salidas.push({ red: red.nombre, ...(await publicarEnTiktok()) })
+      } else {
+        salidas.push({ red: red.nombre, ok: true, texto: 'Simulado: en modo prueba no se publica nada en esta red.' })
+      }
+    }
+    setResultado(salidas)
     setEnviando(false)
   }
 
@@ -214,8 +232,8 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
       <div className="flex flex-wrap items-center gap-4">
         <span className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white text-brand shadow-sm"><Send size={28} strokeWidth={1.8} aria-hidden="true" /></span>
         <div className="flex-1">
-          <h1 className="text-4xl font-semibold tracking-tight">Publicar</h1>
-          <p className="mt-1 text-slate">Sube tu video a TikTok. En modo prueba nada se guarda en la base de datos.</p>
+          <h1 className="text-4xl font-semibold tracking-tight">Publicar contenido</h1>
+          <p className="mt-1 text-slate">Sube y programa tus videos en TikTok, Facebook y YouTube. Modo prueba: nada se guarda en la base de datos.</p>
         </div>
         {real.estado === 'si' && (
           <div className="rounded-2xl border border-edge bg-white px-4 py-1 shadow-sm">
@@ -224,77 +242,125 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
         )}
       </div>
 
-      {/* Grupo y TikTok */}
+      {/* Grupo y redes de destino */}
       <section className={`${TARJETA} mt-6`} aria-label="Dónde publicar">
-        <div className="flex flex-col gap-5 md:flex-row md:items-center">
-          <label className="md:w-64">
-            <span className="mb-2 block text-xs font-semibold tracking-[0.12em] text-slate uppercase">Grupo</span>
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+          <label>
+            <span className={ETIQUETA}>1 · Selecciona tu grupo / marca</span>
             <select value={grupo.id} onChange={(ev) => { setGrupoId(ev.target.value); setResultado([]) }} className={CAMPO}>
               {grupos.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
             </select>
           </label>
-          <div className={`flex flex-1 items-center gap-4 rounded-2xl border p-4 ${activo ? 'border-brand bg-brand-soft' : 'border-edge'}`}>
-            <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-black text-white"><TikTok size={30} /></span>
-            <div className="min-w-0 flex-1">
-              <p className="text-base font-semibold">TikTok</p>
-              {tt.conectado
-                ? <p className="flex items-center gap-1.5 text-sm text-emerald-600"><span className="h-2 w-2 rounded-full bg-emerald-500" />Conectado como {tt.nombre || 'tu cuenta'}</p>
-                : <p className="flex items-center gap-1.5 text-sm text-slate"><span className="h-2 w-2 rounded-full bg-slate/50" />Desconectado</p>}
+          <fieldset>
+            <legend className={ETIQUETA}>2 · Plataformas destino</legend>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {REDES_DESTINO.map(({ id, nombre, Icono, fondo }) => {
+                const conectado = estadoRed(id)
+                const puede = id !== 'tiktok' || tt.conectado
+                const marcado = id === 'tiktok' ? tiktokActivo : redes[id]
+                return (
+                  <label key={id} className={`flex items-center gap-3 rounded-2xl border-2 p-3 transition ${puede ? 'cursor-pointer' : 'cursor-default'} ${marcado ? 'border-brand bg-brand-soft' : 'border-edge hover:bg-canvas'}`}>
+                    <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-edge ${fondo}`}><Icono size={22} /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold">{nombre}</span>
+                      <span className={`flex items-center gap-1.5 text-xs ${conectado ? 'text-emerald-600' : 'text-slate'}`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${conectado ? 'bg-emerald-500' : 'bg-slate/50'}`} />{conectado ? 'Conectado' : 'Desconectado'}
+                      </span>
+                    </span>
+                    {puede
+                      ? <input type="checkbox" checked={marcado} onChange={(ev) => setRedes((r) => ({ ...r, [id]: ev.target.checked }))} aria-label={`Publicar en ${nombre}`} className="h-5 w-5 shrink-0 accent-[var(--color-brand,#5b4be0)]" />
+                      : <a href="/api/tiktok/oauth/iniciar" className="shrink-0 rounded-lg bg-brand px-3 py-2 text-xs font-semibold text-white shadow transition hover:opacity-90">Conectar</a>}
+                  </label>
+                )
+              })}
             </div>
-            {tt.conectado
-              ? <button type="button" role="switch" aria-checked={usarTiktok} aria-label="Publicar en TikTok" onClick={() => setUsarTiktok((v) => !v)}
-                  className={`relative h-7 w-12 shrink-0 rounded-full transition ${usarTiktok ? 'bg-brand' : 'bg-edge'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}>
-                  <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${usarTiktok ? 'left-[26px]' : 'left-1'}`} />
-                </button>
-              : <a href="/api/tiktok/oauth/iniciar" className="inline-flex h-11 items-center rounded-xl bg-brand px-5 text-sm font-semibold text-white shadow-lg transition hover:opacity-90">Conectar TikTok</a>}
-          </div>
+            <p className="mt-2 text-xs text-slate">Por ahora solo TikTok publica de verdad (como borrador, en Sandbox). Facebook y YouTube se simulan: no publican nada.</p>
+          </fieldset>
         </div>
       </section>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        {/* Video */}
-        <section className={TARJETA} aria-label="Video">
-          <Titulo Icono={Film} color="bg-fuchsia-50 text-fuchsia-600">Video</Titulo>
+      <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
+        {/* Izquierda: video, modalidad y botón */}
+        <section className={TARJETA} aria-label="Video y publicación">
+          <Titulo Icono={Film} color="bg-fuchsia-50 text-fuchsia-600">Seleccionar video</Titulo>
           {cargandoV && <p className="py-10 text-center text-sm text-slate">Buscando videos en el Drive…</p>}
           {errorV && <p role="alert" className="py-4 text-sm text-red-600">{errorV}</p>}
           {!cargandoV && !errorV && !videos.length && <p className="py-6 text-sm text-slate">No hay videos pendientes en el Drive de este grupo.</p>}
           {!!videos.length && (
-            <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-3" role="listbox" aria-label="Videos del Drive">
+            <div className="grid max-h-[30rem] grid-cols-2 gap-3 overflow-y-auto pr-1" role="listbox" aria-label="Videos del Drive">
               {videos.map((v) => (
                 <Miniatura key={v.id} v={v} activo={seleccion?.tipo === 'drive' && seleccion.id === v.id}
                   onElegir={() => setSeleccion({ tipo: 'drive', id: v.id, nombre: v.nombre, tamano: v.tamano })} />
               ))}
             </div>
           )}
-          <div className="mt-3 border-t border-edge pt-4">
-            <input ref={archivoVideo} type="file" accept="video/mp4,video/quicktime,video/webm" className="sr-only" tabIndex={-1}
-              onChange={(ev) => { const f = ev.target.files?.[0]; if (f) setSeleccion({ tipo: 'local', archivo: f }) }} />
-            <button type="button" onClick={() => archivoVideo.current?.click()}
-              className="inline-flex items-center gap-2 rounded-xl bg-brand-soft px-4 py-2.5 text-sm font-semibold text-brand transition hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
-              <Upload size={16} aria-hidden="true" /> Subir video de mi equipo
-            </button>
-            {seleccion && (
-              <div className="mt-4 text-sm">
-                <p className="font-semibold">{seleccion.tipo === 'local' ? seleccion.archivo.name : seleccion.nombre}</p>
-                <p className="text-xs text-slate">{seleccion.tipo === 'local' ? `De tu equipo · ${tam(seleccion.archivo.size)}` : `Del Drive · ${tam(seleccion.tamano)}`}</p>
-                {vistaLocal && <video src={vistaLocal} controls className="mt-3 max-h-72 rounded-2xl bg-black" />}
+          <input ref={archivoVideo} type="file" accept="video/mp4,video/quicktime,video/webm" className="sr-only" tabIndex={-1}
+            onChange={(ev) => { const f = ev.target.files?.[0]; if (f) setSeleccion({ tipo: 'local', archivo: f }) }} />
+          <button type="button" onClick={() => archivoVideo.current?.click()}
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-brand/30 bg-brand-soft px-4 py-3 text-sm font-semibold text-brand transition hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+            <Upload size={16} aria-hidden="true" /> Subir video de mi equipo
+          </button>
+          {seleccion && (
+            <div className="mt-4 text-sm">
+              <p className="font-semibold">{seleccion.tipo === 'local' ? seleccion.archivo.name : seleccion.nombre}</p>
+              <p className="text-xs text-slate">{seleccion.tipo === 'local' ? `De tu equipo · ${tam(seleccion.archivo.size)}` : `Del Drive · ${tam(seleccion.tamano)}`}</p>
+              {vistaLocal && <video src={vistaLocal} controls className="mt-3 max-h-64 rounded-2xl bg-black" />}
+            </div>
+          )}
+
+          <div className="mt-5 border-t border-edge pt-5">
+            <h3 className="text-base font-semibold">Modalidad de publicación</h3>
+            <p className="mb-3 text-sm text-slate">Elige si deseas publicar inmediatamente o agendar la salida.</p>
+            <div className="inline-flex rounded-xl bg-canvas p-1" role="group" aria-label="Cuándo">
+              <button type="button" aria-pressed={!programar} onClick={() => setProgramar(false)} className={`inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold transition ${!programar ? 'bg-brand text-white shadow' : 'text-slate'}`}><Send size={15} aria-hidden="true" />Publicar ahora</button>
+              <button type="button" aria-pressed={programar} onClick={() => setProgramar(true)} className={`inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold transition ${programar ? 'bg-brand text-white shadow' : 'text-slate'}`}><CalendarClock size={15} aria-hidden="true" />Programar</button>
+            </div>
+            {programar && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label><span className="sr-only">Día</span><input type="date" min={hoyLocal()} value={fecha} onChange={(ev) => setFecha(ev.target.value)} className={CAMPO} /></label>
+                <label><span className="sr-only">Hora</span><input type="time" value={hora} onChange={(ev) => setHora(ev.target.value)} className={CAMPO} /></label>
               </div>
             )}
+
+            {!!errores.length && (
+              <ul role="alert" className="mt-4 space-y-1 rounded-2xl border border-red-300 bg-red-50 p-4 text-sm text-red-700">
+                {errores.map((t) => <li key={t} className="flex gap-2"><CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{t}</li>)}
+              </ul>
+            )}
+            {!!resultado.length && (
+              <ul role="status" className="mt-4 space-y-2 rounded-2xl border border-edge bg-white p-4 text-sm shadow-sm">
+                {resultado.map((r) => (
+                  <li key={r.red} className="flex gap-2">
+                    {r.ok ? <CircleCheck size={18} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" /> : <CircleAlert size={18} className="mt-0.5 shrink-0 text-red-600" aria-hidden="true" />}
+                    <span><strong>{r.red}:</strong> {r.texto}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <button type="button" onClick={publicar} disabled={enviando}
+              className="mt-5 flex h-14 w-full items-center justify-center gap-3 rounded-2xl bg-brand text-base font-semibold text-white shadow-lg transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+              <Send size={20} aria-hidden="true" />{enviando ? 'Enviando…' : programar ? 'Programar' : 'Publicar'}
+            </button>
+            <p className="mt-3 text-xs leading-relaxed text-slate">
+              Al dar en {programar ? 'Programar' : 'Publicar'} aceptas nuestros <a href="/terminos" target="_blank" rel="noreferrer" className="underline">términos y condiciones</a> y la <a href="/privacidad" target="_blank" rel="noreferrer" className="underline">política de privacidad</a>.
+              {tiktokActivo && <> Al publicar en TikTok aceptas la <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer" className="underline">Confirmación de uso de música de TikTok</a>{comercial && marcaTercero && <> y la <a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer" className="underline">Política de contenido de marca</a></>}.</>}
+            </p>
           </div>
         </section>
 
-        {/* Detalles */}
+        {/* Derecha: detalles */}
         <section className={TARJETA} aria-label="Detalles">
-          <Titulo Icono={Send}>Detalles</Titulo>
+          <Titulo Icono={Send}>Detalles de la publicación</Titulo>
           <label>
-            <span className="mb-2 block text-xs font-semibold tracking-[0.12em] text-slate uppercase">Descripción</span>
+            <span className={ETIQUETA}>Descripción del video</span>
             <textarea value={descripcion} onChange={(ev) => setDescripcion(ev.target.value)} rows={4} maxLength={2200} placeholder="Escribe el texto del video, #hashtags y @menciones"
               className={`${CAMPO} resize-y`} />
             <span className="mt-1 block text-right text-xs text-slate">{descripcion.length}/2200</span>
           </label>
 
           <fieldset className="mt-4">
-            <legend className="mb-2 text-xs font-semibold tracking-[0.12em] text-slate uppercase">Quién puede verlo (obligatorio en TikTok)</legend>
+            <legend className={ETIQUETA}>¿Quién puede verlo?{tiktokActivo ? ' (obligatorio en TikTok)' : ''}</legend>
             <div className="grid grid-cols-3 gap-2">
               {PRIVACIDAD.map(({ id, texto, Icono, color }) => (
                 <label key={id} className={`flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 px-3 py-3 text-sm transition ${privacidad === id ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-edge hover:bg-canvas'}`}>
@@ -304,28 +370,29 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
                 </label>
               ))}
             </div>
-            <p className="mt-2 text-xs text-slate">Mientras la app de TikTok no esté auditada, solo permite publicaciones privadas y el video llega como borrador.</p>
+            {tiktokActivo && <p className="mt-2 text-xs text-slate">Mientras la app de TikTok no esté auditada, solo permite publicaciones privadas y el video llega como borrador.</p>}
           </fieldset>
 
           <div className="mt-5">
-            <span className="mb-2 block text-xs font-semibold tracking-[0.12em] text-slate uppercase">Portada</span>
-            <div className="flex items-center gap-4">
+            <span className={ETIQUETA}>Portada y fotograma</span>
+            <div className="flex items-center gap-4 rounded-2xl border border-edge p-3">
               <label className="flex h-24 w-16 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-xl border-2 border-dashed border-edge text-brand hover:bg-brand-soft">
                 {vistaPortada ? <img src={vistaPortada} alt="Portada elegida" className="h-full w-full object-cover" /> : <ImagePlus size={24} aria-label="Elegir imagen de portada" />}
                 <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(ev) => setPortada(ev.target.files?.[0] || null)} />
               </label>
               <label className="block flex-1 text-sm">
-                <span className="text-xs text-slate">TikTok usa un fotograma del video: segundo {portadaSeg}</span>
-                <input type="range" min={0} max={30} value={portadaSeg} onChange={(ev) => setPortadaSeg(Number(ev.target.value))} className="mt-1 w-full accent-[var(--color-brand,#5b4be0)]" />
+                <span className="flex justify-between text-xs"><span className="font-semibold">Seleccionar fotograma</span><span className="text-brand">{portadaSeg} seg</span></span>
+                <input type="range" min={0} max={30} value={portadaSeg} onChange={(ev) => setPortadaSeg(Number(ev.target.value))} className="mt-2 w-full accent-[var(--color-brand,#5b4be0)]" />
+                <span className="text-xs text-slate">Desplaza para elegir el momento clave del video como portada.</span>
               </label>
             </div>
           </div>
 
           <div className="mt-5 border-t border-edge pt-4">
-            <span className="mb-1 block text-xs font-semibold tracking-[0.12em] text-slate uppercase">Ajustes de TikTok</span>
-            <p className="mb-1 text-xs text-slate">Publicas como <strong>{tt.nombre || 'tu cuenta de TikTok'}</strong></p>
+            <span className="mb-1 block text-xs font-semibold tracking-[0.12em] text-slate uppercase">Ajustes adicionales de red</span>
+            {tiktokActivo && <p className="mb-1 text-xs text-slate">Publicas en TikTok como <strong>{tt.nombre || 'tu cuenta'}</strong></p>}
             <Interruptor activo={comentarios} onChange={setComentarios}>Permitir comentarios</Interruptor>
-            <Interruptor activo={duo} onChange={setDuo}>Permitir dúo</Interruptor>
+            <Interruptor activo={duo} onChange={setDuo}>Permitir dúo / remix</Interruptor>
             <Interruptor activo={stitch} onChange={setStitch}>Permitir stitch</Interruptor>
             <Interruptor activo={comercial} onChange={(v) => { setComercial(v); if (!v) { setMarcaPropia(false); setMarcaTercero(false) } }}>Este video promociona una marca o producto</Interruptor>
             {comercial && (
@@ -338,49 +405,6 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
           </div>
         </section>
       </div>
-
-      {/* Programar */}
-      <section className={`${TARJETA} mt-6`} aria-label="Cuándo publicar">
-        <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
-          <div className="inline-flex rounded-xl bg-canvas p-1" role="group" aria-label="Cuándo">
-            <button type="button" aria-pressed={!programar} onClick={() => setProgramar(false)} className={`inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold transition ${!programar ? 'bg-brand text-white shadow' : 'text-slate'}`}><Send size={15} aria-hidden="true" />Publicar ahora</button>
-            <button type="button" aria-pressed={programar} onClick={() => setProgramar(true)} className={`inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold transition ${programar ? 'bg-brand text-white shadow' : 'text-slate'}`}><CalendarClock size={15} aria-hidden="true" />Programar</button>
-          </div>
-          {programar && (
-            <div className="flex flex-wrap gap-3">
-              <label><span className="sr-only">Día</span><input type="date" min={hoyLocal()} value={fecha} onChange={(ev) => setFecha(ev.target.value)} className={CAMPO} /></label>
-              <label><span className="sr-only">Hora</span><input type="time" value={hora} onChange={(ev) => setHora(ev.target.value)} className={CAMPO} /></label>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Consentimiento y botón */}
-      <section className="mt-6 pb-10">
-        {!!errores.length && (
-          <ul role="alert" className="mb-4 space-y-1 rounded-2xl border border-red-300 bg-red-50 p-4 text-sm text-red-700">
-            {errores.map((t) => <li key={t} className="flex gap-2"><CircleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{t}</li>)}
-          </ul>
-        )}
-        {!!resultado.length && (
-          <ul role="status" className="mb-4 space-y-2 rounded-2xl border border-edge bg-white p-4 text-sm shadow-sm">
-            {resultado.map((r) => (
-              <li key="tt" className="flex gap-2">
-                {r.ok ? <CircleCheck size={18} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden="true" /> : <CircleAlert size={18} className="mt-0.5 shrink-0 text-red-600" aria-hidden="true" />}
-                <span><strong>TikTok:</strong> {r.texto}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="text-xs leading-relaxed text-slate">
-          Al dar en {programar ? 'Programar' : 'Publicar'} aceptas nuestros <a href="/terminos" target="_blank" rel="noreferrer" className="underline">términos y condiciones</a> y la <a href="/privacidad" target="_blank" rel="noreferrer" className="underline">política de privacidad</a>.
-          {' '}Al publicar en TikTok aceptas la <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer" className="underline">Confirmación de uso de música de TikTok</a>{comercial && marcaTercero && <> y la <a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer" className="underline">Política de contenido de marca</a></>}.
-        </p>
-        <button type="button" onClick={publicar} disabled={enviando}
-          className="mt-4 inline-flex h-14 items-center gap-3 rounded-2xl bg-brand px-10 text-base font-semibold text-white shadow-lg transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
-          <TikTok size={22} />{enviando ? 'Enviando…' : programar ? 'Programar' : 'Publicar en TikTok'}
-        </button>
-      </section>
     </div>
   )
 }
