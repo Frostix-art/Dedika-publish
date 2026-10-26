@@ -66,7 +66,7 @@ function Publicador() {
   const [entrado, setEntrado] = useState(leerEntrada)
   useEffect(() => { leerSesion().then(setUsuario).catch(() => setUsuario(null)) }, [])
   if (usuario === undefined) return <div className="min-h-screen" />
-  if (!usuario || !entrado) return <Login destino="/publicador" onDemo={() => { setUsuario(USUARIO_DEMO); setEntrado(true) }} />
+  if (!usuario || !entrado) return <Login destino="/publicador" onDemo={import.meta.env.MODE === 'development' ? () => { setUsuario(USUARIO_DEMO); setEntrado(true) } : null} />
   return <Inicio usuario={usuario} onSalir={() => { borrarEntrada(); window.location.href = '/publicador' }} />
 }
 

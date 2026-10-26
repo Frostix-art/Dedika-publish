@@ -49,8 +49,8 @@ def _pagina(titulo, cuerpo, en=False):
 def terminos():
     c = _contacto()
     return _pagina("Terminos de Servicio", f"""
-<p>Dedika Studio es una herramienta web independiente para organizar y programar publicaciones de video e imagen
-en las redes sociales de cada usuario (por ejemplo TikTok, YouTube, Facebook e Instagram). Al usarla aceptas estos terminos.</p>
+<p>Dedika Studio es una plataforma web independiente para que cada creador organice y programe publicaciones de video e imagen
+en sus propias redes sociales (por ejemplo TikTok, YouTube, Facebook e Instagram). Al usarla aceptas estos terminos.</p>
 <h2>1. Quien puede usarla</h2>
 <p>Debes tener al menos 18 anios (o la mayoria de edad en tu pais) y ser el titular, o tener autorizacion, de las cuentas que conectes.</p>
 <h2>2. Que hace el servicio</h2>
@@ -121,7 +121,7 @@ def _contacto_en():
 def terms():
     c = _contacto_en()
     return _pagina("Terms of Service", f"""
-<p>Dedika Studio is an independent web tool for organizing and scheduling video and image posts on each user's own social media
+<p>Dedika Studio is an independent web platform that lets each creator organize and schedule video and image posts on their own social media
 accounts (for example TikTok, YouTube, Facebook and Instagram). By using it you accept these terms.</p>
 <h2>1. Who can use it</h2>
 <p>You must be at least 18 years old (or the age of majority in your country) and be the owner of, or be authorized to use, the accounts you connect.</p>

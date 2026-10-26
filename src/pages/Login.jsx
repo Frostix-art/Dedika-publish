@@ -7,9 +7,9 @@ const ERRORES = {
   estado_invalido: 'El intento de inicio venció o no era válido. Vuelve a intentarlo.',
   google_fallo: 'Google no pudo confirmar tu cuenta. Vuelve a intentarlo.',
   correo_no_verificado: 'El correo de esa cuenta de Google no está verificado.',
-  registro_cerrado: 'Por ahora no se están creando cuentas nuevas. Pide acceso al administrador.',
-  sin_acceso: 'Esta cuenta todavía no tiene acceso. Pide al administrador que la agregue a la lista.',
-  bloqueado: 'Esta cuenta está bloqueada. Habla con el administrador.',
+  registro_cerrado: 'Por ahora no se están aceptando cuentas nuevas. Solicita acceso al equipo de Dedika Studio.',
+  sin_acceso: 'Esta cuenta todavía no tiene acceso a la plataforma. Solicítalo al equipo de Dedika Studio.',
+  bloqueado: 'Esta cuenta está bloqueada. Contacta al soporte de Dedika Studio.',
   cuenta_duplicada: 'Ese correo ya está asociado a otra cuenta de Google.',
 }
 
@@ -82,7 +82,7 @@ export default function Login({ onDemo, destino = null }) {
             </a>
 
             <p className="mt-5 text-center text-xs leading-relaxed text-muted">
-              Solo entran los correos autorizados por el administrador.
+              Conecta tus propias cuentas y publica tu propio contenido.
             </p>
 
             {onDemo && (

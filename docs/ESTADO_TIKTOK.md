@@ -140,3 +140,9 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Google start acepta ?volver=/publicador (lista cerrada); el callback regresa a /publicador?entrado=1 y cae en la home. Errores tambien regresan a /publicador.
 - Salir en /publicador borra la marca y vuelve al login (no cierra la sesion real).
 - No probado en navegador; Python solo py_compile.
+
+## 2026-10-26 - Textos de acceso (plataforma multiusuario)
+- Login: 'Conecta tus propias cuentas y publica tu propio contenido.' en lugar de 'solo correos autorizados por el administrador'; errores sin_acceso/registro_cerrado/bloqueado hablan del equipo/soporte de Dedika Studio. EN actualizado en en_3.js.
+- Boton 'Entrar como demo' solo en desarrollo tambien en /publicador.
+- Terminos ES/EN: 'plataforma web independiente para que cada creador...' en sus propias redes.
+- NO se cambio la politica real de acceso (variable REGISTRO_ABIERTO / lista de correos en Railway): sigue como estaba.
