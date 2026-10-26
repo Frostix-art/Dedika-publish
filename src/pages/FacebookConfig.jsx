@@ -21,11 +21,11 @@ const MOTIVOS = {
 }
 
 // Avatar por defecto de la página (letra inicial en un círculo con gradiente de Facebook).
-function AvatarPagina({ nombre, size = 48 }) {
+function AvatarPagina({ nombre, size = 48, className = '' }) {
   const letra = (nombre || '?')[0].toUpperCase()
   return (
     <span
-      className="flex shrink-0 items-center justify-center rounded-full text-white font-bold select-none"
+      className={`flex shrink-0 items-center justify-center rounded-full text-white font-bold select-none ${className}`}
       style={{ width: size, height: size, fontSize: size * 0.42, background: 'linear-gradient(135deg, #1877f2, #42a5f5)' }}
       aria-hidden="true"
     >
@@ -34,17 +34,34 @@ function AvatarPagina({ nombre, size = 48 }) {
   )
 }
 
+// Foto de perfil de la página de Facebook con fallback al avatar inicial.
+function FotoPagina({ foto, nombre, size = 48, className = '' }) {
+  const [fallo, setFallo] = useState(false)
+  if (foto && !fallo) {
+    return (
+      <img
+        src={foto}
+        alt=""
+        onError={() => setFallo(true)}
+        className={`shrink-0 rounded-full object-cover border border-soft ${className}`}
+        style={{ width: size, height: size }}
+      />
+    )
+  }
+  return <AvatarPagina nombre={nombre} size={size} className={className} />
+}
+
 // Selector cuando la persona autoriza varias páginas en Facebook y debe elegir cuál conectar a este grupo.
 function SelectorPagina({ g, paginas, seleccionada, onSeleccionar, onConfirmar, onCancelar, ocupado, cargando }) {
   return (
-    <div className="max-w-lg">
+    <div className="w-full max-w-4xl">
       {/* Cabecera */}
-      <div className="flex items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1877f2]">
+      <div className="flex items-center gap-3 pb-2">
+        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#1877f2] text-white shadow-xs">
           <IconoFacebook size={22} />
         </span>
         <div>
-          <h3 className="text-base font-semibold leading-tight">Elige tu página</h3>
+          <h3 className="text-base font-semibold leading-tight text-[var(--color-ink)]">Elige tu página</h3>
           <p className="text-xs leading-relaxed text-muted">
             Selecciona cuál corresponde al grupo «{g.nombre}»
           </p>
@@ -59,51 +76,53 @@ function SelectorPagina({ g, paginas, seleccionada, onSeleccionar, onConfirmar, 
       ) : paginas.length === 0 ? (
         <p className="mt-6 text-xs text-warn">No encontramos páginas disponibles para este grupo.</p>
       ) : (
-        <div className="mt-5 max-h-[22rem] space-y-2.5 overflow-y-auto pr-1">
-          {paginas.map((p) => {
-            const activa = seleccionada === p.id
-            return (
-              <label
-                key={p.id}
-                className={`group flex cursor-pointer items-center gap-4 rounded-xl border-2 px-4 py-3.5 transition-all duration-150 ${
-                  activa
-                    ? 'border-[#1877f2] bg-[#f0f7ff] shadow-sm'
-                    : 'border-transparent bg-[#fafafa] hover:border-[#d0d7de] hover:bg-white hover:shadow-sm'
-                }`}
-              >
-                {/* Radio oculto */}
-                <input type="radio" name={`pag-${g.id}`} value={p.id} checked={activa} onChange={() => onSeleccionar(p.id)} className="sr-only" />
-
-                {/* Avatar */}
-                <AvatarPagina nombre={p.nombre} size={44} />
-
-                {/* Info */}
-                <div className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-black">{p.nombre}</span>
-                  {p.instagram ? (
-                    <span className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#fdf2f8] to-[#fce7f3] px-2.5 py-0.5 text-[11px] font-semibold text-[#be185d]">
-                      <IconoInstagram size={13} /> @{p.instagram}
-                    </span>
-                  ) : (
-                    <span className="mt-1 block text-[11px] text-muted">Sin Instagram vinculado</span>
-                  )}
-                </div>
-
-                {/* Indicador de selección */}
-                <span
-                  className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-150 ${
-                    activa ? 'border-[#1877f2] bg-[#1877f2]' : 'border-[#ccc] bg-white group-hover:border-[#999]'
+        <div className="mt-5 max-h-[30rem] overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            {paginas.map((p) => {
+              const activa = seleccionada === p.id
+              return (
+                <label
+                  key={p.id}
+                  className={`group relative flex cursor-pointer items-center gap-3.5 rounded-xl border-2 p-3.5 transition-all duration-150 ${
+                    activa
+                      ? 'tarjeta-fb-activa border-[#1877f2] bg-[#eff6ff] shadow-sm'
+                      : 'tarjeta-fb-inactiva border-soft bg-white hover:border-[#888]'
                   }`}
                 >
-                  {activa && (
-                    <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-                      <path d="M2 5.2L4.2 7.5L8 2.5" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  )}
-                </span>
-              </label>
-            )
-          })}
+                  {/* Radio oculto */}
+                  <input type="radio" name={`pag-${g.id}`} value={p.id} checked={activa} onChange={() => onSeleccionar(p.id)} className="sr-only" />
+
+                  {/* Foto de la página */}
+                  <FotoPagina foto={p.foto} nombre={p.nombre} size={46} />
+
+                  {/* Info */}
+                  <div className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-[var(--color-ink)] leading-snug">{p.nombre}</span>
+                    {p.instagram ? (
+                      <span className="badge-ig-chip mt-1 inline-flex items-center gap-1.5 rounded-full bg-[#fdf2f8] px-2.5 py-0.5 text-[11px] font-semibold text-[#be185d]">
+                        <IconoInstagram size={13} /> @{p.instagram}
+                      </span>
+                    ) : (
+                      <span className="mt-1 block text-[11px] text-muted">Sin Instagram vinculado</span>
+                    )}
+                  </div>
+
+                  {/* Indicador de selección */}
+                  <span
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-150 ${
+                      activa ? 'border-[#1877f2] bg-[#1877f2]' : 'border-soft bg-transparent group-hover:border-[#888]'
+                    }`}
+                  >
+                    {activa && (
+                      <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+                        <path d="M2 5.2L4.2 7.5L8 2.5" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    )}
+                  </span>
+                </label>
+              )
+            })}
+          </div>
         </div>
       )}
 
@@ -533,71 +552,78 @@ export default function FacebookConfig({
               <h2 className="break-words text-4xl font-medium tracking-tight">{g.nombre}</h2>
               <p className="mt-2 text-base text-muted">{c ? c.nombre : 'Facebook sin conectar'}</p>
 
-              <div className="mt-8 flex flex-wrap items-start gap-x-12 gap-y-8">
-                <div className="flex items-center gap-3">
-                  <span className="text-base">Facebook</span>
-                  <span className="relative">
-                    <span className="flex h-20 w-20 items-center justify-center rounded-full border border-soft bg-[#f1f1f1]"><IconoFacebook size={38} /></span>
-                    {c && (
-                      <span aria-hidden="true" className={`absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border border-soft bg-white shadow-sm ${reautorizar ? 'text-warn' : 'text-ok'}`}>
-                        {reautorizar ? <span className="text-base font-semibold leading-none">!</span> : <Check size={16} strokeWidth={2.4} />}
-                      </span>
-                    )}
-                  </span>
+              {eligiendo ? (
+                <div className="mt-8 w-full">
+                  <SelectorPagina
+                    g={g}
+                    paginas={paginasDisponibles}
+                    seleccionada={paginaSeleccionada}
+                    onSeleccionar={setPaginaSeleccionada}
+                    onConfirmar={() => confirmarEleccion(g)}
+                    onCancelar={() => setGrupoElegir(null)}
+                    ocupado={trabajando}
+                    cargando={cargandoPaginas}
+                  />
                 </div>
-
-                {formulario ? (
-                  <div className="min-w-0 flex-1 basis-80">
-                    {eligiendo ? (
-                      <SelectorPagina
-                        g={g}
-                        paginas={paginasDisponibles}
-                        seleccionada={paginaSeleccionada}
-                        onSeleccionar={setPaginaSeleccionada}
-                        onConfirmar={() => confirmarEleccion(g)}
-                        onCancelar={() => setGrupoElegir(null)}
-                        ocupado={trabajando}
-                        cargando={cargandoPaginas}
-                      />
-                    ) : esManual ? (
-                      <div>
-                        <div className="mb-4">
-                          <button type="button" onClick={() => setModoManual((m) => ({ ...m, [g.id]: false }))}
-                            className="text-xs text-muted underline underline-offset-4 hover:text-black">
-                            ← Volver a «Conectar con Facebook» (automático)
-                          </button>
-                        </div>
-                        {c && <p className="mb-5 max-w-md text-xs leading-relaxed text-muted">Escribe los datos otra vez. El token anterior se reemplaza solo si Facebook acepta el nuevo.</p>}
-                        <Formulario key={`${g.id}-${editando === g.id}`} inicial={c} onConectar={(d) => conectar(g, d)} onCancelar={c ? () => { setEditando(null); setModoManual((m) => ({ ...m, [g.id]: false })) } : null} />
-                      </div>
-                    ) : (
-                      <div className="max-w-md">
-                        <p className="text-xs leading-relaxed text-muted">
-                          Conéctate con tu cuenta de Facebook para vincular la página de este grupo automáticamente, sin tener que generar ni pegar tokens manualmente.
-                        </p>
-                        <div className="mt-5 flex flex-wrap items-center gap-3">
-                          <button type="button" onClick={() => conectarOAuth(g)} disabled={trabajando}
-                            className="inline-flex h-11 items-center gap-2.5 bg-[#1877f2] px-5 text-xs font-semibold tracking-wide text-white transition hover:bg-[#166fe5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1877f2] disabled:opacity-40">
-                            <IconoFacebook size={20} />
-                            <span>{trabajando ? 'Abriendo Facebook…' : 'Conectar con Facebook'}</span>
-                          </button>
-                          {editando === g.id && (
-                            <button type="button" onClick={() => setEditando(null)} className="h-9 px-3 text-xs text-muted underline hover:text-black">
-                              Cancelar
-                            </button>
-                          )}
-                        </div>
-                        <div className="mt-6 border-t border-soft pt-4">
-                          <button type="button" onClick={() => setModoManual((m) => ({ ...m, [g.id]: true }))}
-                            className="text-xs text-muted underline underline-offset-4 hover:text-black">
-                            ¿Prefieres pegar el ID y token manualmente?
-                          </button>
-                        </div>
-                      </div>
-                    )}
+              ) : (
+                <div className="mt-8 flex flex-wrap items-start gap-x-12 gap-y-8">
+                  <div className="flex items-center gap-3">
+                    <span className="text-base font-medium">Facebook</span>
+                    <span className="relative">
+                      {c ? (
+                        <FotoPagina foto={c.foto} nombre={c.nombre_fb || c.nombre} size={72} />
+                      ) : (
+                        <span className="flex h-20 w-20 items-center justify-center rounded-full border border-soft bg-[#f1f1f1]"><IconoFacebook size={38} /></span>
+                      )}
+                      {c && (
+                        <span aria-hidden="true" className={`absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border border-soft bg-white shadow-sm ${reautorizar ? 'text-warn' : 'text-ok'}`}>
+                          {reautorizar ? <span className="text-sm font-semibold leading-none">!</span> : <Check size={14} strokeWidth={2.4} />}
+                        </span>
+                      )}
+                    </span>
                   </div>
-                ) : (
-                  <div className="min-w-0 flex-1 basis-80">
+
+                  {formulario ? (
+                    <div className="min-w-0 flex-1 basis-80 max-w-xl">
+                      {esManual ? (
+                        <div>
+                          <div className="mb-4">
+                            <button type="button" onClick={() => setModoManual((m) => ({ ...m, [g.id]: false }))}
+                              className="text-xs text-muted underline underline-offset-4 hover:text-black">
+                              ← Volver a «Conectar con Facebook» (automático)
+                            </button>
+                          </div>
+                          {c && <p className="mb-5 max-w-md text-xs leading-relaxed text-muted">Escribe los datos otra vez. El token anterior se reemplaza solo si Facebook acepta el nuevo.</p>}
+                          <Formulario key={`${g.id}-${editando === g.id}`} inicial={c} onConectar={(d) => conectar(g, d)} onCancelar={c ? () => { setEditando(null); setModoManual((m) => ({ ...m, [g.id]: false })) } : null} />
+                        </div>
+                      ) : (
+                        <div className="max-w-md">
+                          <p className="text-xs leading-relaxed text-muted">
+                            Conéctate con tu cuenta de Facebook para vincular la página de este grupo automáticamente, sin tener que generar ni pegar tokens manualmente.
+                          </p>
+                          <div className="mt-5 flex flex-wrap items-center gap-3">
+                            <button type="button" onClick={() => conectarOAuth(g)} disabled={trabajando}
+                              className="inline-flex h-11 items-center gap-2.5 bg-[#1877f2] px-5 text-xs font-semibold tracking-wide text-white transition hover:bg-[#166fe5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1877f2] disabled:opacity-40">
+                              <IconoFacebook size={20} />
+                              <span>{trabajando ? 'Abriendo Facebook…' : 'Conectar con Facebook'}</span>
+                            </button>
+                            {editando === g.id && (
+                              <button type="button" onClick={() => setEditando(null)} className="h-9 px-3 text-xs text-muted underline hover:text-black">
+                                Cancelar
+                              </button>
+                            )}
+                          </div>
+                          <div className="mt-6 border-t border-soft pt-4">
+                            <button type="button" onClick={() => setModoManual((m) => ({ ...m, [g.id]: true }))}
+                              className="text-xs text-muted underline underline-offset-4 hover:text-black">
+                              ¿Prefieres pegar el ID y token manualmente?
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="min-w-0 flex-1 basis-80">
                     <p className="flex items-center gap-2 text-sm">
                       <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${reautorizar ? 'bg-warn' : 'bg-ok'}`} />
                       <span className={`font-medium ${reautorizar ? 'text-warn' : 'text-ok'}`}>{reautorizar ? 'Hay que volver a conectar' : 'Conectado'}</span>
@@ -641,7 +667,8 @@ export default function FacebookConfig({
                   </div>
                 )}
               </div>
-            </section>
+            )}
+          </section>
           )
         })}
       </div>

@@ -344,13 +344,23 @@ def _permisos(token):
 
 
 def _paginas(token):
-    """Paginas que la persona autorizo: [{"id", "name", "access_token"}], o None si Facebook no respondio.
+    """Paginas que la persona autorizo: [{"id", "name", "access_token", "foto"}], o None si Facebook no respondio.
     Se sustituye en las pruebas."""
-    ok, j, _ = _leer(token, "/me/accounts", fields="id,name,access_token", limit="100")
+    ok, j, _ = _leer(token, "/me/accounts", fields="id,name,access_token,picture.width(150).height(150)", limit="100")
     if not ok:
         return None
-    return [{"id": str(p["id"]), "name": str(p.get("name") or "")[:MAX_NOMBRE], "access_token": p["access_token"]}
-            for p in (j.get("data") or []) if isinstance(p, dict) and p.get("id") and p.get("access_token")]
+    res = []
+    for p in (j.get("data") or []):
+        if isinstance(p, dict) and p.get("id") and p.get("access_token"):
+            pic = p.get("picture")
+            url_foto = pic.get("data", {}).get("url") if isinstance(pic, dict) else None
+            res.append({
+                "id": str(p["id"]),
+                "name": str(p.get("name") or "")[:MAX_NOMBRE],
+                "access_token": p["access_token"],
+                "foto": url_foto or ("https://graph.facebook.com/%s/picture?type=large" % p["id"]),
+            })
+    return res
 
 
 def _guardar_oauth(grupo_id, usuario_id, pagina):
@@ -469,7 +479,12 @@ def oauth_paginas(grupo_id):
         tok = p.get("access_token") or ""
         ig = _buscar_instagram(tok, p["id"]) if tok else None
         usuario_ig = ig.get("usuario") if ig and ig.get("estado") == "vinculado" else None
-        res.append({"id": p["id"], "nombre": p["name"], "instagram": usuario_ig})
+        res.append({
+            "id": p["id"],
+            "nombre": p["name"],
+            "instagram": usuario_ig,
+            "foto": p.get("foto") or ("https://graph.facebook.com/%s/picture?type=large" % p["id"]),
+        })
     return jsonify({"paginas": res})
 
 

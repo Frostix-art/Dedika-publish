@@ -86,7 +86,10 @@ export function crearMetaDemo() {
     },
 
     async paginasOAuth() {
-      return [{ id: '10987654321', nombre: 'Página Demo' }]
+      return [
+        { id: '10987654321', nombre: 'Página Demo', instagram: 'demopage', foto: null },
+        { id: '10987654322', nombre: 'Segunda Página Demo', instagram: null, foto: null },
+      ]
     },
 
     async elegirOAuth(grupoId, paginaId) {

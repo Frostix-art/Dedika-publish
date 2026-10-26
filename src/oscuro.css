@@ -65,3 +65,25 @@ html.oscuro .logo-dedika { filter: invert(1) hue-rotate(180deg) brightness(1.35)
 /* Campos de formulario y barras de desplazamiento. */
 html.oscuro input, html.oscuro textarea, html.oscuro select { color-scheme: dark; }
 html.oscuro input::placeholder, html.oscuro textarea::placeholder { color: #9d9da8; }
+
+/* Tarjetas y selector de paginas en modo oscuro */
+html.oscuro .tarjeta-fb-activa {
+  background-color: rgba(24, 119, 242, 0.16) !important;
+  border-color: #3b82f6 !important;
+}
+html.oscuro .tarjeta-fb-inactiva {
+  background-color: #1f1e24 !important;
+  border-color: #34333b !important;
+}
+html.oscuro .tarjeta-fb-inactiva:hover {
+  background-color: #27262d !important;
+  border-color: #5a5964 !important;
+}
+html.oscuro .badge-ig-chip {
+  background-color: rgba(219, 39, 119, 0.18) !important;
+  color: #f472b6 !important;
+}
+html.oscuro .card-bloque-fb {
+  background-color: #1f1e24 !important;
+  border-color: #34333b !important;
+}
