@@ -1,0 +1,220 @@
+"""TikTok oficial (Login Kit + Content Posting API) SOLO para la pagina /publicador (demo de revision de TikTok).
+
+Reglas de seguridad de este modulo:
+- No usa la base de datos ni las cuentas reales de la app. Todo vive en memoria y se pierde al reiniciar.
+- Usa SIEMPRE las credenciales del entorno Sandbox (TIKTOK_SANDBOX_CLIENT_KEY / TIKTOK_SANDBOX_CLIENT_SECRET),
+  que solo funcionan con cuentas de prueba (target users) registradas en el portal. Si faltan, todo responde "no configurado".
+- Solo sube como BORRADOR en la bandeja de TikTok (scope video.upload). Nunca publica directo.
+- El navegador solo recibe una cookie aleatoria; los tokens nunca salen del servidor.
+- Rutas: /api/tiktok/oauth/{iniciar,callback,estado,subir,desconectar}. El callback es el Redirect URI guardado en el portal.
+"""
+import secrets
+import time
+from urllib.parse import urlencode
+
+import requests
+from flask import Blueprint, current_app, jsonify, redirect, request
+from itsdangerous import BadSignature, URLSafeTimedSerializer
+
+bp = Blueprint("tiktok_oficial", __name__)
+
+AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/"
+API = "https://open.tiktokapis.com/v2"
+CALLBACK = "/api/tiktok/oauth/callback"
+SCOPES = "user.info.basic,video.upload"
+COOKIE_ESTADO = "dk_tt_estado"
+COOKIE_SESION = "dk_tt_sesion"
+MAX_BYTES = 50 * 1024 * 1024          # el demo no necesita mas (limite del video de revision)
+CHUNK = 10 * 1024 * 1024              # TikTok: partes de 5 a 64 MB (la ultima puede ser mayor)
+MAX_SESIONES = 20
+
+_sesiones = {}  # id_cookie -> {"open_id", "nombre", "avatar", "access", "vence", "refresh", "creada"}
+
+
+def _cfg():
+    return current_app.config["DK"]
+
+
+def _cliente():
+    c = _cfg()
+    return c.get("TIKTOK_SANDBOX_CLIENT_KEY") or "", c.get("TIKTOK_SANDBOX_CLIENT_SECRET") or ""
+
+
+def _http(metodo, url, **kw):
+    """Todas las llamadas a TikTok pasan por aqui (se sustituye en las pruebas)."""
+    kw.setdefault("timeout", 30)
+    return requests.request(metodo, url, **kw)
+
+
+def _redirect_uri():
+    base = _cfg()["APP_URL"] or request.host_url.rstrip("/")
+    return base + CALLBACK
+
+
+def _firmador():
+    return URLSafeTimedSerializer(_cfg()["SECRET_KEY"], salt="tiktok-oficial-sandbox")
+
+
+def _volver(motivo=None):
+    resp = redirect("/publicador?tiktok=" + (motivo or "ok"))
+    resp.delete_cookie(COOKIE_ESTADO, path="/api/tiktok/oauth")
+    return resp
+
+
+def _limpiar():
+    ahora = time.time()
+    for k in [k for k, s in _sesiones.items() if ahora - s["creada"] > 6 * 3600]:
+        _sesiones.pop(k, None)
+    while len(_sesiones) > MAX_SESIONES:
+        _sesiones.pop(min(_sesiones, key=lambda k: _sesiones[k]["creada"]), None)
+
+
+def _sesion():
+    s = _sesiones.get(request.cookies.get(COOKIE_SESION, ""))
+    return s
+
+
+def _token(s):
+    """Access token vigente (renueva con el refresh token si hace falta)."""
+    if s["vence"] > time.time() + 60:
+        return s["access"]
+    cid, secreto = _cliente()
+    r = _http("POST", API + "/oauth/token/", data={"client_key": cid, "client_secret": secreto,
+                                                    "grant_type": "refresh_token", "refresh_token": s["refresh"]},
+              headers={"Content-Type": "application/x-www-form-urlencoded"})
+    j = r.json() if r.content else {}
+    if r.status_code != 200 or not j.get("access_token"):
+        raise RuntimeError("TikTok no renovo el acceso. Vuelve a conectar la cuenta.")
+    s.update(access=j["access_token"], vence=time.time() + int(j.get("expires_in", 86400)),
+             refresh=j.get("refresh_token") or s["refresh"])
+    return s["access"]
+
+
+def _error_tiktok(r, defecto):
+    try:
+        e = (r.json() or {}).get("error") or {}
+        if e.get("code") and e["code"] != "ok":
+            return "TikTok: %s (%s)" % (e.get("message") or defecto, e["code"])
+    except ValueError:
+        pass
+    return defecto
+
+
+# --------------------------------------------------------------------------- login
+@bp.get("/api/tiktok/oauth/iniciar")
+def iniciar():
+    cid, secreto = _cliente()
+    if not (cid and secreto):
+        return _volver("no_configurado")
+    nonce = secrets.token_urlsafe(16)
+    url = AUTH_URL + "?" + urlencode({"client_key": cid, "scope": SCOPES, "response_type": "code",
+                                      "redirect_uri": _redirect_uri(), "state": _firmador().dumps({"n": nonce})})
+    resp = redirect(url)
+    resp.set_cookie(COOKIE_ESTADO, nonce, max_age=600, httponly=True, secure=request.is_secure,
+                    samesite="Lax", path="/api/tiktok/oauth")
+    return resp
+
+
+@bp.get(CALLBACK)
+def retorno():
+    if request.args.get("error") or not request.args.get("code"):
+        return _volver("cancelado")
+    try:
+        d = _firmador().loads(request.args.get("state", ""), max_age=600)
+    except BadSignature:
+        return _volver("estado_invalido")
+    if not secrets.compare_digest(str(d.get("n")), request.cookies.get(COOKIE_ESTADO, "")):
+        return _volver("estado_invalido")
+    cid, secreto = _cliente()
+    try:
+        r = _http("POST", API + "/oauth/token/", data={
+            "client_key": cid, "client_secret": secreto, "code": request.args["code"],
+            "grant_type": "authorization_code", "redirect_uri": _redirect_uri()},
+            headers={"Content-Type": "application/x-www-form-urlencoded"})
+        tok = r.json() if r.content else {}
+        if r.status_code != 200 or not tok.get("access_token"):
+            print("[tiktok-oauth] token rechazado:", str(tok)[:200], flush=True)
+            return _volver("tiktok_fallo")
+        if "video.upload" not in (tok.get("scope") or ""):
+            return _volver("faltan_permisos")
+        u = _http("GET", API + "/user/info/", params={"fields": "open_id,display_name,avatar_url"},
+                  headers={"Authorization": "Bearer " + tok["access_token"]})
+        datos = (((u.json() or {}).get("data") or {}).get("user") or {}) if u.status_code == 200 else {}
+    except (requests.RequestException, ValueError) as exc:
+        print("[tiktok-oauth] fallo al conectar:", exc, flush=True)
+        return _volver("tiktok_fallo")
+    _limpiar()
+    sid = secrets.token_urlsafe(24)
+    _sesiones[sid] = {"open_id": tok.get("open_id") or datos.get("open_id"), "nombre": datos.get("display_name") or "Cuenta de TikTok",
+                      "avatar": datos.get("avatar_url"), "access": tok["access_token"],
+                      "vence": time.time() + int(tok.get("expires_in", 86400)), "refresh": tok.get("refresh_token") or "",
+                      "creada": time.time()}
+    resp = _volver()
+    resp.set_cookie(COOKIE_SESION, sid, max_age=6 * 3600, httponly=True, secure=request.is_secure,
+                    samesite="Lax", path="/api/tiktok/oauth")
+    return resp
+
+
+@bp.get("/api/tiktok/oauth/estado")
+def estado():
+    cid, secreto = _cliente()
+    s = _sesion()
+    return jsonify({"configurado": bool(cid and secreto), "conectado": bool(s),
+                    "nombre": s["nombre"] if s else None, "avatar": s["avatar"] if s else None})
+
+
+@bp.post("/api/tiktok/oauth/desconectar")
+def desconectar():
+    s = _sesiones.pop(request.cookies.get(COOKIE_SESION, ""), None)
+    if s:
+        cid, secreto = _cliente()
+        try:
+            _http("POST", API + "/oauth/revoke/", data={"client_key": cid, "client_secret": secreto, "token": s["access"]}, timeout=10)
+        except requests.RequestException:
+            pass
+    return jsonify({"conectado": False})
+
+
+# --------------------------------------------------------------------------- subir borrador
+@bp.post("/api/tiktok/oauth/subir")
+def subir():
+    s = _sesion()
+    if not s:
+        return jsonify({"error": "Primero conecta tu cuenta de TikTok."}), 401
+    f = request.files.get("video")
+    if not f:
+        return jsonify({"error": "Elige un video."}), 400
+    datos = f.read(MAX_BYTES + 1)
+    if not datos:
+        return jsonify({"error": "El archivo esta vacio."}), 400
+    if len(datos) > MAX_BYTES:
+        return jsonify({"error": "En esta demo el video puede pesar hasta 50 MB."}), 413
+    total = len(datos)
+    partes = max(1, total // CHUNK)          # la ultima parte absorbe el resto, como pide TikTok
+    tam_parte = total if partes == 1 else CHUNK
+    try:
+        r = _http("POST", API + "/post/publish/inbox/video/init/",
+                  headers={"Authorization": "Bearer " + _token(s), "Content-Type": "application/json; charset=UTF-8"},
+                  json={"source_info": {"source": "FILE_UPLOAD", "video_size": total,
+                                        "chunk_size": tam_parte, "total_chunk_count": partes}})
+        j = r.json() if r.content else {}
+        info = j.get("data") or {}
+        if r.status_code != 200 or not info.get("upload_url"):
+            print("[tiktok-oauth] init fallo:", r.status_code, str(j)[:300], flush=True)
+            return jsonify({"error": _error_tiktok(r, "TikTok no acepto iniciar la subida.")}), 502
+        mime = f.mimetype if (f.mimetype or "").startswith("video/") else "video/mp4"
+        for i in range(partes):
+            ini = i * tam_parte
+            fin = total if i == partes - 1 else ini + tam_parte
+            p = _http("PUT", info["upload_url"], data=datos[ini:fin], timeout=120,
+                      headers={"Content-Type": mime, "Content-Length": str(fin - ini),
+                               "Content-Range": "bytes %d-%d/%d" % (ini, fin - 1, total)})
+            if p.status_code not in (200, 201, 206):
+                print("[tiktok-oauth] parte %d fallo: %s %s" % (i, p.status_code, p.text[:200]), flush=True)
+                return jsonify({"error": "TikTok no recibio el video (parte %d)." % (i + 1)}), 502
+    except RuntimeError as e:
+        return jsonify({"error": str(e)}), 401
+    except (requests.RequestException, ValueError):
+        return jsonify({"error": "No pude comunicarme con TikTok. Intentalo de nuevo."}), 502
+    return jsonify({"ok": True, "publish_id": info.get("publish_id"),
+                    "mensaje": "Listo: el video esta en tu bandeja de TikTok como borrador. Abre la app de TikTok para revisarlo."})

@@ -37,3 +37,17 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 
 - Commit 834ee77 ya muestra el codigo de salida y el error real de ffmpeg. Falta que el usuario reintente publicar un video y pase el mensaje (-9/137 = memoria; "No space left" = disco; otro = formato).
 - Idea pendiente: "mejor video de cada plataforma" para la barra.
+
+## Fase 2 (CODIGO HECHO, falta configurar Sandbox) - 26 oct
+
+- Backend: `app/tiktok_oficial.py` (Login Kit + Content Posting API, solo Sandbox, solo borrador `video.upload`). Rutas publicas `/api/tiktok/oauth/{iniciar,callback,estado,subir,desconectar}` (agregadas a `PUBLICAS` en `app/auth.py` porque /publicador no tiene login). Tokens solo en memoria del servidor; el navegador recibe una cookie aleatoria. Sin credenciales responde "no configurado".
+- Frontend: `src/components/TiktokSandbox.jsx` (boton flotante "TikTok oficial (Sandbox)" en /publicador). El candado de `src/App.jsx` ahora deja pasar SOLO `/api/tiktok/oauth/*`; el resto de /api sigue bloqueado.
+- Pruebas: `tests/test_tiktok_oficial.py` (8, TikTok simulado, pasan).
+- Prueba ya EXISTENTE que falla en main (no es de la fase 2): `test_tiktok_publicar.test_video_mas_pesado_que_el_maximo_no_cancela_el_plan` (hay una llamada a /api/quotas/usage que el test no espera).
+- NO PROBADO contra TikTok real: faltan credenciales Sandbox.
+
+### Falta (lo hace el usuario / siguiente sesion)
+1. Portal TikTok -> app -> pestana Sandbox: copiar client key/secret, agregar la cuenta de prueba como target user, y poner el Redirect URI de Login Kit `https://dedika-app.up.railway.app/api/tiktok/oauth/callback`.
+2. Railway: variables `TIKTOK_SANDBOX_CLIENT_KEY` y `TIKTOK_SANDBOX_CLIENT_SECRET` (nunca en el repo).
+3. Probar en /publicador: Conectar con TikTok -> subir un video -> verlo como borrador en la app de TikTok. Corregir lo que TikTok rechace.
+4. Grabar el video demo real (mp4/mov, hasta 50 MB), reemplazar el provisional en el portal y recien entonces "Submit for review".

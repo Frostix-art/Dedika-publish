@@ -3,6 +3,7 @@ import { leerSesion } from './api.js'
 import Login from './pages/Login.jsx'
 import Bienvenida from './pages/Bienvenida.jsx'
 import Inicio from './pages/Inicio.jsx'
+import TiktokSandbox from './components/TiktokSandbox.jsx'
 
 // Solo existe al correr `npm run dev`; en la versión compilada (Railway) MODE es 'production' y se elimina.
 const USUARIO_DEMO = { id: 'demo', email: 'demo@dedika.local', nombre: 'Usuario Demo', foto: null, rol: 'admin', demo: true }
@@ -18,7 +19,7 @@ if (ES_PUBLICADOR) {
   window.fetch = (entrada, opciones) => {
     try {
       const url = new URL(typeof entrada === 'string' ? entrada : entrada.url, window.location.origin)
-      if (url.origin === window.location.origin && url.pathname.startsWith('/api/')) {
+      if (url.origin === window.location.origin && url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/tiktok/oauth/')) {
         return Promise.reject(new Error('Modo demo: esta página no se conecta al servidor real.'))
       }
     } catch { /* URL rara: se deja pasar solo si no es de /api */ }
@@ -52,6 +53,7 @@ function Publicador() {
     <>
       <Inicio usuario={USUARIO_DEMO} onSalir={() => { window.location.href = '/' }} />
       <AvisoDemo />
+      <TiktokSandbox />
     </>
   )
 }

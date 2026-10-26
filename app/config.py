@@ -50,6 +50,9 @@ def cargar():
         "VIDEO_MAX_MB": max(100, int(_env("VIDEO_MAX_MB", "1024") or 1024)),
         "TIKTOK_MAX_MB": _env("TIKTOK_MAX_MB", "95"),
         "YOUTUBE_CUOTA_DIA": max(1, int(_env("YOUTUBE_CUOTA_DIA", "100") or 100)),
+        # --- TikTok oficial (solo Sandbox, solo para /publicador). Si faltan, esa demo responde "no configurado".
+        "TIKTOK_SANDBOX_CLIENT_KEY": _env("TIKTOK_SANDBOX_CLIENT_KEY"),
+        "TIKTOK_SANDBOX_CLIENT_SECRET": _env("TIKTOK_SANDBOX_CLIENT_SECRET"),
         "PUBLICADOR": _si("PUBLICADOR_ACTIVO", True),
     }
 

@@ -1,0 +1,140 @@
+"""Pruebas de TikTok oficial (Sandbox, solo /publicador). TikTok simulado: no toca ninguna cuenta real."""
+import json
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+from urllib.parse import parse_qs, urlparse
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from app import create_app, tiktok_oficial as tt  # noqa: E402
+from app.db import Database  # noqa: E402
+import io  # noqa: E402
+
+ORIGEN = {"Origin": "http://localhost"}
+CFG = {"SECRET_KEY": "k" * 32, "APP_URL": "https://dedika-app.up.railway.app", "ADMIN_EMAILS": set(),
+       "REGISTRO_ABIERTO": False, "SESION_DIAS": 30, "TIKTOK_SANDBOX_CLIENT_KEY": "sbkey", "TIKTOK_SANDBOX_CLIENT_SECRET": "sbsec"}
+
+
+class Resp:
+    def __init__(self, estado=200, datos=None):
+        self.status_code, self._d = estado, datos
+        self.text = json.dumps(datos) if datos is not None else ""
+        self.content = self.text.encode()
+
+    def json(self):
+        return self._d
+
+
+class TikTok:
+    def __init__(self):
+        self.llamadas, self.init_ok = [], True
+
+    def __call__(self, metodo, url, **kw):
+        self.llamadas.append((metodo, url, kw))
+        if url == tt.API + "/oauth/token/":
+            return Resp(200, {"access_token": "AT", "refresh_token": "RT", "expires_in": 86400, "open_id": "o1",
+                              "scope": "user.info.basic,video.upload"})
+        if url == tt.API + "/user/info/":
+            return Resp(200, {"data": {"user": {"open_id": "o1", "display_name": "Cuenta Prueba", "avatar_url": None}}})
+        if url == tt.API + "/post/publish/inbox/video/init/":
+            if not self.init_ok:
+                return Resp(403, {"error": {"code": "scope_not_authorized", "message": "no"}})
+            return Resp(200, {"data": {"publish_id": "p1", "upload_url": "https://upload.example/x"}, "error": {"code": "ok"}})
+        if url == "https://upload.example/x":
+            return Resp(201, {})
+        if url == tt.API + "/oauth/revoke/":
+            return Resp(200, {})
+        raise AssertionError(f"ruta no simulada: {metodo} {url}")
+
+
+class PruebasTikTokOficial(unittest.TestCase):
+    def setUp(self):
+        self.db = Database(sqlite_path=os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.t = TikTok()
+        tt._sesiones.clear()
+        p = mock.patch.object(tt, "_http", self.t)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def cliente(self, cfg=None):
+        return create_app(dict(cfg or CFG), db=self.db).test_client()
+
+    def conectar(self, c):
+        r = c.get("/api/tiktok/oauth/iniciar")
+        q = parse_qs(urlparse(r.headers["Location"]).query)
+        self.assertEqual(q["client_key"], ["sbkey"])
+        self.assertEqual(q["redirect_uri"], ["https://dedika-app.up.railway.app/api/tiktok/oauth/callback"])
+        self.assertEqual(q["scope"], ["user.info.basic,video.upload"])
+        return c.get("/api/tiktok/oauth/callback", query_string={"code": "c", "state": q["state"][0]})
+
+    def test_sin_credenciales_no_configurado(self):
+        c = self.cliente(dict(CFG, TIKTOK_SANDBOX_CLIENT_KEY="", TIKTOK_SANDBOX_CLIENT_SECRET=""))
+        self.assertIn("tiktok=no_configurado", c.get("/api/tiktok/oauth/iniciar").headers["Location"])
+        self.assertFalse(c.get("/api/tiktok/oauth/estado").get_json()["configurado"])
+
+    def test_login_y_estado(self):
+        c = self.cliente()
+        r = self.conectar(c)
+        self.assertEqual(r.headers["Location"], "/publicador?tiktok=ok")
+        e = c.get("/api/tiktok/oauth/estado").get_json()
+        self.assertTrue(e["conectado"])
+        self.assertEqual(e["nombre"], "Cuenta Prueba")
+        self.assertNotIn("AT", json.dumps(e))  # los tokens nunca salen del servidor
+
+    def test_state_invalido_o_robado(self):
+        c = self.cliente()
+        r = c.get("/api/tiktok/oauth/callback", query_string={"code": "c", "state": "falso"})
+        self.assertIn("estado_invalido", r.headers["Location"])
+        self.assertFalse(c.get("/api/tiktok/oauth/estado").get_json()["conectado"])
+        # state valido pero desde otro navegador (sin la cookie del nonce)
+        q = parse_qs(urlparse(self.cliente().get("/api/tiktok/oauth/iniciar").headers["Location"]).query)
+        r = self.cliente().get("/api/tiktok/oauth/callback", query_string={"code": "c", "state": q["state"][0]})
+        self.assertIn("estado_invalido", r.headers["Location"])
+
+    def test_subir_requiere_login(self):
+        r = self.cliente().post("/api/tiktok/oauth/subir", data={"video": (io.BytesIO(b"x"), "v.mp4")}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 401)
+
+    def test_subir_borrador(self):
+        c = self.cliente()
+        self.conectar(c)
+        r = c.post("/api/tiktok/oauth/subir", data={"video": (io.BytesIO(b"0" * 1000), "v.mp4")}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        self.assertEqual(r.get_json()["publish_id"], "p1")
+        init = [k for m, u, k in self.t.llamadas if u.endswith("/inbox/video/init/")][0]
+        self.assertEqual(init["json"]["source_info"], {"source": "FILE_UPLOAD", "video_size": 1000, "chunk_size": 1000, "total_chunk_count": 1})
+        put = [k for m, u, k in self.t.llamadas if m == "PUT"][0]
+        self.assertEqual(put["headers"]["Content-Range"], "bytes 0-999/1000")
+        self.assertFalse(any("/publish/video/init" in u for m, u, k in self.t.llamadas))  # nunca publicacion directa
+
+    def test_subir_varias_partes(self):
+        c = self.cliente()
+        self.conectar(c)
+        total = tt.CHUNK * 2 + 123
+        with mock.patch.object(tt, "MAX_BYTES", total + 1):
+            r = c.post("/api/tiktok/oauth/subir", data={"video": (io.BytesIO(b"0" * total), "v.mp4")}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200)
+        puts = [k["headers"]["Content-Range"] for m, u, k in self.t.llamadas if m == "PUT"]
+        self.assertEqual(puts[0], "bytes 0-%d/%d" % (tt.CHUNK - 1, total))
+        self.assertEqual(len(puts), 2)               # 2 partes: la ultima absorbe el resto
+        self.assertTrue(puts[-1].endswith("-%d/%d" % (total - 1, total)))
+
+    def test_error_de_tiktok_se_explica(self):
+        c = self.cliente()
+        self.conectar(c)
+        self.t.init_ok = False
+        r = c.post("/api/tiktok/oauth/subir", data={"video": (io.BytesIO(b"0" * 10), "v.mp4")}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 502)
+        self.assertIn("scope_not_authorized", r.get_json()["error"])
+
+    def test_desconectar(self):
+        c = self.cliente()
+        self.conectar(c)
+        c.post("/api/tiktok/oauth/desconectar", headers=ORIGEN)
+        self.assertFalse(c.get("/api/tiktok/oauth/estado").get_json()["conectado"])
+
+
+if __name__ == "__main__":
+    unittest.main()
