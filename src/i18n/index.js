@@ -5,7 +5,9 @@ import { EN_1 } from './en_1.js'
 import { EN_2 } from './en_2.js'
 import { EN_3 } from './en_3.js'
 import { EN_4 } from './en_4.js'
+import { EN_5, PATRONES_5 } from './en_5.js'
 import { PATRONES, DIAS_RELATIVOS } from './patrones.js'
+const TODOS_PATRONES = [...PATRONES, ...PATRONES_5]
 
 const CLAVE = 'dedika_idioma'
 
@@ -28,7 +30,7 @@ export function cambiarIdioma(nuevo) {
 
 const norm = (s) => s.replace(/\s+/g, ' ').trim()
 const DICC = new Map()
-for (const lista of [EN_1, EN_2, EN_3, EN_4]) for (const [es, en] of lista) DICC.set(norm(es), en)
+for (const lista of [EN_1, EN_2, EN_3, EN_4, EN_5]) for (const [es, en] of lista) DICC.set(norm(es), en)
 
 function ampm(s) { return s.replace(/\ba\.?\s?m\.?/gi, 'AM').replace(/\bp\.?\s?m\.?/gi, 'PM') }
 
@@ -39,7 +41,7 @@ export function traducir(texto) {
   const nucleo = norm(texto)
   const directo = DICC.get(nucleo)
   if (directo !== undefined) return ini + directo + fin
-  for (const [re, en] of PATRONES) {
+  for (const [re, en] of TODOS_PATRONES) {
     const m = nucleo.match(re)
     if (!m) continue
     if (en === null) return ini + DIAS_RELATIVOS[m[1]] + ampm(m[2] || '') + fin
