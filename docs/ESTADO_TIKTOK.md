@@ -125,3 +125,12 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Pruebas no ejecutadas (Flask no instalado local); solo build OK, sin probar en navegador.
 
 - 2026-10-26 (sesion 5, cont.): HECHO lo pendiente de UX de Direct Post: validacion de duracion contra max_video_post_duration_sec (Drive: app/drive.py ahora pide videoMediaMetadata(durationMillis) y _entrada agrega duracion_seg solo si existe; equipo: se lee con <video> en el navegador), cuenta que no puede publicar (error de /api/tiktok/oauth/creador se muestra y deshabilita Publicar), y aviso de que TikTok puede tardar unos minutos en procesar. Traducciones EN en en_3.js y patrones.js. py_compile y build OK; sin probar en navegador ni correr pruebas (Flask no instalado local).
+
+
+## 2026-10-26 - Cumplimiento UX de Direct Post (commit be8fab8)
+- Publicar.jsx: privacidad ahora es menu desplegable SIN valor por defecto (opciones no permitidas en gris con aviso).
+- Declaraciones de musica / contenido de marca van ANTES del boton Publicar; boton deshabilitado muestra aviso al pasar el cursor.
+- Etiqueta dinamica: "Promotional content" o "Paid partnership" segun lo marcado; aviso si marca de tercero + privado.
+- Compilo bien (npm run build). NO probado en navegador.
+- Antes de grabar: Railway debe estar Active con be8fab8; Desconectar y Conectar TikTok; no desplegar entre conectar y grabar.
+- Pendiente: CONTACTO_EMAIL, error ffmpeg (pedir mensaje nuevo), regenerar client secret Sandbox, decidir registro abierto vs invitacion, grabar demo y reemplazar video provisional, Submit for review.
