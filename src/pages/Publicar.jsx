@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarClock, CircleAlert, CircleCheck, Film, ImagePlus, Send, Upload } from 'lucide-react'
 import { REDES } from '../components/Iconos.jsx'
+import { driveReal, facebookReal, listarGrupos, youtubeReal } from '../api.js'
 
 // Publicador manual. Por ahora solo vive en /publicador (modo demo): nada se guarda en la base de datos.
 // TikTok usa el login oficial (Sandbox) y sube como borrador cuando hay un video de este equipo; Facebook y YouTube se simulan.
@@ -30,7 +31,27 @@ function Interruptor({ activo, onChange, children, deshabilitado = false }) {
   )
 }
 
-export default function Publicar({ grupos, cargando, driveApi, onCuentasDrive, demo, conectada }) {
+export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, driveApi: driveDemo, onCuentasDrive, conectada: conectadaDemo }) {
+  // Mis cuentas reales (solo lectura): si en este navegador hay sesión real, el servidor entrega tus grupos y cuentas
+  // (esas rutas exigen sesión); si no, se queda el ejemplo. Publicar sigue siendo prueba: nada se escribe en tus redes ni en la base.
+  const [real, setReal] = useState({ estado: 'comprobando', grupos: [], fb: [], yt: [] })
+  const [usarReal, setUsarReal] = useState(true)
+  useEffect(() => {
+    let vivo = true
+    Promise.all([listarGrupos(), facebookReal.cuentas().catch(() => []), youtubeReal.cuentas().catch(() => [])])
+      .then(([g, fb, yt]) => { if (vivo) setReal({ estado: 'si', grupos: g, fb, yt }) })
+      .catch(() => { if (vivo) setReal({ estado: 'no', grupos: [], fb: [], yt: [] }) })
+    return () => { vivo = false }
+  }, [])
+  const modoReal = usarReal && real.estado === 'si'
+  const grupos = modoReal ? real.grupos : gruposDemo
+  const cargando = modoReal ? false : cargandoDemo
+  const driveApi = modoReal ? driveReal : driveDemo
+  const demo = !modoReal
+  const conectada = (gid, red) => (modoReal
+    ? (red === 'facebook' ? real.fb : real.yt).some((c) => c.grupo_id === gid && c.conectado && c.estado === 'conectado')
+    : conectadaDemo?.(gid, red))
+
   const [grupoId, setGrupoId] = useState('')
   const grupo = grupos.find((g) => g.id === grupoId) || grupos[0] || null
 
@@ -168,7 +189,7 @@ export default function Publicar({ grupos, cargando, driveApi, onCuentasDrive, d
           salida.push({ red: red.nombre, ok: r.ok, texto: r.ok ? (j.mensaje || 'Enviado a TikTok como borrador.') : (j.error || 'TikTok no aceptó el video.') })
         } catch { salida.push({ red: red.nombre, ok: false, texto: 'No se pudo subir el video a TikTok.' }) }
       } else if (red.id === 'tiktok') {
-        salida.push({ red: red.nombre, ok: true, texto: 'Simulado: los videos del Drive de ejemplo no tienen archivo real. Para probar TikTok de verdad sube un video de tu equipo.' })
+        salida.push({ red: red.nombre, ok: true, texto: 'Simulado: en modo prueba los videos del Drive no se envían a TikTok. Para probar TikTok de verdad sube un video de tu equipo.' })
       } else {
         salida.push({ red: red.nombre, ok: true, texto: 'Simulado en modo prueba: no se publicó nada.' })
       }
@@ -177,7 +198,7 @@ export default function Publicar({ grupos, cargando, driveApi, onCuentasDrive, d
     setEnviando(false)
   }
 
-  if (cargando) return <div className="flex-1" />
+  if (cargando || real.estado === 'comprobando') return <div className="flex-1" />
   if (!grupo) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center px-6 py-16 text-center">
@@ -191,6 +212,14 @@ export default function Publicar({ grupos, cargando, driveApi, onCuentasDrive, d
     <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:px-8">
       <h1 className="text-2xl font-medium tracking-tight">Publicar</h1>
       <p className="mt-1 text-sm text-slate">Publicación manual. En modo prueba nada se guarda en la base de datos.</p>
+      {real.estado === 'si' ? (
+        <div className="mt-3 max-w-md">
+          <Interruptor activo={usarReal} onChange={(v) => { setUsarReal(v); setGrupoId(''); setResultado([]); setSeleccion(null) }}>Usar mis cuentas reales (solo lectura)</Interruptor>
+          {usarReal && <p className="text-xs text-slate">Ves tus grupos, redes y videos del Drive de verdad. Publicar y programar siguen en prueba: no se escribe nada en tus redes.</p>}
+        </div>
+      ) : (
+        <p className="mt-3 max-w-md text-xs text-slate">Con grupos de ejemplo. Para ver tus cuentas reales, inicia sesión en la app principal en este mismo navegador y recarga.</p>
+      )}
 
       {/* Arriba: grupo y redes */}
       <section className={`${TARJETA} mt-6`} aria-label="Dónde publicar">
