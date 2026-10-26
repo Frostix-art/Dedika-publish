@@ -1,7 +1,7 @@
 """Dedika Web: aplicacion Flask (API) que ademas sirve la pagina compilada (static_dist)."""
 from pathlib import Path
 
-from flask import Flask, jsonify, send_from_directory
+from flask import Flask, jsonify, redirect, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import acceso, ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, grupos, instagram, legal, planes, publicados, recordatorios, tiktok, tiktok_oficial, tiktok_publicar, voz, youtube, youtube_publicar
@@ -74,6 +74,8 @@ def create_app(extra=None, db=None):
     @app.get("/", defaults={"ruta": ""})
     @app.get("/<path:ruta>")
     def pagina(ruta):
+        if not ruta and app.config["DK"].get("RAIZ_A_PUBLICADOR"):   # TEMPORAL: demo de TikTok (solo la raiz exacta)
+            return redirect("/publicador", code=302)
         if ruta.startswith("api/"):
             return jsonify({"error": "No existe."}), 404
         if not (DIST / "index.html").is_file():

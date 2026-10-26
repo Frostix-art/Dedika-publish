@@ -171,3 +171,9 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 ## 2026-10-26 - Ingles: Ajustes
 - en_5.js: '(opcional)' -> '(optional)' (Ajustes, Crear grupo, Gema, foto de perfil). Visto en pantalla en Settings; compilo bien.
 - Recorrido EN con sesion: Publicar y Settings revisados. Faltan Inicio, Mis grupos, Calendario, Estadisticas, Drive, Gemini.
+
+## 2026-10-26 - TEMPORAL: la raiz lleva a /publicador (demo de TikTok)
+- app/__init__.py: GET / (solo la raiz exacta) responde 302 a /publicador mientras cfg RAIZ_A_PUBLICADOR sea true. Default true en app/config.py. /terms, /privacy, el archivo de verificacion de TikTok y el resto de rutas NO se tocan.
+- OJO: tras iniciar sesion en la app principal el callback regresa a '/', que durante este periodo tambien va a /publicador.
+- REVERTIR despues de grabar/aprobar: poner RAIZ_A_PUBLICADOR=false en Railway (o cambiar el default a False en app/config.py y subir) y quitar tests/test_raiz.py si ya no hace falta. La principal ya muestra el aviso de autorizacion pendiente de TikTok a cuentas nuevas.
+- Pruebas: 405 + 3 nuevas (tests/test_raiz.py); la unica que falla es la previa test_video_mas_pesado...

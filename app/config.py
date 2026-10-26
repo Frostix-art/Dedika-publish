@@ -54,6 +54,9 @@ def cargar():
         "TIKTOK_SANDBOX_CLIENT_KEY": _env("TIKTOK_SANDBOX_CLIENT_KEY"),
         "TIKTOK_SANDBOX_CLIENT_SECRET": _env("TIKTOK_SANDBOX_CLIENT_SECRET"),
         "PUBLICADOR": _si("PUBLICADOR_ACTIVO", True),
+        # TEMPORAL (grabacion del demo de TikTok): la raiz "/" lleva a /publicador. Para regresar: poner False aqui o
+        # RAIZ_A_PUBLICADOR=false en Railway.
+        "RAIZ_A_PUBLICADOR": _si("RAIZ_A_PUBLICADOR", True),
     }
 
 
