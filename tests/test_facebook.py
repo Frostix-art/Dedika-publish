@@ -12,7 +12,8 @@ from app.db import Database  # noqa: E402
 
 ORIGEN = {"Origin": "http://localhost"}
 CFG = {"SECRET_KEY": "k" * 32, "GOOGLE_CLIENT_ID": "cid", "GOOGLE_CLIENT_SECRET": "sec", "APP_URL": "",
-       "ADMIN_EMAILS": set(), "REGISTRO_ABIERTO": True, "SESION_DIAS": 30}
+       "ADMIN_EMAILS": set(), "REGISTRO_ABIERTO": True, "SESION_DIAS": 30,
+       "FACEBOOK_APP_ID": "fb_app_123", "FACEBOOK_APP_SECRET": "fb_sec_456"}
 TOKEN = "EAAB" + "x" * 60 + "TOKEN-SECRETO-1234"
 PAGINA = "104729385610234"
 BUENO = {"ok": True, "nombre_fb": "Cine Express Oficial"}
@@ -315,6 +316,82 @@ class PruebasFacebook(unittest.TestCase):
             j = c.post(f"/api/facebook/cuentas/{g['id']}/probar", headers=ORIGEN).get_json()
         self.assertEqual([x["clave"] for x in j["lecturas"]], ["pagina", "publicaciones", "estadisticas"])
         self.assertEqual(j["instagram"]["estado"], "ninguno")
+
+    # ------------------------------------------------------------------ OAuth
+    def test_oauth_inicio_redirige_a_facebook(self):
+        c = self.cliente()
+        g = self.grupo(c)
+        r = c.get(f"/api/facebook/conectar/{g['id']}")
+        self.assertEqual(r.status_code, 302)
+        loc = r.headers["Location"]
+        self.assertTrue(loc.startswith(facebook.OAUTH_DIALOG))
+        q = parse_qs(urlparse(loc).query)
+        self.assertEqual(q["client_id"], ["fb_app_123"])
+        self.assertIn("response_type", q)
+        self.assertIn(facebook.COOKIE, r.headers.get("Set-Cookie", ""))
+
+    def test_oauth_inicio_sin_facebook_en_redes(self):
+        c = self.cliente()
+        g = self.grupo(c, redes=("youtube",))
+        r = c.get(f"/api/facebook/conectar/{g['id']}")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("facebook=error&motivo=sin_facebook", r.headers["Location"])
+
+    def test_oauth_callback_cancelado(self):
+        c = self.cliente()
+        r = c.get("/api/facebook/oauth/callback?error=access_denied")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("facebook=error&motivo=cancelado", r.headers["Location"])
+
+    def test_oauth_callback_una_pagina_conecta_directo(self):
+        c = self.cliente()
+        g = self.grupo(c)
+        ini = c.get(f"/api/facebook/conectar/{g['id']}")
+        state = parse_qs(urlparse(ini.headers["Location"]).query)["state"][0]
+        paginas = [{"id": PAGINA, "name": "Cine Express", "access_token": TOKEN}]
+        with mock.patch.object(facebook, "_canjear", return_value="TOKEN_USUARIO_LARGO"), \
+             mock.patch.object(facebook, "_permisos", return_value=set(facebook.SCOPES_BASICOS)), \
+             mock.patch.object(facebook, "_paginas", return_value=paginas), \
+             mock.patch.object(facebook, "_verificar", return_value=BUENO):
+            r = c.get(f"/api/facebook/oauth/callback?code=CODE123&state={state}")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn(f"facebook=ok&grupo={g['id']}", r.headers["Location"])
+        filas = self.filas()
+        self.assertEqual(len(filas), 1)
+        self.assertEqual(filas[0]["pagina_id"], PAGINA)
+        self.assertEqual(filas[0]["ultimos4"], TOKEN[-4:])
+
+    def test_oauth_callback_varias_paginas_pide_elegir(self):
+        c = self.cliente()
+        g = self.grupo(c)
+        ini = c.get(f"/api/facebook/conectar/{g['id']}")
+        state = parse_qs(urlparse(ini.headers["Location"]).query)["state"][0]
+        paginas = [
+            {"id": "111", "name": "Página Uno", "access_token": TOKEN},
+            {"id": "222", "name": "Página Dos", "access_token": "TOKEN_DOS_5678"},
+        ]
+        with mock.patch.object(facebook, "_canjear", return_value="TOKEN_USUARIO_LARGO"), \
+             mock.patch.object(facebook, "_permisos", return_value=set(facebook.SCOPES_BASICOS)), \
+             mock.patch.object(facebook, "_paginas", return_value=paginas):
+            r = c.get(f"/api/facebook/oauth/callback?code=CODE123&state={state}")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn(f"facebook=elegir&grupo={g['id']}", r.headers["Location"])
+        self.assertIn(facebook.COOKIE_USUARIO, "\n".join(r.headers.get_all("Set-Cookie")))
+
+        # Listar las opciones
+        with mock.patch.object(facebook, "_paginas", return_value=paginas):
+            opc = c.get(f"/api/facebook/oauth/paginas/{g['id']}")
+            self.assertEqual(opc.status_code, 200)
+            self.assertEqual(len(opc.get_json()["paginas"]), 2)
+
+            # Elegir la segunda
+            with mock.patch.object(facebook, "_verificar", return_value={"ok": True, "nombre_fb": "Página Dos"}):
+                post_r = c.post(f"/api/facebook/oauth/elegir/{g['id']}", json={"pagina_id": "222"}, headers=ORIGEN)
+                self.assertEqual(post_r.status_code, 200)
+                self.assertEqual(post_r.get_json()["cuenta"]["pagina_id"], "222")
+                self.assertEqual(post_r.get_json()["cuenta"]["conectado"], True)
+        self.assertEqual(len(self.filas()), 1)
+        self.assertEqual(self.filas()[0]["pagina_id"], "222")
 
 
 REAL_EXPLORAR = facebook._explorar  # la funcion de verdad, antes de que cada prueba la sustituya

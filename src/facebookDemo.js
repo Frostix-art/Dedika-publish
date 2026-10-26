@@ -80,6 +80,19 @@ export function crearMetaDemo() {
       return { cuenta: sinSecreto(c), lecturas: lecturas(t), instagram: publica(grupoId) }
     },
 
+    async conectarOAuth(grupoId) {
+      await espera(300)
+      return this.conectar(grupoId, { nombre: 'Página Demo', pagina_id: '10987654321', token: 'EAAB_DEMO_TOKEN_1234' })
+    },
+
+    async paginasOAuth() {
+      return [{ id: '10987654321', nombre: 'Página Demo' }]
+    },
+
+    async elegirOAuth(grupoId, paginaId) {
+      return this.conectar(grupoId, { nombre: 'Página Demo', pagina_id: paginaId, token: 'EAAB_DEMO_TOKEN_1234' })
+    },
+
     async probar(grupoId) {
       await espera(500)
       const c = cuentas.get(grupoId)

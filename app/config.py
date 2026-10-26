@@ -38,6 +38,9 @@ def cargar():
         # --- YouTube: cliente OAuth propio (el de la app anterior). Si no se ponen, se usan los de Google de arriba.
         "YOUTUBE_CLIENT_ID": _env("YOUTUBE_CLIENT_ID") or _env("GOOGLE_CLIENT_ID"),
         "YOUTUBE_CLIENT_SECRET": _env("YOUTUBE_CLIENT_SECRET") or _env("GOOGLE_CLIENT_SECRET"),
+        # --- Facebook: app propia de Meta para «Conectar con Facebook» (OAuth).
+        "FACEBOOK_APP_ID": _env("FACEBOOK_APP_ID"),
+        "FACEBOOK_APP_SECRET": _env("FACEBOOK_APP_SECRET"),
         "ADMIN_EMAILS": _lista("ADMIN_EMAILS"),
         "REGISTRO_ABIERTO": _si("REGISTRO_ABIERTO", True),    # abierto: cualquier cuenta de Google crea su propia cuenta (rol miembro). Pon false en Railway para cerrarlo a la lista de acceso.
         "CONTACTO_ACCESO": _env("CONTACTO_ACCESO"),            # texto que ve quien no está en la lista (ej. un WhatsApp o correo)

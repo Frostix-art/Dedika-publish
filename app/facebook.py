@@ -1,4 +1,7 @@
-"""Facebook: la pagina de cada grupo. Se conecta con 3 datos: nombre de la pagina, ID de la pagina y token de la pagina.
+"""Facebook: la pagina de cada grupo. Se conecta de dos formas:
+- RECOMENDADA: «Conectar con Facebook» (OAuth). La persona entra a Facebook, autoriza y la app recibe el token de la pagina
+  sola (no se pega nada). Ver la seccion OAuth al final de este archivo.
+- MANUAL (respaldo): nombre de la pagina, ID de la pagina y token de la pagina pegados a mano.
 
 Como funciona:
 - Antes de guardar nada, la app pregunta a Facebook (Graph API) quien es el dueno del token. Si el token no es de esa
@@ -11,11 +14,15 @@ Como funciona:
 """
 import json
 import re
+import secrets
+import time
+from urllib.parse import urlencode
 
 import requests
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, redirect, request
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 
-from . import cifrado, contexto, grupos
+from . import cifrado, config, contexto, grupos
 from .auth import current_user
 from .db import ahora
 
@@ -257,3 +264,227 @@ def _estado_para_gemini(db, grupo):
         return {"estado": contexto.SIN_CONECTAR, "cuenta": None}
     return {"estado": contexto.REAUTORIZAR if f["estado"] == ESTADO_REAUTORIZAR else contexto.CONECTADA,
             "cuenta": "página «%s», ID %s" % (f["nombre"], f["pagina_id"])}
+
+
+
+# --------------------------------------------------------------------------- Conectar con Facebook (OAuth)
+# Flujo: «Conectar con Facebook» -> Facebook (la persona elige que paginas autoriza) -> callback -> token de usuario de larga
+# duracion (60 dias) -> /me/accounts devuelve el token de CADA pagina, y ese token de pagina NO vence mientras el permiso siga
+# vigente. Solo ese token de pagina se guarda (cifrado, en la misma tabla de siempre): publicar, historias, estadisticas e
+# Instagram siguen usandolo igual que con el token pegado a mano. El token de usuario nunca se guarda en la base: si hay que
+# elegir entre varias paginas, vive 10 minutos CIFRADO en una cookie httponly y se borra al elegir.
+OAUTH_DIALOG = "https://www.facebook.com/v26.0/dialog/oauth"
+CALLBACK = "/api/facebook/oauth/callback"
+SCOPES_BASICOS = ("pages_show_list", "pages_manage_posts", "pages_read_engagement")
+SCOPES = ",".join(SCOPES_BASICOS + ("read_insights", "instagram_basic", "instagram_content_publish"))
+COOKIE = "dk_facebook"             # nonce del estado (anti-CSRF)
+COOKIE_USUARIO = "dk_facebook_u"   # token de usuario cifrado, solo mientras se elige la pagina
+ESPERA_ELEGIR = 600                # segundos
+
+MOTIVOS = {
+    "pagina_repetida": "Esa página ya está conectada a otro de tus grupos. Cada grupo necesita su propia página.",
+    "token_malo": "Facebook no aceptó el permiso de esa página. Vuelve a pulsar «Conectar con Facebook» y deja marcada la página.",
+    "facebook_fallo": "Facebook no respondió bien. Inténtalo de nuevo en un momento.",
+}
+
+
+def _app():
+    c = _cfg()
+    return c.get("FACEBOOK_APP_ID") or "", c.get("FACEBOOK_APP_SECRET") or ""
+
+
+def _http(metodo, url, **kw):
+    """Todas las llamadas del login a Facebook pasan por aqui (se sustituye en las pruebas)."""
+    kw.setdefault("timeout", 30)
+    return requests.request(metodo, url, **kw)
+
+
+def _redirect_uri():
+    return (_cfg()["APP_URL"] or request.host_url.rstrip("/")) + CALLBACK
+
+
+def _firmador():
+    return URLSafeTimedSerializer(_cfg()["SECRET_KEY"], salt="facebook-oauth")
+
+
+def _volver(motivo, grupo_id=None, estado="ok"):
+    """Regresa a la app. /?facebook=ok|elegir&grupo=...  o  /?facebook=error&motivo=..."""
+    base = config.ruta_principal(_cfg())
+    destino = base + ("?facebook=error&motivo=" + motivo if motivo else "?facebook=%s&grupo=%s" % (estado, grupo_id or ""))
+    resp = redirect(destino)
+    resp.delete_cookie(COOKIE, path="/api/facebook")
+    if estado != "elegir" or motivo:
+        resp.delete_cookie(COOKIE_USUARIO, path="/api/facebook")
+    return resp
+
+
+def _canjear(code):
+    """Cambia el codigo por un token de usuario de larga duracion. Se sustituye en las pruebas.
+    Nunca pone tokens ni respuestas de Facebook en los mensajes de error."""
+    cid, secreto = _app()
+    r = _http("GET", GRAPH + "/oauth/access_token",
+              params={"client_id": cid, "client_secret": secreto, "redirect_uri": _redirect_uri(), "code": code})
+    corto = (r.json() or {}).get("access_token") if r.status_code == 200 else None
+    if not corto:
+        raise RuntimeError("Facebook rechazo el codigo")
+    r = _http("GET", GRAPH + "/oauth/access_token",
+              params={"grant_type": "fb_exchange_token", "client_id": cid, "client_secret": secreto, "fb_exchange_token": corto})
+    largo = (r.json() or {}).get("access_token") if r.status_code == 200 else None
+    if not largo:
+        raise RuntimeError("Facebook no dio el token de larga duracion")
+    return largo
+
+
+def _permisos(token):
+    """Permisos que la persona dejo concedidos (set), o None si no se pudo leer. Se sustituye en las pruebas."""
+    ok, j, _ = _leer(token, "/me/permissions")
+    if not ok:
+        return None
+    return {p.get("permission") for p in (j.get("data") or []) if isinstance(p, dict) and p.get("status") == "granted"}
+
+
+def _paginas(token):
+    """Paginas que la persona autorizo: [{"id", "name", "access_token"}], o None si Facebook no respondio.
+    Se sustituye en las pruebas."""
+    ok, j, _ = _leer(token, "/me/accounts", fields="id,name,access_token", limit="100")
+    if not ok:
+        return None
+    return [{"id": str(p["id"]), "name": str(p.get("name") or "")[:MAX_NOMBRE], "access_token": p["access_token"]}
+            for p in (j.get("data") or []) if isinstance(p, dict) and p.get("id") and p.get("access_token")]
+
+
+def _guardar_oauth(grupo_id, usuario_id, pagina):
+    """Comprueba la pagina con SU token y la guarda en el grupo. Devuelve None si quedo bien o un codigo de MOTIVOS."""
+    db = _db()
+    otro = db.uno("SELECT x.grupo_id FROM facebook_cuentas x JOIN grupos g ON g.id = x.grupo_id "
+                  "WHERE g.usuario_id = %s AND x.pagina_id = %s AND x.grupo_id <> %s", (usuario_id, pagina["id"], grupo_id))
+    if otro:
+        return "pagina_repetida"
+    v = _verificar(pagina["access_token"], pagina["id"])
+    if not v["ok"]:
+        return "token_malo" if v["token_malo"] else "facebook_fallo"
+    previa = db.uno("SELECT pagina_id, nombre FROM facebook_cuentas WHERE grupo_id = %s", (grupo_id,))
+    nombre = previa["nombre"] if previa and previa["pagina_id"] == pagina["id"] else (_limpiar_nombre(pagina["name"]) or v["nombre_fb"])
+    hora = ahora()
+    token = pagina["access_token"]
+    db.run("DELETE FROM facebook_cuentas WHERE grupo_id = %s", (grupo_id,))
+    db.run("INSERT INTO facebook_cuentas (grupo_id, pagina_id, nombre, nombre_fb, token_enc, ultimos4, estado, conectado, verificado) "
+           "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+           (grupo_id, pagina["id"], nombre, v["nombre_fb"], cifrado.cifrar(_cfg(), token), token[-4:], ESTADO_BUENO, hora, hora))
+    if previa and previa["pagina_id"] != pagina["id"]:
+        quitar_instagram(db, grupo_id)  # el Instagram colgaba de la pagina anterior
+    return None
+
+
+@bp.get("/api/facebook/conectar/<grupo_id>")
+def oauth_inicio(grupo_id):
+    """«Conectar con Facebook»: manda a la persona al dialogo de Facebook."""
+    g = _grupo_mio(grupo_id)
+    if not g:
+        return _volver("grupo_no_existe")
+    if "facebook" not in json.loads(g["redes"]):
+        return _volver("sin_facebook")
+    cid, secreto = _app()
+    if not (cid and secreto):
+        return _volver("facebook_no_configurado")
+    nonce = secrets.token_urlsafe(16)
+    estado = _firmador().dumps({"n": nonce, "g": grupo_id, "u": current_user()["id"]})
+    url = OAUTH_DIALOG + "?" + urlencode({
+        "client_id": cid, "redirect_uri": _redirect_uri(), "state": estado, "response_type": "code",
+        "scope": SCOPES, "auth_type": "rerequest"})  # rerequest: si dijo que no a un permiso, lo vuelve a pedir
+    resp = redirect(url)
+    resp.set_cookie(COOKIE, nonce, max_age=600, httponly=True, secure=request.is_secure, samesite="Lax", path="/api/facebook")
+    return resp
+
+
+@bp.get(CALLBACK)
+def oauth_retorno():
+    if request.args.get("error"):
+        return _volver("cancelado")
+    try:
+        d = _firmador().loads(request.args.get("state", ""), max_age=600)
+    except BadSignature:
+        return _volver("estado_invalido")
+    u = current_user()
+    if (not u or d.get("u") != u["id"] or not request.args.get("code")
+            or not secrets.compare_digest(str(d.get("n")), request.cookies.get(COOKIE, ""))):
+        return _volver("estado_invalido")
+    grupo_id = d["g"]
+    if not _grupo_mio(grupo_id):
+        return _volver("grupo_no_existe")
+    try:
+        token = _canjear(request.args["code"])
+        permisos = _permisos(token)
+        if permisos is not None and not set(SCOPES_BASICOS) <= permisos:
+            return _volver("faltan_permisos")
+        paginas = _paginas(token)
+    except Exception as exc:  # noqa: BLE001
+        print("[facebook] fallo al conectar: %s" % exc.__class__.__name__)  # solo la clase: un mensaje de requests puede traer el token en la URL
+        return _volver("facebook_fallo")
+    if paginas is None:
+        return _volver("facebook_fallo")
+    if not paginas:
+        return _volver("sin_paginas")
+    elegida = paginas[0] if len(paginas) == 1 else None
+    if not elegida:  # si el grupo ya tenia una de estas paginas (reconectar), se queda con ella sin preguntar
+        actual = _db().uno("SELECT pagina_id FROM facebook_cuentas WHERE grupo_id = %s", (grupo_id,))
+        if actual:
+            elegida = next((p for p in paginas if p["id"] == actual["pagina_id"]), None)
+    if elegida:
+        return _volver(_guardar_oauth(grupo_id, u["id"], elegida), grupo_id)
+    resp = _volver(None, grupo_id, estado="elegir")  # varias paginas: la persona elige cual va en este grupo
+    guardado = json.dumps({"u": u["id"], "g": grupo_id, "t": token, "e": int(time.time()) + ESPERA_ELEGIR})
+    resp.set_cookie(COOKIE_USUARIO, cifrado.cifrar(_cfg(), guardado), max_age=ESPERA_ELEGIR, httponly=True,
+                    secure=request.is_secure, samesite="Lax", path="/api/facebook")
+    return resp
+
+
+def _usuario_pendiente(grupo_id):
+    """Token de usuario que dejo el callback en la cookie cifrada para elegir pagina, o None si falta, venció o es de otro."""
+    crudo = request.cookies.get(COOKIE_USUARIO, "")
+    claro = cifrado.descifrar(_cfg(), crudo) if crudo else None
+    try:
+        d = json.loads(claro) if claro else None
+    except ValueError:
+        return None
+    u = current_user()
+    if not isinstance(d, dict) or not u or d.get("u") != u["id"] or d.get("g") != grupo_id or int(d.get("e") or 0) < time.time():
+        return None
+    return d.get("t")
+
+
+@bp.get("/api/facebook/oauth/paginas/<grupo_id>")
+def oauth_paginas(grupo_id):
+    """Las paginas entre las que se puede elegir (solo id y nombre; los tokens no salen del servidor)."""
+    if not _grupo_mio(grupo_id):
+        return _error("Ese grupo no existe.", 404)
+    token = _usuario_pendiente(grupo_id)
+    if not token:
+        return _error("La autorización venció. Vuelve a pulsar «Conectar con Facebook».", 409)
+    paginas = _paginas(token)
+    if paginas is None:
+        return _error(MOTIVOS["facebook_fallo"], 502)
+    return jsonify({"paginas": [{"id": p["id"], "nombre": p["name"]} for p in paginas]})
+
+
+@bp.post("/api/facebook/oauth/elegir/<grupo_id>")
+def oauth_elegir(grupo_id):
+    """Guarda la pagina elegida en el grupo."""
+    if not _grupo_mio(grupo_id):
+        return _error("Ese grupo no existe.", 404)
+    token = _usuario_pendiente(grupo_id)
+    if not token:
+        return _error("La autorización venció. Vuelve a pulsar «Conectar con Facebook».", 409)
+    pagina_id = str((request.get_json(silent=True) or {}).get("pagina_id") or "").strip()
+    paginas = _paginas(token)
+    if paginas is None:
+        return _error(MOTIVOS["facebook_fallo"], 502)
+    elegida = next((p for p in paginas if p["id"] == pagina_id), None)
+    if not elegida:
+        return _error("Esa página no está entre las que autorizaste.", 400)
+    motivo = _guardar_oauth(grupo_id, current_user()["id"], elegida)
+    if motivo:
+        return _error(MOTIVOS[motivo], 502 if motivo == "facebook_fallo" else 409)
+    resp = jsonify({"cuenta": _publica(_db().uno("SELECT * FROM facebook_cuentas WHERE grupo_id = %s", (grupo_id,)), grupo_id)})
+    resp.delete_cookie(COOKIE_USUARIO, path="/api/facebook")
+    return resp

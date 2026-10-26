@@ -45,6 +45,14 @@ function leerRetornoDrive() {
   return { tipo: estado, grupo: p.get('grupo') || null, motivo: p.get('motivo') || null }
 }
 
+// Facebook devuelve al usuario a /?facebook=ok|elegir&grupo=... o /?facebook=error&motivo=...
+function leerRetornoFacebook() {
+  const p = new URLSearchParams(window.location.search)
+  const estado = p.get('facebook')
+  if (estado !== 'ok' && estado !== 'error' && estado !== 'elegir') return null
+  return { tipo: estado, grupo: p.get('grupo') || null, motivo: p.get('motivo') || null }
+}
+
 // Solo en `npm run dev` (entrando con el botón de demo): grupos y cuentas de ejemplo para ver Inicio lleno.
 // Para probar la pantalla sin grupos, entra con /?demo=vacio.
 const muestraPanel = (usuario) => {
@@ -116,7 +124,8 @@ export default function Inicio({ usuario, onSalir }) {
   const [errorCarga, setErrorCarga] = useState(false)
   const [driveRetorno] = useState(leerRetornoDrive) // al volver de Google con la cuenta de Drive conectada
   const [ytRetorno] = useState(leerRetornoYoutube)   // al volver de Google con el canal de YouTube conectado
-  const [vista, setVista] = useState(driveRetorno ? 'drive' : ytRetorno ? 'youtube' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube'
+  const [fbRetorno] = useState(leerRetornoFacebook) // al volver de Facebook
+  const [vista, setVista] = useState(driveRetorno ? 'drive' : ytRetorno ? 'youtube' : fbRetorno ? 'facebook' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube'
   useEffect(() => { try { window.sessionStorage.setItem(CLAVE_VISTA, vista) } catch { /* sin almacenamiento: no se recuerda la vista */ } }, [vista])
   const [gemini, setGemini] = useState({ configurada: false, ultimos4: null })
   const [voz, setVoz] = useState({ configurada: false, ultimos4: null, activa: true })
@@ -138,7 +147,7 @@ export default function Inicio({ usuario, onSalir }) {
   const [cuentasFb, setCuentasFb] = useState(() => (muestraPanel(usuario) ? [cuentaMuestra('m1'), cuentaMuestra('m2', 'reautorizar')] : []))
   const [cuentasIg, setCuentasIg] = useState([])
   const [fbListo, setFbListo] = useState(!!usuario.demo)
-  const [fbAbrir, setFbAbrir] = useState(null)
+  const [fbAbrir, setFbAbrir] = useState(fbRetorno?.grupo || null)
   // YouTube (opcional por grupo): el dueño del canal autoriza con su Google. En demo vive en memoria.
   const ytApi = useMemo(() => (usuario.demo ? crearYoutubeDemo() : youtubeReal), [usuario.demo])
   const [cuentasYt, setCuentasYt] = useState(() => (muestraPanel(usuario) ? [cuentaMuestra('m1'), cuentaMuestra('m3')] : []))
@@ -163,6 +172,10 @@ export default function Inicio({ usuario, onSalir }) {
   useEffect(() => {
     if (ytRetorno) window.history.replaceState(null, '', window.location.pathname) // limpia ?youtube=... de la barra
   }, [ytRetorno])
+
+  useEffect(() => {
+    if (fbRetorno) window.history.replaceState(null, '', window.location.pathname) // limpia ?facebook=... de la barra
+  }, [fbRetorno])
 
   useEffect(() => {
     if (usuario.demo) return
@@ -401,7 +414,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             {vista === 'facebook' && (
               <FacebookConfig grupos={grupos} cuentas={cuentasFb} listo={fbListo && !cargando} onCuentas={setCuentasFb} api={facebookApi}
                 igApi={instagramApi} cuentasIg={cuentasIg} onCuentasIg={setCuentasIg} onRedesInstagram={ponerRedInstagram}
-                abrir={fbAbrir} onVolver={() => setVista('grupos')} />
+                abrir={fbAbrir} aviso={fbRetorno} onVolver={() => setVista('grupos')} />
             )}
             {vista === 'youtube' && (
               <YoutubeConfig grupos={grupos} cuentas={cuentasYt} listo={ytListo && !cargando} onCuentas={setCuentasYt} api={ytApi}

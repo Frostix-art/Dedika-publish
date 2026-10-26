@@ -7,7 +7,60 @@ const BOTON_NEGRO = 'inline-flex h-9 items-center bg-black px-4 text-xs font-sem
 const BOTON_LINEA = 'inline-flex h-9 items-center border border-black px-4 text-xs font-semibold transition hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-40'
 const CAMPO = 'mt-2 h-11 w-full border border-line bg-white px-3 text-sm outline-none transition focus:border-black'
 
-// Formulario de los 3 datos. El token solo vive aquí mientras se escribe: al conectar, el servidor lo cifra y no vuelve nunca.
+const MOTIVOS = {
+  cancelado: 'Cancelaste la autorización en Facebook. Ese grupo sigue sin Facebook.',
+  estado_invalido: 'El enlace de autorización venció. Vuelve a pulsar «Conectar con Facebook».',
+  faltan_permisos: 'Facebook no entregó todos los permisos necesarios. Al autorizar, deja marcadas todas las opciones solicitadas.',
+  sin_paginas: 'Tu cuenta de Facebook no administra ninguna página. Para conectar, crea una página en Facebook o pide que te agreguen como administrador.',
+  sin_facebook: 'Ese grupo no tiene Facebook activado en su configuración.',
+  facebook_no_configurado: 'Faltan las claves de Facebook en Railway (FACEBOOK_APP_ID y FACEBOOK_APP_SECRET).',
+  facebook_fallo: 'Facebook no respondió bien. Inténtalo de nuevo en un momento.',
+  pagina_repetida: 'Esa página ya está conectada a otro de tus grupos. Cada grupo necesita su propia página.',
+  token_malo: 'Facebook no aceptó el permiso de esa página. Vuelve a pulsar «Conectar con Facebook» y deja marcada la página.',
+  grupo_no_existe: 'Ese grupo ya no existe.',
+}
+
+// Selector cuando la persona autoriza varias páginas en Facebook y debe elegir cuál conectar a este grupo.
+function SelectorPagina({ g, paginas, seleccionada, onSeleccionar, onConfirmar, onCancelar, ocupado, cargando }) {
+  return (
+    <div className="max-w-md border border-black p-5">
+      <h3 className="font-semibold text-sm">Elige qué página conectar</h3>
+      <p className="mt-1 text-xs leading-relaxed text-muted">
+        Tu cuenta de Facebook administra varias páginas. Elige cuál corresponde al grupo «{g.nombre}»:
+      </p>
+      {cargando ? (
+        <p className="mt-4 text-xs text-muted">Cargando tus páginas…</p>
+      ) : paginas.length === 0 ? (
+        <p className="mt-4 text-xs text-warn">No encontramos páginas disponibles para este grupo.</p>
+      ) : (
+        <div className="mt-4 max-h-60 space-y-2 overflow-y-auto">
+          {paginas.map((p) => {
+            const activa = seleccionada === p.id
+            return (
+              <label key={p.id} className={`flex cursor-pointer items-center gap-3 border p-3 text-xs transition ${activa ? 'border-black bg-[#fafafa]' : 'border-soft hover:border-black'}`}>
+                <input type="radio" name={`pag-${g.id}`} value={p.id} checked={activa} onChange={() => onSeleccionar(p.id)} />
+                <div className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-black">{p.nombre}</span>
+                  <span className="block text-[11px] text-muted">ID {p.id}</span>
+                </div>
+              </label>
+            )
+          })}
+        </div>
+      )}
+      <div className="mt-5 flex items-center gap-3">
+        <button type="button" onClick={onConfirmar} disabled={!seleccionada || ocupado || cargando} className={BOTON_NEGRO}>
+          {ocupado ? 'Conectando…' : 'Conectar página elegida'}
+        </button>
+        <button type="button" onClick={onCancelar} disabled={ocupado} className="text-xs text-muted underline hover:text-black">
+          Cancelar
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// Formulario de los 3 datos manuales (respaldo si se quiere pegar el token a mano).
 function Formulario({ inicial, onConectar, onCancelar }) {
   const [nombre, setNombre] = useState(inicial?.nombre || '')
   const [paginaId, setPaginaId] = useState(inicial?.pagina_id || '')
@@ -170,8 +223,16 @@ function BloqueInstagram({ cuentaIg, deteccion, ocupado, onAgregar, onDejar, onQ
 }
 
 // Pantalla de configuración de Facebook: una página por grupo. Se abre desde el "+" de Facebook de cada grupo.
-export default function FacebookConfig({ grupos, cuentas, listo, onCuentas, api, abrir, onVolver, igApi, cuentasIg = [], onCuentasIg = () => {}, onRedesInstagram = () => {} }) {
+export default function FacebookConfig({
+  grupos, cuentas, listo, onCuentas, api, abrir, aviso, onVolver,
+  igApi, cuentasIg = [], onCuentasIg = () => {}, onRedesInstagram = () => {},
+}) {
   const [editando, setEditando] = useState(null)   // grupoId cuyo formulario está abierto aunque ya tenga cuenta
+  const [modoManual, setModoManual] = useState({}) // grupoId -> boolean si eligió el formulario manual
+  const [grupoElegir, setGrupoElegir] = useState(aviso?.tipo === 'elegir' ? aviso.grupo : null)
+  const [paginasDisponibles, setPaginasDisponibles] = useState([])
+  const [cargandoPaginas, setCargandoPaginas] = useState(false)
+  const [paginaSeleccionada, setPaginaSeleccionada] = useState('')
   const [ocupado, setOcupado] = useState(null)
   const [ocupadoIg, setOcupadoIg] = useState(null)
   const [confirmar, setConfirmar] = useState(null)
@@ -188,10 +249,67 @@ export default function FacebookConfig({ grupos, cuentas, listo, onCuentas, api,
     document.getElementById(`fb-${abrir}`)?.scrollIntoView({ block: 'start' })
   }, [abrir, listo])
 
+  // Si volvemos de OAuth con un aviso (?facebook=ok | elegir | error)
+  useEffect(() => {
+    if (!aviso) return
+    if (aviso.tipo === 'ok') {
+      const g = grupos.find((x) => x.id === aviso.grupo)
+      setMensaje({ tipo: 'ok', texto: `Facebook conectado${g ? ` al grupo «${g.nombre}»` : ''}.` })
+      api.cuentas().then(onCuentas).catch(() => {})
+    } else if (aviso.tipo === 'elegir') {
+      setGrupoElegir(aviso.grupo)
+    } else if (aviso.tipo === 'error') {
+      setMensaje({ tipo: 'error', texto: MOTIVOS[aviso.motivo] || MOTIVOS.facebook_fallo })
+    }
+  }, [aviso, grupos, api, onCuentas])
+
+  // Carga las páginas autorizadas cuando hay que elegir entre varias
+  useEffect(() => {
+    if (!grupoElegir) return
+    setCargandoPaginas(true)
+    api.paginasOAuth(grupoElegir)
+      .then((p) => {
+        const pags = p || []
+        setPaginasDisponibles(pags)
+        if (pags.length > 0) setPaginaSeleccionada(pags[0].id)
+      })
+      .catch((err) => {
+        setMensaje({ tipo: 'error', texto: err.message || 'No se pudieron cargar las páginas.' })
+        setGrupoElegir(null)
+      })
+      .finally(() => { if (sigue.current) setCargandoPaginas(false) })
+  }, [grupoElegir, api])
+
   // Instagram cuelga de la página: si la página se desconecta o cambia, el servidor se lo lleva. Aquí solo se refleja en pantalla.
   function soltarInstagram(gid) {
     onCuentasIg((prev) => prev.filter((x) => x.grupo_id !== gid))
     onRedesInstagram(gid, false)
+  }
+
+  async function conectarOAuth(g) {
+    setOcupado(g.id); setMensaje(null)
+    try {
+      const c = await api.conectarOAuth(g.id) // en Railway navega a Facebook
+      if (c?.cuenta) { // modo demo
+        onCuentas((prev) => [...prev.filter((x) => x.grupo_id !== g.id), c.cuenta])
+        setMensaje({ tipo: 'ok', texto: `Facebook conectado al grupo «${g.nombre}».` })
+      }
+    } catch (e) {
+      setMensaje({ tipo: 'error', texto: e.message || 'No se pudo iniciar la conexión con Facebook.' })
+    } finally { if (sigue.current) setOcupado(null) }
+  }
+
+  async function confirmarEleccion(g) {
+    if (!paginaSeleccionada) return
+    setOcupado(g.id); setMensaje(null)
+    try {
+      const r = await api.elegirOAuth(g.id, paginaSeleccionada)
+      onCuentas((prev) => [...prev.filter((x) => x.grupo_id !== g.id), r.cuenta])
+      setGrupoElegir(null)
+      setMensaje({ tipo: 'ok', texto: `Facebook conectado al grupo «${g.nombre}».` })
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: err.message || 'No se pudo conectar la página elegida.' })
+    } finally { if (sigue.current) setOcupado(null) }
   }
 
   async function conectar(g, datos) {
@@ -201,6 +319,7 @@ export default function FacebookConfig({ grupos, cuentas, listo, onCuentas, api,
     if (previa && previa.pagina_id !== r.cuenta.pagina_id && cuentaIgDe(g.id)) soltarInstagram(g.id) // el Instagram era de la página anterior
     setHallazgos((h) => ({ ...h, [g.id]: { lecturas: r.lecturas, instagram: r.instagram } }))
     setEditando(null)
+    setModoManual((m) => ({ ...m, [g.id]: false }))
     const fallan = (r.lecturas || []).filter((l) => !l.ok).map((l) => l.nombre.toLowerCase())
     setMensaje({ tipo: 'ok', texto: `Facebook conectado al grupo «${g.nombre}». El token quedó guardado cifrado.`
       + (fallan.length ? ` Quedó conectado, pero esto no respondió: ${fallan.join(', ')}.` : '') })
@@ -229,6 +348,7 @@ export default function FacebookConfig({ grupos, cuentas, listo, onCuentas, api,
       soltarInstagram(g.id)
       setHallazgos((h) => { const { [g.id]: _quitado, ...resto } = h; return resto })
       setEditando(null)
+      setModoManual((m) => ({ ...m, [g.id]: false }))
       setMensaje({ tipo: 'ok', texto: `Facebook desconectado de «${g.nombre}». Se borró el token guardado${cuentaIgDe(g.id) ? ' y también se quitó su Instagram' : ''}; en Facebook no se tocó nada.` })
     } catch (e) {
       setMensaje({ tipo: 'error', texto: e.message || 'No se pudo desconectar.' })
@@ -291,6 +411,9 @@ export default function FacebookConfig({ grupos, cuentas, listo, onCuentas, api,
           const reautorizar = c?.estado === 'reautorizar'
           const formulario = !c || editando === g.id
           const trabajando = ocupado === g.id
+          const eligiendo = grupoElegir === g.id
+          const esManual = !!modoManual[g.id]
+
           return (
             <section key={g.id} id={`fb-${g.id}`} aria-label={`Facebook de ${g.nombre}`} className="scroll-mt-6 py-8 first:pt-0">
               <h2 className="break-words text-4xl font-medium tracking-tight">{g.nombre}</h2>
@@ -311,8 +434,53 @@ export default function FacebookConfig({ grupos, cuentas, listo, onCuentas, api,
 
                 {formulario ? (
                   <div className="min-w-0 flex-1 basis-80">
-                    {c && <p className="mb-5 max-w-md text-xs leading-relaxed text-muted">Escribe los datos otra vez. El token anterior se reemplaza solo si Facebook acepta el nuevo.</p>}
-                    <Formulario key={`${g.id}-${editando === g.id}`} inicial={c} onConectar={(d) => conectar(g, d)} onCancelar={c ? () => setEditando(null) : null} />
+                    {eligiendo ? (
+                      <SelectorPagina
+                        g={g}
+                        paginas={paginasDisponibles}
+                        seleccionada={paginaSeleccionada}
+                        onSeleccionar={setPaginaSeleccionada}
+                        onConfirmar={() => confirmarEleccion(g)}
+                        onCancelar={() => setGrupoElegir(null)}
+                        ocupado={trabajando}
+                        cargando={cargandoPaginas}
+                      />
+                    ) : esManual ? (
+                      <div>
+                        <div className="mb-4">
+                          <button type="button" onClick={() => setModoManual((m) => ({ ...m, [g.id]: false }))}
+                            className="text-xs text-muted underline underline-offset-4 hover:text-black">
+                            ← Volver a «Conectar con Facebook» (automático)
+                          </button>
+                        </div>
+                        {c && <p className="mb-5 max-w-md text-xs leading-relaxed text-muted">Escribe los datos otra vez. El token anterior se reemplaza solo si Facebook acepta el nuevo.</p>}
+                        <Formulario key={`${g.id}-${editando === g.id}`} inicial={c} onConectar={(d) => conectar(g, d)} onCancelar={c ? () => { setEditando(null); setModoManual((m) => ({ ...m, [g.id]: false })) } : null} />
+                      </div>
+                    ) : (
+                      <div className="max-w-md">
+                        <p className="text-xs leading-relaxed text-muted">
+                          Conéctate con tu cuenta de Facebook para vincular la página de este grupo automáticamente, sin tener que generar ni pegar tokens manualmente.
+                        </p>
+                        <div className="mt-5 flex flex-wrap items-center gap-3">
+                          <button type="button" onClick={() => conectarOAuth(g)} disabled={trabajando}
+                            className="inline-flex h-11 items-center gap-2.5 bg-[#1877f2] px-5 text-xs font-semibold tracking-wide text-white transition hover:bg-[#166fe5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1877f2] disabled:opacity-40">
+                            <IconoFacebook size={20} />
+                            <span>{trabajando ? 'Abriendo Facebook…' : 'Conectar con Facebook'}</span>
+                          </button>
+                          {editando === g.id && (
+                            <button type="button" onClick={() => setEditando(null)} className="h-9 px-3 text-xs text-muted underline hover:text-black">
+                              Cancelar
+                            </button>
+                          )}
+                        </div>
+                        <div className="mt-6 border-t border-soft pt-4">
+                          <button type="button" onClick={() => setModoManual((m) => ({ ...m, [g.id]: true }))}
+                            className="text-xs text-muted underline underline-offset-4 hover:text-black">
+                            ¿Prefieres pegar el ID y token manualmente?
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="min-w-0 flex-1 basis-80">
@@ -321,7 +489,7 @@ export default function FacebookConfig({ grupos, cuentas, listo, onCuentas, api,
                       <span className={`font-medium ${reautorizar ? 'text-warn' : 'text-ok'}`}>{reautorizar ? 'Hay que volver a conectar' : 'Conectado'}</span>
                     </p>
                     {reautorizar && (
-                      <p className="mt-2 max-w-md text-xs leading-relaxed text-warn">Facebook ya no acepta el token de esta página. Genera uno nuevo y pégalo con «Cambiar datos».</p>
+                      <p className="mt-2 max-w-md text-xs leading-relaxed text-warn">Facebook ya no acepta el token de esta página. Vuelve a pulsar «Conectar con Facebook» para renovarlo.</p>
                     )}
                     <dl className="mt-4 space-y-1.5 text-xs text-muted">
                       <div className="flex gap-2"><dt>Página en Facebook:</dt><dd className="text-black">{c.nombre_fb || c.nombre}</dd></div>
@@ -330,7 +498,13 @@ export default function FacebookConfig({ grupos, cuentas, listo, onCuentas, api,
                     </dl>
 
                     <div className="mt-6 flex flex-wrap items-center gap-2">
-                      <button type="button" onClick={() => setEditando(g.id)} className={reautorizar ? BOTON_NEGRO : BOTON_LINEA}>Cambiar datos</button>
+                      <button type="button" onClick={() => conectarOAuth(g)} disabled={trabajando}
+                        className={reautorizar ? BOTON_NEGRO : BOTON_LINEA}>
+                        {trabajando ? 'Abriendo…' : reautorizar ? 'Reconectar con Facebook' : 'Reconectar'}
+                      </button>
+                      <button type="button" onClick={() => setEditando(g.id)} className={BOTON_LINEA}>
+                        Cambiar datos
+                      </button>
                       <button type="button" onClick={() => probar(g)} disabled={trabajando} className={BOTON_LINEA}>{trabajando ? 'Comprobando…' : 'Probar'}</button>
                       {confirmar === g.id ? (
                         <span className="flex flex-wrap items-center gap-3 pl-2 text-xs">

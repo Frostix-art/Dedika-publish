@@ -198,3 +198,22 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Inicio.jsx: en modo publicador el bloque inferior del menu (usuario + Configuracion) lleva lg:pb-16 para que no lo tape el pie legal.
 
 - Login: cada entrada nueva abre Inicio. Login.jsx borra las claves dk_vista:* de sessionStorage al pulsar Google, e Inicio.jsx borra la vista guardada al Salir. F5 sigue conservando la vista de la pestana.
+
+
+## 2026-10-26 (sesion 6) - Revision previa al envio (solo lectura, no se cambio nada en el portal)
+- Video real ya cargado en Production > App review: 2026-10-26 07-41-38.mp4 (el provisional ya no esta).
+- Sandbox: scopes user.info.basic, video.publish, video.upload; target user charlasimposibles1; Direct Post activado; Redirect URI .../api/tiktok/oauth/callback. OK.
+- Production: Login Kit + Content Posting API (Direct Post activado) con los mismos 3 scopes MAS user.info.stats y video.list agregados a mano. DESCUADRE: esos 2 no estan en Sandbox, no se usan en la app y no salen en el guion del video. TikTok pide quitar lo que no se demuestra.
+- Descripcion de uso (656/1000) DESACTUALIZADA: habla solo de video.upload / borrador. No menciona video.publish (Direct Post), privacidad, ajustes de interaccion ni contenido comercial. Hay que reescribirla.
+- PENDIENTE antes de Submit for review: (1) quitar user.info.stats y video.list en Production > Scopes; (2) reescribir la descripcion para Direct Post + video.publish; (3) confirmar que la Web URL de App details sea https://dedika-app.up.railway.app/ ; (4) ver el video completo y confirmar tomas; (5) regenerar client secret Sandbox; (6) quitar RAIZ_ES_PUBLICADOR de Railway tras enviar.
+
+- 2026-10-26 (sesion 6, cont.): HECHO en Production > Scopes: quitados user.info.stats y video.list, guardado ("Saved"). Production y Sandbox quedan con los mismos 3 scopes (user.info.basic, video.publish, video.upload). Por error se abrio el dialogo "Submit for review" y se CANCELO: NO se envio nada. Sigue pendiente reescribir la descripcion de uso (Direct Post / video.publish), confirmar Web URL, ver el video, regenerar client secret.
+
+
+## 2026-10-26 (cierre del dia)
+- TikTok Production: descripcion de uso reescrita (790/1000, Login Kit + Direct Post + video.publish) y guardada; Web URL confirmada (https://dedika-app.up.railway.app/); scopes user.info.basic, video.publish, video.upload; video 2026-10-26 07-41-38.mp4 cargado. Segun Francisco, client secret del Sandbox regenerado y envio a revision hecho (no verificado por Claude en el portal).
+- Railway: se quito la variable RAIZ_ES_PUBLICADOR (la principal vuelve a ser la raiz). El deploy que disparo esa baja fallo en "Build image" con "No start command detected" (Railpack no leyo startCommand de railway.json).
+- Arreglo: Procfile en la raiz con el mismo comando gunicorn (commit 5572792, subido a main). Respaldo si vuelve a pasar: variable RAILPACK_START_CMD con ese comando.
+- Verificado tras el deploy: / responde 200 (SPA "Dedika"), /healthz 200, /terminos 200. No se pudo confirmar desde fuera que vista muestra la raiz (la pagina se arma con JS); Francisco indico que todo quedo en orden.
+- ffmpeg al recomprimir videos de TikTok: sigue SIN diagnosticar. El commit 834ee77 ya muestra codigo de salida y ultimas lineas del error. SIGUE: reintentar un video (ej. "Chimichangas de cerdo") y leer el mensaje (-9/137 = memoria, "No space left" = disco, otro = formato/comando). TIKTOK_MAX_MB=0 evita recomprimir pero vuelve el limite de 100 MB.
+- Pendiente de la sesion anterior: idea de "mejor video de cada plataforma" para la barra.
