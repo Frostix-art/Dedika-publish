@@ -59,6 +59,34 @@ class PruebasAuth(unittest.TestCase):
         self.assertFalse(j["google_listo"])
         self.assertEqual(j["faltan"], ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"])
 
+    def _viaje(self, c, volver, datos, **extra_callback):
+        r = c.get("/api/auth/google/start", query_string={"volver": volver} if volver else {})
+        state = parse_qs(urlparse(r.headers["Location"]).query)["state"][0]
+        with mock.patch.object(auth, "_intercambiar_codigo", return_value={"id_token": "t"}), \
+             mock.patch.object(auth, "_verificar_id_token", return_value=datos):
+            return c.get("/api/auth/google/callback", query_string={"code": "abc", "state": state, **extra_callback})
+
+    def test_login_desde_publicador_regresa_a_publicador(self):
+        c = self.crear()
+        r = self._viaje(c, "/publicador", info("s1", "ana@gmail.com"))
+        self.assertEqual(r.headers["Location"], "/publicador?entrado=1")
+        self.assertEqual(c.get("/api/auth/me").get_json()["usuario"]["email"], "ana@gmail.com")
+
+    def test_el_destino_solo_puede_ser_publicador(self):
+        c = self.crear()
+        for malo in ("https://malo.example/", "//malo.example", "/otra-ruta", "/publicador/../x"):
+            self.assertEqual(self._viaje(self.crear_misma_db(), malo, info("s9", "x@gmail.com")).headers["Location"], "/")
+
+    def test_error_desde_publicador_regresa_a_publicador(self):
+        c = self.crear(REGISTRO_ABIERTO=False, ADMIN_EMAILS={"jefe@gmail.com"})
+        r = self._viaje(c, "/publicador", info("s2", "otro@gmail.com"))
+        self.assertTrue(r.headers["Location"].startswith("/publicador?error=sin_acceso"))
+
+    def test_registro_abierto_crea_miembros_nuevos(self):
+        c = self.crear(REGISTRO_ABIERTO=True, ADMIN_EMAILS={"jefe@gmail.com"})
+        self.entrar(c, info("s3", "creador@gmail.com", "Creador"))
+        self.assertEqual(c.get("/api/auth/me").get_json()["usuario"]["rol"], "miembro")
+
     def test_primera_entrada_crea_cuenta_admin_y_sesion(self):
         c = self.crear()
         r = self.entrar(c, info("s1", "Ana@Gmail.com", "Ana"))

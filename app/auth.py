@@ -4,11 +4,11 @@ La primera vez que alguien entra con Google se crea su cuenta. Despues entra dir
 Sesiones: cookie con un token al azar; en la base solo se guarda su huella (SHA-256).
 
 Reglas de acceso:
-- Solo entran los administradores y los correos de la LISTA DE ACCESO (tabla correos_autorizados), que maneja el administrador desde
-  Configuracion. Quien entra con Google sin estar en la lista no recibe cuenta: queda anotado como solicitud (con su correo ya
+- Con REGISTRO_ABIERTO=false solo entran los administradores y los correos de la LISTA DE ACCESO (tabla correos_autorizados), que maneja
+  el administrador desde Configuracion. Quien entra sin estar en la lista no recibe cuenta: queda anotado como solicitud (con su correo ya
   verificado por Google) y ve una pagina que le explica como pedir acceso.
 - ADMIN_EMAILS           -> esos correos son administradores. Si no se define, el primer usuario lo es.
-- REGISTRO_ABIERTO=true  -> (solo pruebas o emergencia) cualquier cuenta de Google entra. Por defecto es false.
+- REGISTRO_ABIERTO=true  -> (por defecto) cualquier cuenta de Google crea su propia cuenta con rol miembro. Con false, solo entra la lista de acceso.
 - CONTACTO_ACCESO        -> texto opcional que ve quien no esta en la lista (un WhatsApp, un correo...).
 """
 import hashlib

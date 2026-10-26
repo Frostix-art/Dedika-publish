@@ -39,7 +39,7 @@ def cargar():
         "YOUTUBE_CLIENT_ID": _env("YOUTUBE_CLIENT_ID") or _env("GOOGLE_CLIENT_ID"),
         "YOUTUBE_CLIENT_SECRET": _env("YOUTUBE_CLIENT_SECRET") or _env("GOOGLE_CLIENT_SECRET"),
         "ADMIN_EMAILS": _lista("ADMIN_EMAILS"),
-        "REGISTRO_ABIERTO": _si("REGISTRO_ABIERTO", False),   # solo para pruebas/emergencias: lo normal es la lista de acceso
+        "REGISTRO_ABIERTO": _si("REGISTRO_ABIERTO", True),    # abierto: cualquier cuenta de Google crea su propia cuenta (rol miembro). Pon false en Railway para cerrarlo a la lista de acceso.
         "CONTACTO_ACCESO": _env("CONTACTO_ACCESO"),            # texto que ve quien no está en la lista (ej. un WhatsApp o correo)
         "SESION_DIAS": int(_env("SESION_DIAS", "30") or 30),
         # --- Paso 2: claves guardadas cifradas (API key de Gemini del usuario). Opcional: si falta, se deriva de SECRET_KEY.

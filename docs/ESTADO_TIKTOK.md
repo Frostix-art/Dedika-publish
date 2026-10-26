@@ -146,3 +146,8 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Boton 'Entrar como demo' solo en desarrollo tambien en /publicador.
 - Terminos ES/EN: 'plataforma web independiente para que cada creador...' en sus propias redes.
 - NO se cambio la politica real de acceso (variable REGISTRO_ABIERTO / lista de correos en Railway): sigue como estaba.
+
+## 2026-10-26 - Registro abierto
+- REGISTRO_ABIERTO ahora es true por defecto en app/config.py: cualquier cuenta de Google crea su cuenta (rol miembro). Para cerrarlo: variable REGISTRO_ABIERTO=false en Railway. OJO: si Railway ya tiene REGISTRO_ABIERTO=false definida, esa variable gana; hay que borrarla o ponerla en true.
+- Aislamiento revisado: grupos, Drive, Facebook, YouTube y planes filtran por usuario; TikTok oficial usa cookie aleatoria por visitante.
+- Tests nuevos en tests/test_auth.py (regreso a /publicador, destino en lista cerrada, errores, registro abierto). Suite: 405 tests, 1 falla previa (test_video_mas_pesado...).
