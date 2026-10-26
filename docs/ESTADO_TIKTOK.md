@@ -177,3 +177,11 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - OJO: tras iniciar sesion en la app principal el callback regresa a '/', que durante este periodo tambien va a /publicador.
 - REVERTIR despues de grabar/aprobar: poner RAIZ_A_PUBLICADOR=false en Railway (o cambiar el default a False en app/config.py y subir) y quitar tests/test_raiz.py si ya no hace falta. La principal ya muestra el aviso de autorizacion pendiente de TikTok a cuentas nuevas.
 - Pruebas: 405 + 3 nuevas (tests/test_raiz.py); la unica que falla es la previa test_video_mas_pesado...
+
+## 2026-10-26 - Intercambio real de rutas para el demo (RAIZ_ES_PUBLICADOR)
+- Reemplaza la redireccion anterior (RAIZ_A_PUBLICADOR, ya eliminada). Apagado por defecto: sin la variable no cambia nada.
+- Con RAIZ_ES_PUBLICADOR=true en Railway: '/' muestra el publicador (la URL que coincide con la Web URL del portal de TikTok) y la app principal pasa a '/publicador'. Sin redireccion: la barra del navegador queda en la raiz.
+- Servidor: ayudantes ruta_publicador/ruta_principal en app/config.py; auth.py (candado de solo lectura, regreso tras Google y TikTok) y tiktok_oficial.py usan la misma regla. Pagina: src/modoPublicador.js decide el modo (meta dk-raiz inyectada en index.html).
+- Pruebas: 413 en total (8 nuevas en tests/test_raiz.py, incl. candado); unica falla la previa test_video_mas_pesado... Build OK.
+- No probado en navegador todavia. SIGUE: desplegar, poner RAIZ_ES_PUBLICADOR=true en Railway, verificar en pantalla que '/' muestra el publicador, y entonces el paso de Connect real con TikTok.
+- REVERTIR despues de grabar/aprobar: borrar RAIZ_ES_PUBLICADOR en Railway (o ponerla en false).

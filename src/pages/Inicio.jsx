@@ -58,7 +58,7 @@ const GRUPOS_MUESTRA = [
 const cuentaMuestra = (grupo, estado = 'conectado') => ({ grupo_id: grupo, conectado: true, estado })
 
 // /publicador = la app en solo lectura (candado en App.jsx): ahí aparece Publicar en el menú.
-const EN_PUBLICADOR = /^\/publicador(\/|$)/.test(window.location.pathname)
+import { ES_PUBLICADOR as EN_PUBLICADOR } from '../modoPublicador.js'
 
 // Al recargar la página la app se queda en la vista donde estabas (por pestaña). Solo se restauran las vistas que se pueden
 // abrir sin contexto previo; facebook/youtube/tiktok/crear dependen de un grupo elegido y vuelven a Inicio.

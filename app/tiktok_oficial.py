@@ -18,6 +18,8 @@ import requests
 from flask import Blueprint, current_app, jsonify, redirect, request
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
+from . import config
+
 bp = Blueprint("tiktok_oficial", __name__)
 
 AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/"
@@ -58,7 +60,7 @@ def _firmador():
 
 
 def _volver(motivo=None):
-    resp = redirect("/publicador?tiktok=" + (motivo or "ok"))
+    resp = redirect(config.ruta_publicador(current_app.config["DK"]) + "?tiktok=" + (motivo or "ok"))
     resp.delete_cookie(COOKIE_ESTADO, path="/api/tiktok/oauth")
     return resp
 

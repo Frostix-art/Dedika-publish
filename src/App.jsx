@@ -3,14 +3,14 @@ import { leerSesion } from './api.js'
 import Login from './pages/Login.jsx'
 import Bienvenida from './pages/Bienvenida.jsx'
 import Inicio from './pages/Inicio.jsx'
+import { ES_PUBLICADOR, RUTA_PUBLICADOR } from './modoPublicador.js'
 
 // Solo existe al correr `npm run dev`; en la versión compilada (Railway) MODE es 'production' y se elimina.
 const USUARIO_DEMO = { id: 'demo', email: 'demo@dedika.local', nombre: 'Usuario Demo', foto: null, rol: 'admin', demo: true }
 const CLAVE_VISTO = 'dk_bienvenida_vista'
 
 // /publicador = la misma app en modo demo: todo vive en memoria, no pide sesión y NO puede llamar a la API real.
-const ES_PUBLICADOR = /^\/publicador(\/|$)/.test(window.location.pathname)
-
+// (ES_PUBLICADOR sale de modoPublicador.js: normalmente /publicador; "/" mientras el servidor tenga RAIZ_ES_PUBLICADOR.)
 if (ES_PUBLICADOR) {
   // Candado duro: aunque la persona tenga su sesión real abierta en este navegador, cualquier llamada a /api/* se rechaza
   // antes de salir. Así nada real se crea, se publica ni se borra desde esta ruta, pase lo que pase en las pantallas.
@@ -53,7 +53,7 @@ function leerEntrada() {
   try {
     if (new URLSearchParams(window.location.search).get('entrado') === '1') {
       sessionStorage.setItem(CLAVE_PUB, '1')
-      window.history.replaceState({}, '', '/publicador')
+      window.history.replaceState({}, '', RUTA_PUBLICADOR)
     }
     return sessionStorage.getItem(CLAVE_PUB) === '1'
   } catch { return false }
@@ -66,8 +66,8 @@ function Publicador() {
   const [entrado, setEntrado] = useState(leerEntrada)
   useEffect(() => { leerSesion().then(setUsuario).catch(() => setUsuario(null)) }, [])
   if (usuario === undefined) return <div className="min-h-screen" />
-  if (!usuario || !entrado) return <Login destino="/publicador" onDemo={import.meta.env.MODE === 'development' ? () => { setUsuario(USUARIO_DEMO); setEntrado(true) } : null} />
-  return <Inicio usuario={usuario} onSalir={() => { borrarEntrada(); window.location.href = '/publicador' }} />
+  if (!usuario || !entrado) return <Login destino="publicador" onDemo={import.meta.env.MODE === 'development' ? () => { setUsuario(USUARIO_DEMO); setEntrado(true) } : null} />
+  return <Inicio usuario={usuario} onSalir={() => { borrarEntrada(); window.location.href = RUTA_PUBLICADOR }} />
 }
 
 // Orden: 1) Iniciar sesión  2) Bienvenida (botón Siguiente)  3) Inicio.

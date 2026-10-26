@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check } from 'lucide-react'
 import CampoSecreto from '../components/CampoSecreto.jsx'
+import { ES_PUBLICADOR } from '../modoPublicador.js'
 import { TikTok as IconoTiktok } from '../components/Iconos.jsx'
 import { prepararFoto } from '../foto.js'
 
@@ -67,7 +68,7 @@ function Formulario({ id, onConectar, onCancelar }) {
 // Cuentas nuevas: mientras TikTok no autorice la app para publicar, no se pide ninguna API key; se explica el motivo.
 // En /publicador (la página que ve el revisor de TikTok) se indica dónde sí funciona el login oficial.
 function AvisoTiktok({ id }) {
-  const enPublicador = /^\/publicador(\/|$)/.test(window.location.pathname)
+  const enPublicador = ES_PUBLICADOR
   return (
     <div id={id} tabIndex={-1} role="status" className="max-w-md border border-soft px-4 py-4 outline-none">
       <p className="text-sm font-semibold">Publicar en TikTok estará disponible pronto</p>

@@ -1,7 +1,7 @@
 """Dedika Web: aplicacion Flask (API) que ademas sirve la pagina compilada (static_dist)."""
 from pathlib import Path
 
-from flask import Flask, jsonify, redirect, send_from_directory
+from flask import Flask, Response, jsonify, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import acceso, ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, grupos, instagram, legal, planes, publicados, recordatorios, tiktok, tiktok_oficial, tiktok_publicar, voz, youtube, youtube_publicar
@@ -74,8 +74,6 @@ def create_app(extra=None, db=None):
     @app.get("/", defaults={"ruta": ""})
     @app.get("/<path:ruta>")
     def pagina(ruta):
-        if not ruta and app.config["DK"].get("RAIZ_A_PUBLICADOR"):   # TEMPORAL: demo de TikTok (solo la raiz exacta)
-            return redirect("/publicador", code=302)
         if ruta.startswith("api/"):
             return jsonify({"error": "No existe."}), 404
         if not (DIST / "index.html").is_file():
@@ -85,7 +83,13 @@ def create_app(extra=None, db=None):
             if ruta.startswith("assets/"):
                 resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
             return resp
-        resp = send_from_directory(DIST, "index.html")  # rutas de la pagina (React Router)
+        if app.config["DK"].get("RAIZ_ES_PUBLICADOR"):
+            # TEMPORAL: avisa a la pagina que "/" es el publicador y "/publicador" la app principal (una etiqueta meta: la CSP
+            # no deja scripts en linea). La pagina decide su modo con eso; el servidor aplica el candado con la misma regla.
+            html = (DIST / "index.html").read_text(encoding="utf-8").replace("</head>", '<meta name="dk-raiz" content="publicador"></head>', 1)
+            resp = Response(html, mimetype="text/html")
+        else:
+            resp = send_from_directory(DIST, "index.html")  # rutas de la pagina (React Router)
         resp.headers["Cache-Control"] = "no-cache"
         return resp
 

@@ -54,10 +54,20 @@ def cargar():
         "TIKTOK_SANDBOX_CLIENT_KEY": _env("TIKTOK_SANDBOX_CLIENT_KEY"),
         "TIKTOK_SANDBOX_CLIENT_SECRET": _env("TIKTOK_SANDBOX_CLIENT_SECRET"),
         "PUBLICADOR": _si("PUBLICADOR_ACTIVO", True),
-        # TEMPORAL (grabacion del demo de TikTok): la raiz "/" lleva a /publicador. Para regresar: poner False aqui o
-        # RAIZ_A_PUBLICADOR=false en Railway.
-        "RAIZ_A_PUBLICADOR": _si("RAIZ_A_PUBLICADOR", True),
+        # TEMPORAL (grabacion del demo de TikTok): intercambia las rutas. Con RAIZ_ES_PUBLICADOR=true en Railway, la pagina del
+        # publicador (demo) se sirve en "/" y la app principal en "/publicador". Apagada por defecto: sin la variable no cambia nada.
+        "RAIZ_ES_PUBLICADOR": _si("RAIZ_ES_PUBLICADOR", False),
     }
+
+
+def ruta_publicador(cfg):
+    """Donde vive la pagina del publicador (demo): '/publicador', o '/' mientras RAIZ_ES_PUBLICADOR este activa."""
+    return "/" if cfg.get("RAIZ_ES_PUBLICADOR") else "/publicador"
+
+
+def ruta_principal(cfg):
+    """Donde vive la app principal: '/', o '/publicador' mientras RAIZ_ES_PUBLICADOR este activa."""
+    return "/publicador" if cfg.get("RAIZ_ES_PUBLICADOR") else "/"
 
 
 def faltantes(cfg):
