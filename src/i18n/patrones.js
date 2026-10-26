@@ -1,0 +1,47 @@
+// Frases con datos variables (nombres, números). Se prueban en orden; la primera que coincide gana.
+// `$1`, `$2`… son los grupos capturados por la expresión regular.
+const P = (re, en) => [re, en]
+export const PATRONES = [
+  P(/^Notificaciones: (\d+) sin leer$/, 'Notifications: $1 unread'),
+  P(/^Subiendo (\d+) de (\d+) · (\d+)%$/, 'Uploading $1 of $2 · $3%'),
+  P(/^Subiendo (\d+) de (\d+)$/, 'Uploading $1 of $2'),
+  P(/^(\d+) subidas? no se pudo(?:ieron)? completar$/, '$1 upload(s) could not be completed'),
+  P(/^(\d+) archivos? ya en Drive$/, '$1 file(s) already in Drive'),
+  P(/^Faltan (\d+) grupos por conectar su Drive\.$/, '$1 groups still need their Drive connected.'),
+  P(/^Drive de (.+)$/, "$1's Drive"),
+  P(/^Facebook de (.+)$/, "$1's Facebook"),
+  P(/^TikTok de (.+)$/, "$1's TikTok"),
+  P(/^YouTube de (.+)$/, "$1's YouTube"),
+  P(/^Conectar (TikTok|YouTube|Facebook) de (.+)$/, "Connect $2's $1"),
+  P(/^Foto de (.+)$/, 'Photo of $1'),
+  P(/^Imagen de (.+)$/, 'Image of $1'),
+  P(/^Abrir (.+) en Drive$/, 'Open $1 in Drive'),
+  P(/^Cambiar nombre de (.+)$/, 'Rename $1'),
+  P(/^Borrar del archivo: (.+)$/, 'Delete from archive: $1'),
+  P(/^Programado para el (.+) a las (.+)\.$/, 'Scheduled for $1 at $2.'),
+  P(/^Publicar en (.+)$/, 'Post to $1'),
+  P(/^De tu equipo · (.+)$/, 'From your device · $1'),
+  P(/^Del Drive · (.+)$/, 'From Drive · $1'),
+  P(/^\+(\d+) más$/, '+$1 more'),
+  P(/^de (\d[\d.,]*\s?[KMGT]?B)$/, 'of $1'),
+  P(/^Listo: se borraron (\d+) elementos? de YA PUBLICADOS\.$/, 'Done: $1 item(s) deleted from ALREADY PUBLISHED.'),
+  P(/^Se borraron (\d+) archivos? de BulkPublish\.(.*)$/, '$1 file(s) deleted from BulkPublish.$2'),
+  P(/^No había medios guardados en BulkPublish para «(.+)»\.$/, 'There was no media saved in BulkPublish for “$1”.'),
+  P(/^Facebook conectado al grupo «(.+)»\. El token quedó guardado cifrado\.$/, 'Facebook connected to group “$1”. The token was saved encrypted.'),
+  P(/^TikTok conectado al grupo «(.+)»\.$/, 'TikTok connected to group “$1”.'),
+  P(/^TikTok desconectado de «(.+)»\. Tu cuenta de TikTok no se tocó; la key sigue existiendo en BulkPublish \(bórrala allá si ya no la usas\)\.$/, 'TikTok disconnected from “$1”. Your TikTok account was not touched; the key still exists in BulkPublish (delete it there if you no longer use it).'),
+  P(/^YouTube desconectado de «(.+)»\. Tu canal y sus videos no se tocaron\.$/, 'YouTube disconnected from “$1”. Your channel and its videos were not touched.'),
+  P(/^Drive desconectado de «(.+)»\. Los archivos siguen en esa cuenta de Google\.$/, 'Drive disconnected from “$1”. The files are still in that Google account.'),
+  P(/^Facebook desconectado de «(.+)»\. Se borró el token guardado( y también se quitó su Instagram)?; en Facebook no se tocó nada\.$/, 'Facebook disconnected from “$1”. The saved token was deleted$2; nothing was touched on Facebook.'),
+  P(/^Instagram @(.+) agregado al grupo «(.+)»\. Usa el token de la página\.$/, 'Instagram @$1 added to group “$2”. It uses the page token.'),
+  P(/^Instagram quitado del grupo «(.+)»\. Facebook sigue conectado\.$/, 'Instagram removed from group “$1”. Facebook stays connected.'),
+  P(/^Quedó conectado, pero esto no respondió: (.+)\.$/, 'It was connected, but this did not respond: $1.'),
+  P(/^Esto no respondió: (.+)\.$/, 'This did not respond: $1.'),
+  P(/^Conectar (.+) es el siguiente paso que vamos a construir\.$/, 'Connecting $1 is the next step we are going to build.'),
+  P(/^Error de voz \((\d+)\)$/, 'Voice error ($1)'),
+  P(/^Error al transcribir \((\d+)\)$/, 'Transcription error ($1)'),
+  P(/^Drive rechazó la subida \(código (\d+)\)\.$/, 'Drive rejected the upload (code $1).'),
+  P(/^(hoy|ayer|mañana)(, .*)?$/, null), // se resuelve en traducir() con el diccionario del día
+]
+
+export const DIAS_RELATIVOS = { hoy: 'today', ayer: 'yesterday', 'mañana': 'tomorrow' }

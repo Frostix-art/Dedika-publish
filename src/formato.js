@@ -1,3 +1,4 @@
+import { LOCALE } from './i18n/index.js'
 // Formatos para mostrar archivos igual que Drive: "87.1 MB", "12 oct".
 const UNIDADES = ['B', 'KB', 'MB', 'GB', 'TB']
 
@@ -17,6 +18,6 @@ export function fecha(iso) {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '—'
   const mismoAnio = d.getFullYear() === new Date().getFullYear()
-  return new Intl.DateTimeFormat('es', mismoAnio ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' })
+  return new Intl.DateTimeFormat(LOCALE, mismoAnio ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' })
     .format(d).replace(/\./g, '')
 }

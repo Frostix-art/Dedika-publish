@@ -126,8 +126,9 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
     fetch('/api/tiktok/oauth/creador').then((r) => (r.ok ? r.json() : null))
       .then((j) => setOpcionesTt(j?.privacidad?.length ? j.privacidad : null)).catch(() => setOpcionesTt(null))
   }, [tt.conectado])
-  useEffect(() => { if (opcionesTt && privacidad && !opcionesTt.includes(privacidad)) setPrivacidad('') }, [opcionesTt, privacidad])
-  const bloqueada = (id) => tiktokActivo && !!opcionesTt && !opcionesTt.includes(id)
+  // "Público" se deja siempre activable (aunque TikTok no lo permita a esta cuenta mientras la app no esté auditada).
+  useEffect(() => { if (opcionesTt && privacidad && privacidad !== 'publico' && !opcionesTt.includes(privacidad)) setPrivacidad('') }, [opcionesTt, privacidad])
+  const bloqueada = (id) => id !== 'publico' && tiktokActivo && !!opcionesTt && !opcionesTt.includes(id)
 
   useEffect(() => { if (!grupoId && grupos[0]) setGrupoId(grupos[0].id) }, [grupos, grupoId])
 

@@ -1,10 +1,11 @@
+import { LOCALE } from './i18n/index.js'
 // Cálculos de la pantalla Estadísticas (sin React, para poder probarlos).
 // Forma de cada grupo: { grupo_id, redes: [{ red, seguidores, alcance, estado }], serie: [{ dia, seguidores }],
 //   proxima: { titulo, red, cuando } | null, ultima: { titulo, red, cuando } | null, mejor: { titulo, red, vistas, me_gusta, compartidos, cuando } | null }
 // Un dato que no se pudo leer viene como null: se muestra "—", nunca un 0 inventado.
 
-const COMPACTO = new Intl.NumberFormat('es-MX', { notation: 'compact', maximumFractionDigits: 1 })
-const ENTERO = new Intl.NumberFormat('es-MX')
+const COMPACTO = new Intl.NumberFormat(LOCALE, { notation: 'compact', maximumFractionDigits: 1 })
+const ENTERO = new Intl.NumberFormat(LOCALE)
 
 export const compacto = (n) => (n == null || Number.isNaN(Number(n)) ? '—' : COMPACTO.format(Number(n)))
 export const entero = (n) => (n == null || Number.isNaN(Number(n)) ? '—' : ENTERO.format(Number(n)))
@@ -84,8 +85,8 @@ export function mejorVideo(grupos) {
 export function cuandoRelativo(cuando, ahora = new Date()) {
   const d = new Date(cuando)
   if (Number.isNaN(d.getTime())) return ''
-  const hora = new Intl.DateTimeFormat('es-MX', { hour: 'numeric', minute: '2-digit', hour12: true }).format(d).replace(/\s/g, ' ')
+  const hora = new Intl.DateTimeFormat(LOCALE, { hour: 'numeric', minute: '2-digit', hour12: true }).format(d).replace(/\s/g, ' ')
   const dias = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate())) / 86400000)
-  const dia = dias === 0 ? 'hoy' : dias === 1 ? 'mañana' : dias === -1 ? 'ayer' : new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(d).replace(/\./g, '')
+  const dia = dias === 0 ? 'hoy' : dias === 1 ? 'mañana' : dias === -1 ? 'ayer' : new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' }).format(d).replace(/\./g, '')
   return `${dia}, ${hora}`
 }

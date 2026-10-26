@@ -31,11 +31,14 @@ def _contacto():
     return escape(correo) if correo else "a traves del formulario de la plataforma Dedika Studio"
 
 
-def _pagina(titulo, cuerpo):
-    html = (f'<!doctype html><html lang="es"><head><meta charset="utf-8">'
+def _pagina(titulo, cuerpo, en=False):
+    lang = "en" if en else "es"
+    actualizado = f"Last updated: {ACTUALIZADO_EN}" if en else f"Ultima actualizacion: {ACTUALIZADO}"
+    html = (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>{titulo} - Dedika Studio</title>'
-            f"<style>{ESTILO}</style></head><body><h1>{titulo}</h1><p><em>Ultima actualizacion: {ACTUALIZADO}</em></p>"
+            f"<style>{ESTILO}</style></head><body><h1>{titulo}</h1><p><em>{actualizado}</em></p>"
             f'{cuerpo}<footer><a href="/terminos">Terminos de Servicio</a> · <a href="/privacidad">Politica de Privacidad</a>'
+            f' · <a href="/terms">Terms of Service</a> · <a href="/privacy">Privacy Policy</a>'
             f" · Dedika Studio</footer></body></html>")
     resp = Response(html, mimetype="text/html")
     resp.headers["Cache-Control"] = "public, max-age=3600"
@@ -104,3 +107,75 @@ Puedes revocar el acceso en TikTok (Configuracion y privacidad &gt; Seguridad y 
 <h2>9. Cambios y contacto</h2>
 <p>Si cambiamos esta politica actualizaremos la fecha de arriba. Contacto: {c}.</p>
 """)
+
+
+ACTUALIZADO_EN = "October 26, 2026"
+
+
+def _contacto_en():
+    correo = os.environ.get("CONTACTO_EMAIL", "").strip()
+    return escape(correo) if correo else "through the Dedika Studio platform contact form"
+
+
+@bp.get("/terms")
+def terms():
+    c = _contacto_en()
+    return _pagina("Terms of Service", f"""
+<p>Dedika Studio is an independent web tool for organizing and scheduling video and image posts on each user's own social media
+accounts (for example TikTok, YouTube, Facebook and Instagram). By using it you accept these terms.</p>
+<h2>1. Who can use it</h2>
+<p>You must be at least 18 years old (or the age of majority in your country) and be the owner of, or be authorized to use, the accounts you connect.</p>
+<h2>2. What the service does</h2>
+<p>With your authorization, Dedika Studio connects to your accounts and publishes or schedules content <strong>only when you tell it to</strong>.
+It does not post anything on its own or on behalf of other people.</p>
+<h2>3. Your responsibilities</h2>
+<ul><li>You are responsible for the content you post and for having the right to use it (videos, music, images).</li>
+<li>You must follow the rules of each social network (TikTok, YouTube, Meta) and applicable law.</li>
+<li>You may not use the service for spam, impersonation, or illegal or harmful content.</li></ul>
+<h2>4. Connected accounts</h2>
+<p>You can disconnect any account at any time from the platform or from the security settings of the social network itself.</p>
+<h2>5. Availability</h2>
+<p>The service is provided "as is", with no guarantee of continuous operation. A post may fail because of limits or changes on the social networks.
+Dedika Studio is not liable for losses arising from posts that were not made or were made late.</p>
+<h2>6. Suspension</h2>
+<p>We may suspend accounts that violate these terms. You may stop using the service and ask for your data to be deleted at any time.</p>
+<h2>7. Changes</h2>
+<p>We may update these terms; the date above shows the latest version.</p>
+<h2>8. Contact</h2>
+<p>Questions: {c}.</p>
+""", en=True)
+
+
+@bp.get("/privacy")
+def privacy():
+    c = _contacto_en()
+    return _pagina("Privacy Policy", f"""
+<p>This policy explains what data Dedika Studio uses and why. It is an independent project in its launch phase.</p>
+<h2>1. Data we receive</h2>
+<ul><li><strong>Sign-in with Google:</strong> your name, email and profile photo.</li>
+<li><strong>Social media accounts you connect</strong> (TikTok, YouTube, Facebook, Instagram): the account identifier and name,
+and the credentials (tokens) the social network gives us to post on your behalf.</li>
+<li><strong>Content you schedule:</strong> videos, images, titles, descriptions and schedules. Files may be read from your Google Drive,
+only the ones you choose.</li>
+<li><strong>Keys you paste</strong> (for example a Gemini API key), to use AI features with your own account.</li></ul>
+<h2>2. What we use it for</h2>
+<p>Only to run the service: sign you in, show your accounts, and publish or schedule the content you tell us to.
+We do not sell your data or use it for advertising.</p>
+<h2>3. How we protect it</h2>
+<p>Tokens and keys are stored encrypted in our database. Connections use HTTPS. Only your account can see and use your connections.</p>
+<h2>4. Who it is shared with</h2>
+<p>Only with the services needed for what you ask: Google (sign-in, Drive, YouTube), Meta (Facebook, Instagram),
+TikTok, and Gemini if you use AI features. We also use a hosting provider (Railway) to run the application.
+Each service has its own privacy policy.</p>
+<h2>5. TikTok data</h2>
+<p>If you connect TikTok, we use the permission you grant only to publish the content you choose. We do not read your messages or sell your information.
+You can revoke access in TikTok (Settings and privacy &gt; Security &amp; permissions &gt; Apps and services).</p>
+<h2>6. Retention and deletion</h2>
+<p>We keep your data while you have an account. You can disconnect networks in the platform and ask us to delete your account and data by writing to: {c}.</p>
+<h2>7. Your rights</h2>
+<p>You can request access to, correction of, or deletion of your data at any time.</p>
+<h2>8. Minors</h2>
+<p>The service is not directed to people under 18.</p>
+<h2>9. Changes and contact</h2>
+<p>If we change this policy we will update the date above. Contact: {c}.</p>
+""", en=True)

@@ -4,6 +4,7 @@ import { Drive as IconoDrive, Facebook, Instagram, TikTok, YouTube } from '../co
 import { saludoDe } from '../components/CieloDelDia.jsx'
 import { gb } from '../formato.js'
 import { NOMBRE_RED, actividadReciente, contarConexiones, cuandoTexto, drivesALeer, escalaBarras, isoDia, sumarDrive } from '../panelDatos.js'
+import { LOCALE } from '../i18n/index.js'
 
 // Inicio con datos reales: accesos rápidos, resumen (publicaciones, conexiones, espacio de Drive) y lo último que se publicó.
 const TARJETA = 'flex flex-col rounded-2xl border border-edge bg-white p-6 shadow-[0_10px_30px_-14px_rgba(23,21,63,0.16)]'
@@ -110,7 +111,7 @@ export default function Panel({ usuario, grupos, escena, leerCalendario, driveAp
   const oscuro = escena === 'noche' || escena === 'atardecer'
   const colorTitulo = oscuro ? 'text-white [text-shadow:0_2px_14px_rgba(10,8,50,.5)]' : 'text-navy'
   const fechaLarga = useMemo(() => {
-    const t = new Intl.DateTimeFormat('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())
+    const t = new Intl.DateTimeFormat(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())
     return t.charAt(0).toUpperCase() + t.slice(1)
   }, [])
 

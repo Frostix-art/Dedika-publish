@@ -1,3 +1,4 @@
+import { LOCALE } from './i18n/index.js'
 // Cálculos del panel de Inicio (sin pantalla): escala de las barras, conteo de conexiones, actividad reciente y espacio de Drive.
 // Están aparte para poder probarlos con `node --test tests/` sin abrir el navegador.
 
@@ -48,9 +49,9 @@ export function actividadReciente(publicaciones, limite = 6) {
 export function cuandoTexto(cuando, ahora = new Date()) {
   const d = new Date(cuando)
   if (Number.isNaN(d.getTime())) return ''
-  const hora = new Intl.DateTimeFormat('es-MX', { hour: 'numeric', minute: '2-digit', hour12: true }).format(d).replace(/\s/g, ' ')
+  const hora = new Intl.DateTimeFormat(LOCALE, { hour: 'numeric', minute: '2-digit', hour12: true }).format(d).replace(/\s/g, ' ')
   const dias = Math.round((new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000)
-  const dia = dias === 0 ? 'hoy' : dias === 1 ? 'ayer' : new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(d).replace(/\./g, '')
+  const dia = dias === 0 ? 'hoy' : dias === 1 ? 'ayer' : new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' }).format(d).replace(/\./g, '')
   return `${dia}, ${hora}`
 }
 

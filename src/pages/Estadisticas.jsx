@@ -3,6 +3,7 @@ import { CalendarClock, CalendarRange, Eye, Heart, Share2, Users } from 'lucide-
 import { Facebook, TikTok, YouTube } from '../components/Iconos.jsx'
 import { NOMBRE_RED } from '../panelDatos.js'
 import { compacto, cuandoRelativo, delFiltro, entero, ganancias, mejorVideo, proximoYUltimo, seguidoresDe, alcanceDe, serieTotal, totales } from '../estadisticasDatos.js'
+import { LOCALE } from '../i18n/index.js'
 
 // Estadísticas: lo básico y con aire. Seguidores por página, alcance del día, próxima publicación, crecimiento, mejor video,
 // el próximo lanzamiento y hasta qué día está programada cada página. Lo que una red no pudo leer se ve como "—" (nunca un cero inventado).
@@ -74,8 +75,8 @@ function Crecimiento({ serie }) {
   // Fechas del eje horizontal: hasta 5, repartidas parejo.
   const nMarcasX = Math.min(5, n)
   const idxX = [...new Set(Array.from({ length: nMarcasX }, (_, k) => Math.round((k / (nMarcasX - 1)) * (n - 1))))]
-  const corto = (dia) => new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(new Date(`${dia}T12:00:00`)).replace(/\./g, '')
-  const largo = (dia) => new Intl.DateTimeFormat('es-MX', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${dia}T12:00:00`)).replace(/\./g, '')
+  const corto = (dia) => new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' }).format(new Date(`${dia}T12:00:00`)).replace(/\./g, '')
+  const largo = (dia) => new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${dia}T12:00:00`)).replace(/\./g, '')
   const linea = serie.map((p, i) => `${i ? 'L' : 'M'} ${xp(i).toFixed(2)} ${yp(p.valor).toFixed(2)}`).join(' ')
   const area = `${linea} L 100 100 L 0 100 Z`
 
@@ -135,8 +136,8 @@ function Crecimiento({ serie }) {
   )
 }
 
-const diaCorto = (dia) => new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(new Date(`${dia}T12:00:00`)).replace(/\./g, '')
-const diaLargo = (dia) => new Intl.DateTimeFormat('es-MX', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${dia}T12:00:00`)).replace(/\./g, '')
+const diaCorto = (dia) => new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' }).format(new Date(`${dia}T12:00:00`)).replace(/\./g, '')
+const diaLargo = (dia) => new Intl.DateTimeFormat(LOCALE, { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${dia}T12:00:00`)).replace(/\./g, '')
 const conSigno = (v) => `${v > 0 ? '+' : ''}${entero(v)}`
 const colorCambio = (v) => (v > 0 ? 'text-good' : v < 0 ? 'text-rec' : 'text-slate')
 
@@ -155,7 +156,7 @@ function PorDia({ datos, serie }) {
       <p className="mt-1 text-xs text-slate">
         <span className={`font-semibold ${colorCambio(total)}`}>{conSigno(total)}</span> en {datos.length} {datos.length === 1 ? 'día' : 'días'}
         {mejor.cambio > 0 && <> · mejor día: <span className="font-semibold text-navy">{diaCorto(mejor.dia)} ({conSigno(mejor.cambio)})</span></>}
-        {' '}· promedio {promedio >= 0 ? '+' : ''}{promedio.toLocaleString('es-MX', { maximumFractionDigits: 1 })} por día
+        {' '}· promedio {promedio >= 0 ? '+' : ''}{promedio.toLocaleString(LOCALE, { maximumFractionDigits: 1 })} por día
       </p>
       <div className="mt-4 flex h-28 items-end gap-1" role="img" aria-label={`Seguidores nuevos por día, del ${diaCorto(datos[0].dia)} al ${diaCorto(datos[datos.length - 1].dia)}`}>
         {datos.map((d) => (
