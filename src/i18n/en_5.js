@@ -1,6 +1,8 @@
 // Textos que llegan al traductor como nodos sueltos (React parte el texto cuando hay {datos} en medio)
 // y párrafos de ayuda que faltaban. Se suman a en_1..en_4; si una clave se repite, gana la última.
 export const EN_5 = [
+  // Ajustes
+  [`(opcional)`, `(optional)`],
   // Acceso y Drive
   [`Con acceso`, `With access`],
   [`de`, `of`],

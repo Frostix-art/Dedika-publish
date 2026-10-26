@@ -167,3 +167,7 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - src/i18n/en_5.js: fragmentos y patrones faltantes (Drive, Facebook, TikTok, calendario, estadisticas). Nombres de grupos y carpetas ya no se traducen.
 - Verificado en pantalla: login en ingles. Pendiente: recorrer en pantalla Inicio, Mis grupos, Calendario, Estadisticas, Drive, Gemini, Ajustes y Publicar con sesion.
 - Pendiente: ~550 mensajes del servidor (app/*.py) siguen en espanol; prioridad tiktok_oficial.py, tiktok_publicar.py, auth.py, drive.py.
+
+## 2026-10-26 - Ingles: Ajustes
+- en_5.js: '(opcional)' -> '(optional)' (Ajustes, Crear grupo, Gema, foto de perfil). Visto en pantalla en Settings; compilo bien.
+- Recorrido EN con sesion: Publicar y Settings revisados. Faltan Inicio, Mis grupos, Calendario, Estadisticas, Drive, Gemini.
