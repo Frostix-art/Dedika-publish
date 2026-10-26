@@ -68,3 +68,10 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - PENDIENTE: usar las cuentas REALES del usuario en el demo (requiere decidir como exponerlas sin login: lo seguro es una ruta de solo lectura que exija sesion real); llevar "Publicar" a la pagina principal (necesita backend: guardar programacion, publicar real en Facebook/YouTube, TikTok con direct post tras la auditoria); "mejor video de cada plataforma" para la barra; ffmpeg y CONTACTO_EMAIL.
 
 - Sesion 4 (cont.): Publicar ya usa las cuentas REALES en solo lectura. El candado de /publicador (src/App.jsx, `LECTURAS_REALES`) deja pasar solo GET a /api/grupos, /api/facebook/cuentas, /api/youtube/cuentas y /api/drive/cuentas/<id>/carpeta; el servidor sigue exigiendo sesion real (sin sesion = 401 y se queda el ejemplo). Interruptor "Usar mis cuentas reales (solo lectura)" en Publicar. TikTok sigue viniendo del login oficial Sandbox (desconectado hasta conectar). Publicar/Programar siguen en prueba: no escriben en redes ni en la base. Commit 0cf5246.
+
+## 2026-10-26 (commit 04b90dd)
+- Publicar muestra miniaturas de los videos del Drive (thumbnailLink en app/drive.py).
+- Candado de /publicador tambien en servidor (app/auth.py, por Referer): solo lectura, excepto /api/tiktok/oauth/*.
+- Publicar aparece en el menu con sesion real en /publicador.
+- Pendiente: probar Conectar TikTok + subir borrador en Sandbox; ffmpeg; CONTACTO_EMAIL; regenerar client secret del Sandbox; borrar %TEMP%\tk_key.txt y tk_secret.txt; demo real y Submit for review; test viejo que falla (test_video_mas_pesado...).
+
