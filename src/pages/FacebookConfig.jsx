@@ -40,7 +40,16 @@ function SelectorPagina({ g, paginas, seleccionada, onSeleccionar, onConfirmar, 
               <label key={p.id} className={`flex cursor-pointer items-center gap-3 border p-3 text-xs transition ${activa ? 'border-black bg-[#fafafa]' : 'border-soft hover:border-black'}`}>
                 <input type="radio" name={`pag-${g.id}`} value={p.id} checked={activa} onChange={() => onSeleccionar(p.id)} />
                 <div className="min-w-0 flex-1">
-                  <span className="block truncate font-medium text-black">{p.nombre}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate font-medium text-black">{p.nombre}</span>
+                    {p.instagram ? (
+                      <span className="inline-flex items-center gap-1 rounded bg-[#fdf2f8] px-1.5 py-0.5 text-[11px] font-semibold text-[#db2777]">
+                        <IconoInstagram size={12} /> @{p.instagram}
+                      </span>
+                    ) : (
+                      <span className="text-[11px] text-muted">(sin Instagram vinculado)</span>
+                    )}
+                  </div>
                   <span className="block text-[11px] text-muted">ID {p.id}</span>
                 </div>
               </label>
@@ -256,6 +265,7 @@ export default function FacebookConfig({
       const g = grupos.find((x) => x.id === aviso.grupo)
       setMensaje({ tipo: 'ok', texto: `Facebook conectado${g ? ` al grupo «${g.nombre}»` : ''}.` })
       api.cuentas().then(onCuentas).catch(() => {})
+      if (g) probar(g)
     } else if (aviso.tipo === 'elegir') {
       setGrupoElegir(aviso.grupo)
     } else if (aviso.tipo === 'error') {
@@ -307,6 +317,7 @@ export default function FacebookConfig({
       onCuentas((prev) => [...prev.filter((x) => x.grupo_id !== g.id), r.cuenta])
       setGrupoElegir(null)
       setMensaje({ tipo: 'ok', texto: `Facebook conectado al grupo «${g.nombre}».` })
+      probar(g)
     } catch (err) {
       setMensaje({ tipo: 'error', texto: err.message || 'No se pudo conectar la página elegida.' })
     } finally { if (sigue.current) setOcupado(null) }

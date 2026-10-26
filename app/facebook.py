@@ -276,7 +276,7 @@ def _estado_para_gemini(db, grupo):
 OAUTH_DIALOG = "https://www.facebook.com/v26.0/dialog/oauth"
 CALLBACK = "/api/facebook/oauth/callback"
 SCOPES_BASICOS = ("pages_show_list", "pages_manage_posts", "pages_read_engagement")
-SCOPES = ",".join(SCOPES_BASICOS + ("read_insights",))
+SCOPES = ",".join(SCOPES_BASICOS + ("read_insights", "instagram_basic", "instagram_content_publish"))
 COOKIE = "dk_facebook"             # nonce del estado (anti-CSRF)
 COOKIE_USUARIO = "dk_facebook_u"   # token de usuario cifrado, solo mientras se elige la pagina
 ESPERA_ELEGIR = 600                # segundos
@@ -455,7 +455,7 @@ def _usuario_pendiente(grupo_id):
 
 @bp.get("/api/facebook/oauth/paginas/<grupo_id>")
 def oauth_paginas(grupo_id):
-    """Las paginas entre las que se puede elegir (solo id y nombre; los tokens no salen del servidor)."""
+    """Las paginas entre las que se puede elegir (solo id, nombre e instagram vinculado; los tokens no salen del servidor)."""
     if not _grupo_mio(grupo_id):
         return _error("Ese grupo no existe.", 404)
     token = _usuario_pendiente(grupo_id)
@@ -464,7 +464,13 @@ def oauth_paginas(grupo_id):
     paginas = _paginas(token)
     if paginas is None:
         return _error(MOTIVOS["facebook_fallo"], 502)
-    return jsonify({"paginas": [{"id": p["id"], "nombre": p["name"]} for p in paginas]})
+    res = []
+    for p in paginas:
+        tok = p.get("access_token") or ""
+        ig = _buscar_instagram(tok, p["id"]) if tok else None
+        usuario_ig = ig.get("usuario") if ig and ig.get("estado") == "vinculado" else None
+        res.append({"id": p["id"], "nombre": p["name"], "instagram": usuario_ig})
+    return jsonify({"paginas": res})
 
 
 @bp.post("/api/facebook/oauth/elegir/<grupo_id>")
