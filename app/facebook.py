@@ -276,7 +276,7 @@ def _estado_para_gemini(db, grupo):
 OAUTH_DIALOG = "https://www.facebook.com/v26.0/dialog/oauth"
 CALLBACK = "/api/facebook/oauth/callback"
 SCOPES_BASICOS = ("pages_show_list", "pages_manage_posts", "pages_read_engagement")
-SCOPES = ",".join(SCOPES_BASICOS + ("read_insights", "instagram_basic", "instagram_content_publish"))
+SCOPES = ",".join(SCOPES_BASICOS + ("read_insights",))
 COOKIE = "dk_facebook"             # nonce del estado (anti-CSRF)
 COOKIE_USUARIO = "dk_facebook_u"   # token de usuario cifrado, solo mientras se elige la pagina
 ESPERA_ELEGIR = 600                # segundos
