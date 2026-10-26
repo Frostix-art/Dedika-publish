@@ -12,6 +12,17 @@ Ultima actualizacion: 2026-10-26 (madrugada). Sin secretos en este archivo: clie
 - En el formulario (SIN GUARDAR, ver abajo) se llenaron: icono, categoria Business, descripcion, Terms URL, Privacy URL, plataforma Web, Web URL.
 - Productos agregados: Login Kit y Content Posting API. Scopes automaticos: `user.info.basic` y `video.upload` (borrador en TikTok).
 
+## /publicador (fase 1, hecho, commit 46bb84e)
+
+- `https://dedika-app.up.railway.app/publicador` = la misma interfaz en modo demo (usuario "Usuario Demo", sin login). Reutiliza el demo en memoria que ya existia (`usuario.demo`, archivos `src/*Demo.js`): grupos, Drive, Facebook, Instagram, YouTube, TikTok, calendario, estadisticas y Gemini son de mentira y se pierden al recargar.
+- Candado en `src/App.jsx`: en esa ruta `window.fetch` rechaza cualquier llamada a `/api/*`, aunque la persona tenga sesion real abierta. Nada real se crea, publica ni borra desde ahi. Tiene `noindex` y un aviso fijo "Modo demo".
+- Para publicar cambios del frontend: `npm run build` y commitear `static_dist` (esta versionado).
+- LIMITE: TikTok exige ver el login oficial (Login Kit) y la subida reales, en Sandbox. El demo 100% falso NO basta para el video de revision.
+
+## Fase 2 (pendiente): TikTok real solo en Sandbox dentro de /publicador
+
+Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, que usara Login Kit + Content Posting API reales con las credenciales de la pestana **Sandbox** del portal (solo cuentas de prueba agregadas como target users; sube como borrador, nada publico). Requiere: rutas `/api/tiktok/oauth/*` sin sesion (estado en cookie firmada, tokens en memoria o cifrados), excepcion en el candado de fetch solo para esas rutas, credenciales Sandbox como variables en Railway (client key/secret, NUNCA en el repo), Redirect URI de Sandbox y target user en el portal.
+
 ## Pendiente / bloqueos
 
 1. BORRADOR GUARDADO (26 oct, ~00:51) con un video PROVISIONAL (`dedika-demo-provisional.mp4`, 5 s con el logo, en el Escritorio) solo para que TikTok permita guardar. NO ENVIAR A REVISION con ese video: hay que reemplazarlo por el demo real (mp4/mov, hasta 50 MB) antes de pulsar "Submit for review". Tambien quedo guardado el texto de descripcion de uso y el Redirect URI de Login Kit `https://dedika-app.up.railway.app/api/tiktok/oauth/callback` (esa ruta aun NO existe en el codigo; hay que implementarla con ese mismo nombre o cambiarlo en el portal).
