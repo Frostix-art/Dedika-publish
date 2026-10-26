@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CalendarClock, CircleAlert, CircleCheck, Film, Globe, ImagePlus, Lock, Play, Send, Upload, Users } from 'lucide-react'
+import { CalendarClock, ChevronDown, CircleAlert, CircleCheck, Film, Globe, ImagePlus, Lock, Play, Send, Upload, Users } from 'lucide-react'
 import { Facebook, TikTok, YouTube } from '../components/Iconos.jsx'
 import { driveReal, listarGrupos } from '../api.js'
 import { idioma } from '../i18n/index.js'
@@ -45,6 +45,44 @@ function Interruptor({ activo, onChange, children, bloqueado = false, aviso }) {
         <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${activo ? 'left-[22px]' : 'left-0.5'}`} />
       </button>
     </label>
+  )
+}
+
+// Menu desplegable de privacidad (guia de TikTok): sin valor por defecto; las opciones que TikTok no permite quedan grises, con aviso al pasar el cursor.
+function SelectorPrivacidad({ valor, onChange, bloqueada, aviso }) {
+  const [abierto, setAbierto] = useState(false)
+  const caja = useRef(null)
+  useEffect(() => {
+    if (!abierto) return undefined
+    const fuera = (ev) => { if (caja.current && !caja.current.contains(ev.target)) setAbierto(false) }
+    const tecla = (ev) => { if (ev.key === 'Escape') setAbierto(false) }
+    document.addEventListener('mousedown', fuera)
+    document.addEventListener('keydown', tecla)
+    return () => { document.removeEventListener('mousedown', fuera); document.removeEventListener('keydown', tecla) }
+  }, [abierto])
+  const actual = PRIVACIDAD.find((p) => p.id === valor)
+  const elegir = (id) => { if (!bloqueada(id)) { onChange(id); setAbierto(false) } }
+  return (
+    <div ref={caja} className="relative">
+      <button type="button" aria-haspopup="listbox" aria-expanded={abierto} onClick={() => setAbierto((a) => !a)}
+        className={`${CAMPO} flex items-center justify-between gap-2 text-left`}>
+        {actual
+          ? <span className="flex items-center gap-2"><actual.Icono size={16} aria-hidden="true" />{actual.texto}</span>
+          : <span className="text-slate">Selecciona quién puede verlo</span>}
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
+      {abierto && (
+        <ul role="listbox" aria-label="Privacidad" className="absolute z-20 mt-1 w-full overflow-hidden rounded-xl border border-edge bg-white shadow-lg">
+          {PRIVACIDAD.map(({ id, texto, Icono }) => (
+            <li key={id} role="option" aria-selected={valor === id} aria-disabled={bloqueada(id)} title={aviso(id)} tabIndex={bloqueada(id) ? -1 : 0}
+              onClick={() => elegir(id)} onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); elegir(id) } }}
+              className={`flex items-center gap-2 px-3 py-2.5 text-sm ${bloqueada(id) ? 'cursor-not-allowed opacity-40' : 'cursor-pointer hover:bg-canvas'} ${valor === id ? 'font-semibold text-brand' : ''}`}>
+              <Icono size={16} aria-hidden="true" />{texto}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -398,17 +436,24 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
               </ul>
             )}
 
-            <button type="button" onClick={publicar} disabled={enviando || (tiktokActivo && (!!errorCreador || excedeDuracion || (comercial && !marcaPropia && !marcaTercero)))}
-              className="mt-5 flex h-14 w-full items-center justify-center gap-3 rounded-2xl bg-brand text-base font-semibold text-white shadow-lg transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
-              <Send size={20} aria-hidden="true" />{enviando ? 'Enviando…' : programar ? 'Programar' : 'Publicar'}
-            </button>
-            <p className="mt-3 text-xs leading-relaxed text-slate">
+            {/* Declaraciones ANTES del boton (guia de TikTok): consentimiento de musica / contenido de marca y aviso de procesamiento. */}
+            {tiktokActivo && (
+              <p className="mt-5 text-sm leading-relaxed">
+                Al publicar en TikTok aceptas la {comercial && marcaTercero
+                  ? <><a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer" className="underline">Política de contenido de marca</a>{' y '}<a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer" className="underline">Confirmación de uso de música de TikTok</a></>
+                  : <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer" className="underline">Confirmación de uso de música de TikTok</a>}.
+              </p>
+            )}
+            <p className="mt-2 text-xs leading-relaxed text-slate">
               Al dar en {programar ? 'Programar' : 'Publicar'} aceptas nuestros <a href="/terminos" target="_blank" rel="noreferrer" className="underline">términos y condiciones</a> y la <a href="/privacidad" target="_blank" rel="noreferrer" className="underline">política de privacidad</a>.
-              {tiktokActivo && <> Al publicar en TikTok aceptas la {comercial && marcaTercero
-                ? <><a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer" className="underline">Política de contenido de marca</a>{' y '}<a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer" className="underline">Confirmación de uso de música de TikTok</a></>
-                : <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer" className="underline">Confirmación de uso de música de TikTok</a>}.</>}
             </p>
             {tiktokActivo && <p className="mt-2 text-xs leading-relaxed text-slate">Después de publicar, TikTok puede tardar unos minutos en procesar el video y mostrarlo en tu perfil.</p>}
+            <div title={tiktokActivo && comercial && !marcaPropia && !marcaTercero ? (idioma === 'en' ? 'You need to indicate if your content promotes yourself, a third party, or both.' : 'Debes indicar si tu contenido promociona tu marca, a un tercero o ambos.') : undefined}>
+              <button type="button" onClick={publicar} disabled={enviando || (tiktokActivo && (!!errorCreador || excedeDuracion || (comercial && !marcaPropia && !marcaTercero)))}
+                className="mt-4 flex h-14 w-full items-center justify-center gap-3 rounded-2xl bg-brand text-base font-semibold text-white shadow-lg transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+                <Send size={20} aria-hidden="true" />{enviando ? 'Enviando…' : programar ? 'Programar' : 'Publicar'}
+              </button>
+            </div>
           </div>
         </section>
 
@@ -424,15 +469,9 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
 
           <fieldset className="mt-4">
             <legend className={ETIQUETA}>¿Quién puede verlo?{tiktokActivo ? ' (obligatorio en TikTok)' : ''}</legend>
-            <div className="grid grid-cols-3 gap-2">
-              {PRIVACIDAD.map(({ id, texto, Icono, color }) => (
-                <label key={id} title={privadoPorMarca(id) ? (idioma === 'en' ? 'Branded content visibility cannot be set to private.' : 'La visibilidad del contenido de marca no puede ser privada.') : undefined} className={`flex ${bloqueada(id) ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'} flex-col items-center gap-2 rounded-2xl border-2 px-3 py-3 text-sm transition ${privacidad === id ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-edge hover:bg-canvas'}`}>
-                  <input type="radio" name="privacidad" value={id} checked={privacidad === id} disabled={bloqueada(id)} onChange={() => setPrivacidad(id)} className="sr-only" />
-                  <span className={`flex h-9 w-9 items-center justify-center rounded-full ${color}`}><Icono size={18} aria-hidden="true" /></span>
-                  {texto}
-                </label>
-              ))}
-            </div>
+            <SelectorPrivacidad valor={privacidad} onChange={setPrivacidad} bloqueada={bloqueada}
+              aviso={(id) => (privadoPorMarca(id) ? (idioma === 'en' ? 'Branded content visibility cannot be set to private.' : 'La visibilidad del contenido de marca no puede ser privada.') : undefined)} />
+            {tiktokActivo && comercial && marcaTercero && <p className="mt-2 text-xs text-slate">{idioma === 'en' ? 'Branded content visibility cannot be set to private.' : 'La visibilidad del contenido de marca no puede ser privada.'}</p>}
             {tiktokActivo && <p className="mt-2 text-xs text-slate">Mientras la app de TikTok no esté auditada, solo permite publicaciones privadas: el video se publica en tu cuenta, pero solo tú lo ves (tu cuenta debe estar en modo privado).</p>}
           </fieldset>
 
@@ -464,7 +503,11 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
               <div className="ml-2 border-l-2 border-brand pl-4">
                 <Interruptor activo={marcaPropia} onChange={setMarcaPropia}>Tu marca (promocionas tu propio negocio)</Interruptor>
                 <Interruptor activo={marcaTercero} onChange={setMarcaTercero}>Contenido de marca (promocionas a un tercero)</Interruptor>
-                <p className="text-xs text-slate">TikTok mostrará la etiqueta “Promotional content” o “Paid partnership”.</p>
+                {(marcaPropia || marcaTercero) && (
+                  <p className="text-xs text-slate">{idioma === 'en'
+                    ? `Your photo/video will be labeled as '${marcaTercero ? 'Paid partnership' : 'Promotional content'}'`
+                    : `Tu foto/video se etiquetará como '${marcaTercero ? 'Paid partnership' : 'Promotional content'}'`}</p>
+                )}
               </div>
             )}
           </div>
