@@ -155,3 +155,9 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 ## 2026-10-26 - Aviso de TikTok en cuentas nuevas
 - TiktokConfig.jsx: si el grupo NO tiene cuenta conectada, en lugar de pedir la API key de BulkPublish sale 'Publicar en TikTok estara disponible pronto' (esperando autorizacion de TikTok). Quien ya tiene cuenta conectada conserva Probar / Cambiar key / Desconectar. En /publicador el aviso agrega 'abre Publicar y pulsa Conectar con TikTok'. EN en en_4.js.
 - PENDIENTE en portal TikTok: la Web URL de la app apunta a la raiz (https://dedika-app.up.railway.app/), no a /publicador.
+
+## 2026-10-26 - Aviso TikTok y contacto
+- Pagina principal: cuentas nuevas ven aviso de autorizacion pendiente de TikTok en lugar del formulario de API key (a0ad833). Quien ya tenia cuenta conserva Cambiar key.
+- Registro abierto confirmado en produccion (/api/config registro_abierto=true).
+- CONTACTO_EMAIL=dedikastudio@gmail.com puesto en Railway. ffmpeg resuelto.
+- Pendiente: probar /publicador en EN y ES, regenerar client secret Sandbox, grabar demo real, reemplazar video provisional, Submit for review.
