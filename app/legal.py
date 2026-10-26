@@ -2,9 +2,22 @@
 import os
 from html import escape
 
-from flask import Blueprint, Response
+from pathlib import Path
+
+from flask import Blueprint, Response, abort, send_from_directory
 
 bp = Blueprint("legal", __name__)
+
+VERIFICACION = Path(__file__).resolve().parent / "verificacion"
+
+
+@bp.get("/tiktok<codigo>.txt")
+def verificacion_tiktok(codigo):
+    """Archivo de firma que TikTok pide para verificar la URL (carpeta app/verificacion)."""
+    nombre = f"tiktok{codigo}.txt"
+    if not codigo.isalnum() or not (VERIFICACION / nombre).is_file():
+        abort(404)
+    return send_from_directory(VERIFICACION, nombre, mimetype="text/plain")
 
 ACTUALIZADO = "26 de octubre de 2026"
 
