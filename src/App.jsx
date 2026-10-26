@@ -4,6 +4,7 @@ import Login from './pages/Login.jsx'
 import Bienvenida from './pages/Bienvenida.jsx'
 import Inicio from './pages/Inicio.jsx'
 import { ES_PUBLICADOR, RUTA_PUBLICADOR } from './modoPublicador.js'
+import PieLegal from './PieLegal.jsx'
 
 // Solo existe al correr `npm run dev`; en la versión compilada (Railway) MODE es 'production' y se elimina.
 const USUARIO_DEMO = { id: 'demo', email: 'demo@dedika.local', nombre: 'Usuario Demo', foto: null, rol: 'admin', demo: true }
@@ -66,8 +67,20 @@ function Publicador() {
   const [entrado, setEntrado] = useState(leerEntrada)
   useEffect(() => { leerSesion().then(setUsuario).catch(() => setUsuario(null)) }, [])
   if (usuario === undefined) return <div className="min-h-screen" />
-  if (!usuario || !entrado) return <Login destino="publicador" onDemo={import.meta.env.MODE === 'development' ? () => { setUsuario(USUARIO_DEMO); setEntrado(true) } : null} />
-  return <Inicio usuario={usuario} onSalir={() => { borrarEntrada(); window.location.href = RUTA_PUBLICADOR }} />
+  if (!usuario || !entrado) {
+    return (
+      <>
+        <Login destino="publicador" onDemo={import.meta.env.MODE === 'development' ? () => { setUsuario(USUARIO_DEMO); setEntrado(true) } : null} />
+        <PieLegal />
+      </>
+    )
+  }
+  return (
+    <>
+      <Inicio usuario={usuario} onSalir={() => { borrarEntrada(); window.location.href = RUTA_PUBLICADOR }} />
+      <PieLegal />
+    </>
+  )
 }
 
 // Orden: 1) Iniciar sesión  2) Bienvenida (botón Siguiente)  3) Inicio.

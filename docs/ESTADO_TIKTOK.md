@@ -190,3 +190,7 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - RAIZ_ES_PUBLICADOR=true ya puesta en Railway; despliegue 58e8baa activo (meta dk-raiz presente).
 - Ventana privada en https://dedika-app.up.railway.app/ : la barra se queda en la raiz y muestra el login del publicador (sin redireccion). La app principal queda en /publicador.
 - SIGUE: iniciar sesion con Google en la raiz, probar Connect con TikTok (charlasimposibles1, privado, video.publish), regenerar client secret Sandbox, grabar demo, reemplazar video provisional, Submit for review. Despues: borrar RAIZ_ES_PUBLICADOR en Railway.
+
+## 2026-10-26 - Pie legal
+- Nuevo src/PieLegal.jsx: pie fijo abajo a la izquierda con Terms of Service / Privacy Policy (EN: /terms y /privacy, ES: /terminos y /privacidad), en pestana nueva. Se muestra en el login y dentro del publicador (solo modo publicador, App.jsx). El boton ES/EN sigue abajo a la derecha.
+- Sin probar en navegador; solo compilo.
