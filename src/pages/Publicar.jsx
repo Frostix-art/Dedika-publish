@@ -185,12 +185,19 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
     return e
   }
 
+  // El servidor guarda la sesión de TikTok solo en memoria: si se reinició (despliegue), hay que volver a conectar.
+  function sesionTiktokPerdida() {
+    setTt((t) => ({ ...t, conectado: false, nombre: '' }))
+    return { ok: false, texto: 'La sesión de TikTok se reinició. Pulsa Conectar en la tarjeta de TikTok y vuelve a intentarlo.' }
+  }
+
   async function publicarEnTiktok() {
     if (seleccion.tipo === 'local') {
       try {
         const datos = new FormData()
         datos.append('video', seleccion.archivo)
         const r = await fetch('/api/tiktok/oauth/subir', { method: 'POST', body: datos })
+        if (r.status === 401) return sesionTiktokPerdida()
         const j = await r.json().catch(() => ({}))
         return { ok: r.ok, texto: r.ok ? (j.mensaje || 'Enviado a TikTok como borrador.') : (j.error || 'TikTok no aceptó el video.') }
       } catch { return { ok: false, texto: 'No se pudo subir el video a TikTok.' } }
@@ -201,6 +208,7 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ grupo_id: grupo.id, archivo_id: seleccion.id }),
       })
+      if (r.status === 401) return sesionTiktokPerdida()
       const j = await r.json().catch(() => ({}))
       return { ok: r.ok, texto: r.ok ? (j.mensaje || 'Enviado a TikTok como borrador.') : (j.error || 'TikTok no aceptó el video.') }
     } catch { return { ok: false, texto: 'No se pudo subir el video del Drive a TikTok.' } }

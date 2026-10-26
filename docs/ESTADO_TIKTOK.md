@@ -105,3 +105,5 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - 2026-10-26: CONTACTO_EMAIL ya esta configurada en Railway (confirmado por el usuario). Error de ffmpeg: resuelto segun el usuario. Pendientes: regenerar client secret del Sandbox, probar Conectar/Desconectar y subir-drive, grabar demo real, reemplazar video provisional y enviar a revision.
 
 - 2026-10-26: /publicador respeta el tema claro/oscuro elegido en el navegador: ya no lo pisa con el tema guardado en el servidor (el candado impedia guardarlo alli, por eso volvia a oscuro al recargar).
+
+- 2026-10-26: Publicar: si el servidor responde 401 al subir a TikTok (sesion en memoria perdida tras un despliegue), la tarjeta pasa a Desconectado y se pide volver a Conectar. Causa probable no confirmada en logs: cada despliegue de Railway borra la sesion de TikTok.
