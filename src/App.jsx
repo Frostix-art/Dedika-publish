@@ -11,8 +11,6 @@ const CLAVE_VISTO = 'dk_bienvenida_vista'
 
 // /publicador = la misma app en modo demo: todo vive en memoria, no pide sesión y NO puede llamar a la API real.
 const ES_PUBLICADOR = /^\/publicador(\/|$)/.test(window.location.pathname)
-// Únicas lecturas reales que /publicador deja pasar (pantalla Publicar): grupos, cuentas de Facebook/YouTube y listar carpetas del Drive.
-const LECTURAS_REALES = [/^\/api\/grupos$/, /^\/api\/(facebook|youtube)\/cuentas$/, /^\/api\/drive\/cuentas\/[^/]+\/carpeta$/]
 
 if (ES_PUBLICADOR) {
   // Candado duro: aunque la persona tenga su sesión real abierta en este navegador, cualquier llamada a /api/* se rechaza
@@ -22,10 +20,15 @@ if (ES_PUBLICADOR) {
     try {
       const url = new URL(typeof entrada === 'string' ? entrada : entrada.url, window.location.origin)
       const metodo = String(opciones?.method || (typeof entrada === 'object' && entrada.method) || 'GET').toUpperCase()
-      // Lecturas permitidas (solo GET): grupos y cuentas de la persona. El servidor igual exige su sesión real; sin ella responde 401.
-      const lecturaPermitida = metodo === 'GET' && LECTURAS_REALES.some((r) => r.test(url.pathname))
-      if (url.origin === window.location.origin && url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/tiktok/oauth/') && !lecturaPermitida) {
-        return Promise.reject(new Error('Modo demo: esta página no se conecta al servidor real.'))
+      if (url.origin === window.location.origin && url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/tiktok/oauth/')) {
+        // Las keys de TikTok (BulkPublish) se quedan fuera: aquí TikTok entra con el login oficial, así que siempre se ve sin cuentas.
+        if (metodo === 'GET' && url.pathname === '/api/tiktok/cuentas') {
+          return Promise.resolve(new Response(JSON.stringify({ cuentas: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+        }
+        // Solo lecturas. Cualquier escritura (y los /conectar, que guardan una cuenta) se rechaza antes de salir.
+        if (metodo !== 'GET' || url.pathname.includes('/conectar')) {
+          return Promise.reject(new Error('Modo demo: esta página no guarda nada.'))
+        }
       }
     } catch { /* URL rara: se deja pasar solo si no es de /api */ }
     return fetchOriginal(entrada, opciones)
@@ -53,10 +56,15 @@ function AvisoDemo() {
 }
 
 function Publicador() {
-  // Sin sesión ni servidor: los datos de ejemplo viven en memoria y se pierden al recargar.
+  // Con sesión real: la app idéntica con tus datos, pero solo lectura (el candado de arriba y el servidor rechazan escrituras).
+  // Sin sesión: login de Google y, si prefieres, la demo con datos de ejemplo en memoria.
+  const [usuario, setUsuario] = useState(undefined)
+  useEffect(() => { leerSesion().then(setUsuario).catch(() => setUsuario(null)) }, [])
+  if (usuario === undefined) return <div className="min-h-screen" />
+  if (!usuario) return <Login onDemo={() => setUsuario(USUARIO_DEMO)} />
   return (
     <>
-      <Inicio usuario={USUARIO_DEMO} onSalir={() => { window.location.href = '/' }} />
+      <Inicio usuario={usuario} onSalir={() => { window.location.href = '/' }} />
       <AvisoDemo />
       <TiktokSandbox />
     </>

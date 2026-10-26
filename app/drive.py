@@ -42,7 +42,7 @@ MAX_CONTADAS = 40                 # carpetas a las que se les cuentan los archiv
 MAX_ARBOL = 12                    # niveles de carpetas que se recorren hacia arriba
 LOTE_VACIAR = 60                  # borrados por llamada al vaciar la cache
 ID_VALIDO = re.compile(r"^[A-Za-z0-9_-]{1,120}$")
-CAMPOS = "id,name,mimeType,size,modifiedTime,webViewLink"
+CAMPOS = "id,name,mimeType,size,modifiedTime,webViewLink,thumbnailLink"
 
 _tokens = {}  # grupo_id -> (access_token, vence). Solo en memoria; el refresh token vive cifrado en Postgres.
 
@@ -210,7 +210,7 @@ def _cadena(c, elemento_id):
 def _entrada(f):
     return {"id": f["id"], "nombre": f.get("name", ""), "carpeta": f.get("mimeType") == CARPETA,
             "tamano": int(f["size"]) if f.get("size") else None, "modificado": f.get("modifiedTime"),
-            "enlace": f.get("webViewLink")}
+            "enlace": f.get("webViewLink"), "miniatura": f.get("thumbnailLink")}
 
 
 def _hijos(c, carpeta_id, tope=1000):

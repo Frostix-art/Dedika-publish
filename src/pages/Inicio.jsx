@@ -57,6 +57,9 @@ const GRUPOS_MUESTRA = [
 ]
 const cuentaMuestra = (grupo, estado = 'conectado') => ({ grupo_id: grupo, conectado: true, estado })
 
+// /publicador = la app en solo lectura (candado en App.jsx): ahí aparece Publicar en el menú.
+const EN_PUBLICADOR = /^\/publicador(\/|$)/.test(window.location.pathname)
+
 const BOTON_NEGRO = 'h-12 w-48 bg-black text-xs font-semibold tracking-[0.12em] text-white uppercase transition hover:bg-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black'
 
 // Home: bienvenida corta. Con grupos lleva a "Mis grupos"; sin grupos invita a crear el primero.
@@ -286,7 +289,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
           <button type="button" onClick={() => setVista('calendario')} aria-current={vista === 'calendario' ? 'page' : undefined} className={itemMenu(vista === 'calendario')}>
             <CalendarDays size={20} strokeWidth={1.8} aria-hidden="true" /><span>Calendario</span>
           </button>
-          {usuario.demo && (
+          {EN_PUBLICADOR && (
             <button type="button" onClick={() => setVista('publicar')} aria-current={vista === 'publicar' ? 'page' : undefined} className={itemMenu(vista === 'publicar')}>
               <Send size={20} strokeWidth={1.8} aria-hidden="true" /><span>Publicar</span>
             </button>
@@ -371,8 +374,8 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
               <Calendario grupos={grupos} cargando={cargando} leer={leerCalendario} fotoPagina={fotoPagina}
                 onNueva={() => setVista('gemini')} onNuevoGrupo={() => setVista('crear')} />
             )}
-            {vista === 'publicar' && usuario.demo && (
-              <Publicar grupos={grupos} cargando={cargando} driveApi={driveApi} onCuentasDrive={setCuentasDrive} demo
+            {vista === 'publicar' && EN_PUBLICADOR && (
+              <Publicar grupos={grupos} cargando={cargando} driveApi={driveApi} onCuentasDrive={setCuentasDrive} demo={!!usuario.demo}
                 conectada={(gid, red) => (red === 'facebook' ? facebookConectado(gid) : red === 'youtube' ? youtubeConectado(gid) : false)} />
             )}
             {vista === 'estadisticas' && (

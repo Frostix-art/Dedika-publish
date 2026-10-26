@@ -130,6 +130,12 @@ def _guardia():
         origen = request.headers.get("Origin")
         if not origen or urlparse(origen).netloc != request.host:
             return jsonify({"error": "Origen no permitido."}), 403
+    # /publicador es una demo con tus datos reales: desde esa pagina solo se lee. Escrituras (y los /conectar, que son
+    # navegaciones GET que guardan una cuenta) se rechazan aqui tambien, no solo en el navegador.
+    ref = urlparse(request.headers.get("Referer") or "")
+    if (ref.netloc == request.host and ref.path.startswith("/publicador") and not ruta.startswith("/api/tiktok/oauth/")
+            and (request.method not in ("GET", "HEAD", "OPTIONS") or "/conectar" in ruta)):
+        return jsonify({"error": "Modo demo: esta pagina no guarda nada."}), 403
     if ruta in PUBLICAS:
         return None
     if not current_user():
