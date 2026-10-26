@@ -182,7 +182,7 @@ export default function Inicio({ usuario, onSalir }) {
   useEffect(() => {
     if (usuario.demo) return // el modo demo no tiene servidor: los grupos viven solo en memoria
     listarGrupos().then(setGrupos).catch(() => setErrorCarga(true)).finally(() => setCargando(false))
-    leerAjustes().then((a) => { setGemini(a.gemini); if (a.elevenlabs) setVoz(a.elevenlabs); if (a.tema) setTema(aplicarTema(a.tema)) }).catch(() => {}).finally(() => setAjustesListos(true))
+    leerAjustes().then((a) => { setGemini(a.gemini); if (a.elevenlabs) setVoz(a.elevenlabs); if (a.tema && !EN_PUBLICADOR) setTema(aplicarTema(a.tema)) }).catch(() => {}).finally(() => setAjustesListos(true))
   }, [usuario.demo])
 
   async function salir() {

@@ -103,3 +103,5 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - 2026-10-26: Publicar: videos del Drive ya se envian a TikTok como borrador. Nuevo POST /api/tiktok/oauth/subir-drive (exige sesion real y grupo propio; baja el video con tiktok_publicar._bajar a un temporal y lo sube por partes con _enviar, refactor de subir). Con grupos de ejemplo sigue simulado. Pruebas no ejecutadas (Flask no instalado en el Python local); solo py_compile y build OK.
 
 - 2026-10-26: CONTACTO_EMAIL ya esta configurada en Railway (confirmado por el usuario). Error de ffmpeg: resuelto segun el usuario. Pendientes: regenerar client secret del Sandbox, probar Conectar/Desconectar y subir-drive, grabar demo real, reemplazar video provisional y enviar a revision.
+
+- 2026-10-26: /publicador respeta el tema claro/oscuro elegido en el navegador: ya no lo pisa con el tema guardado en el servidor (el candado impedia guardarlo alli, por eso volvia a oscuro al recargar).
