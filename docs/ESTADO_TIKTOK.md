@@ -185,3 +185,8 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Pruebas: 413 en total (8 nuevas en tests/test_raiz.py, incl. candado); unica falla la previa test_video_mas_pesado... Build OK.
 - No probado en navegador todavia. SIGUE: desplegar, poner RAIZ_ES_PUBLICADOR=true en Railway, verificar en pantalla que '/' muestra el publicador, y entonces el paso de Connect real con TikTok.
 - REVERTIR despues de grabar/aprobar: borrar RAIZ_ES_PUBLICADOR en Railway (o ponerla en false).
+
+## 2026-10-26 - Verificado en produccion: raiz = publicador
+- RAIZ_ES_PUBLICADOR=true ya puesta en Railway; despliegue 58e8baa activo (meta dk-raiz presente).
+- Ventana privada en https://dedika-app.up.railway.app/ : la barra se queda en la raiz y muestra el login del publicador (sin redireccion). La app principal queda en /publicador.
+- SIGUE: iniciar sesion con Google en la raiz, probar Connect con TikTok (charlasimposibles1, privado, video.publish), regenerar client secret Sandbox, grabar demo, reemplazar video provisional, Submit for review. Despues: borrar RAIZ_ES_PUBLICADOR en Railway.
