@@ -3,6 +3,7 @@
 const P = (re, en) => [re, en]
 export const PATRONES = [
   P(/^Notificaciones: (\d+) sin leer$/, 'Notifications: $1 unread'),
+  P(/^El video dura (\d+) s y TikTok permite hasta (\d+) s en esta cuenta\.$/, 'The video is $1 s long and TikTok allows up to $2 s on this account.'),
   P(/^Subiendo (\d+) de (\d+) · (\d+)%$/, 'Uploading $1 of $2 · $3%'),
   P(/^Subiendo (\d+) de (\d+)$/, 'Uploading $1 of $2'),
   P(/^(\d+) subidas? no se pudo(?:ieron)? completar$/, '$1 upload(s) could not be completed'),

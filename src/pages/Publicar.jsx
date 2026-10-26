@@ -123,10 +123,17 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
   // TikTok exige consultar al creador y mostrar solo las opciones de privacidad que permite a esa cuenta (null = sin datos).
   const [opcionesTt, setOpcionesTt] = useState(null)
   const [creador, setCreador] = useState(null) // respuesta completa de creator_info (apodo, ajustes bloqueados, duracion maxima)
+  const [errorCreador, setErrorCreador] = useState('') // TikTok no dejo consultar/publicar con esta cuenta (limite diario, cuenta restringida, etc.)
   useEffect(() => {
-    if (!tt.conectado) { setOpcionesTt(null); setCreador(null); return }
-    fetch('/api/tiktok/oauth/creador').then((r) => (r.ok ? r.json() : null))
-      .then((j) => { setCreador(j || null); setOpcionesTt(j?.privacidad?.length ? j.privacidad : null) }).catch(() => { setCreador(null); setOpcionesTt(null) })
+    if (!tt.conectado) { setOpcionesTt(null); setCreador(null); setErrorCreador(''); return }
+    fetch('/api/tiktok/oauth/creador')
+      .then(async (r) => {
+        const j = await r.json().catch(() => null)
+        if (!r.ok) { setErrorCreador(j?.error || 'TikTok no permite publicar con esta cuenta en este momento.'); return null }
+        setErrorCreador(''); return j
+      })
+      .then((j) => { setCreador(j || null); setOpcionesTt(j?.privacidad?.length ? j.privacidad : null) })
+      .catch(() => { setCreador(null); setOpcionesTt(null) })
   }, [tt.conectado])
   // Si TikTok bloquea comentarios, duo o stitch para esta cuenta, quedan apagados y sin poder activarse.
   useEffect(() => {
@@ -174,11 +181,17 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grupo?.id])
 
+  const [durLocal, setDurLocal] = useState(null) // duracion (seg) del video subido desde el equipo, leida en el navegador
   useEffect(() => {
-    if (seleccion?.tipo !== 'local') { setVistaLocal(null); return undefined }
+    if (seleccion?.tipo !== 'local') { setVistaLocal(null); setDurLocal(null); return undefined }
     const url = URL.createObjectURL(seleccion.archivo)
     setVistaLocal(url)
-    return () => URL.revokeObjectURL(url)
+    setDurLocal(null)
+    const v = document.createElement('video')
+    v.preload = 'metadata'
+    v.onloadedmetadata = () => { if (Number.isFinite(v.duration)) setDurLocal(v.duration) }
+    v.src = url
+    return () => { v.onloadedmetadata = null; v.removeAttribute('src'); URL.revokeObjectURL(url) }
   }, [seleccion])
 
   useEffect(() => {
@@ -192,11 +205,16 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
   const estadoRed = (id) => (id === 'tiktok' ? tt.conectado : !!(grupo && conectada?.(grupo.id, id)))
   const tiktokActivo = redes.tiktok && tt.conectado
   const elegidas = REDES_DESTINO.filter((r) => (r.id === 'tiktok' ? tiktokActivo : redes[r.id]))
+  // Duracion del video elegido (Drive la informa si ya la proceso; los de equipo se leen en el navegador) contra el maximo de TikTok.
+  const duracionVideo = seleccion?.tipo === 'drive' ? seleccion.duracion : seleccion?.tipo === 'local' ? durLocal : null
+  const excedeDuracion = !!(tiktokActivo && creador?.max_seg && duracionVideo && duracionVideo > creador.max_seg)
 
   function validar() {
     const e = []
     if (!seleccion) e.push('Elige un video del Drive o sube uno de tu equipo.')
     if (!elegidas.length) e.push('Elige al menos una red para publicar (TikTok necesita estar conectado).')
+    if (tiktokActivo && errorCreador) e.push(errorCreador)
+    if (tiktokActivo && creador?.max_seg && duracionVideo && duracionVideo > creador.max_seg) e.push(`El video dura ${Math.round(duracionVideo)} s y TikTok permite hasta ${creador.max_seg} s en esta cuenta.`)
     if (tiktokActivo && !privacidad) e.push('TikTok pide que elijas quién puede ver el video.')
     if (tiktokActivo && comercial && !marcaPropia && !marcaTercero) e.push('Si el video promociona algo, indica si es tu marca o contenido de marca.')
     if (tiktokActivo && comercial && marcaTercero && privacidad === 'privado') e.push('El contenido de marca no puede ser privado en TikTok.')
@@ -332,7 +350,7 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
             <div className="grid max-h-[30rem] grid-cols-3 gap-2 overflow-y-auto pr-1" role="listbox" aria-label="Videos del Drive">
               {videos.map((v) => (
                 <Miniatura key={v.id} v={v} activo={seleccion?.tipo === 'drive' && seleccion.id === v.id}
-                  onElegir={() => setSeleccion({ tipo: 'drive', id: v.id, nombre: v.nombre, tamano: v.tamano })} />
+                  onElegir={() => setSeleccion({ tipo: 'drive', id: v.id, nombre: v.nombre, tamano: v.tamano, duracion: v.duracion_seg })} />
               ))}
             </div>
           )}
@@ -380,7 +398,7 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
               </ul>
             )}
 
-            <button type="button" onClick={publicar} disabled={enviando || (tiktokActivo && comercial && !marcaPropia && !marcaTercero)}
+            <button type="button" onClick={publicar} disabled={enviando || (tiktokActivo && (!!errorCreador || excedeDuracion || (comercial && !marcaPropia && !marcaTercero)))}
               className="mt-5 flex h-14 w-full items-center justify-center gap-3 rounded-2xl bg-brand text-base font-semibold text-white shadow-lg transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
               <Send size={20} aria-hidden="true" />{enviando ? 'Enviando…' : programar ? 'Programar' : 'Publicar'}
             </button>
@@ -390,6 +408,7 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
                 ? <><a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noreferrer" className="underline">Política de contenido de marca</a>{' y '}<a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer" className="underline">Confirmación de uso de música de TikTok</a></>
                 : <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noreferrer" className="underline">Confirmación de uso de música de TikTok</a>}.</>}
             </p>
+            {tiktokActivo && <p className="mt-2 text-xs leading-relaxed text-slate">Después de publicar, TikTok puede tardar unos minutos en procesar el video y mostrarlo en tu perfil.</p>}
           </div>
         </section>
 
@@ -435,6 +454,8 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
           <div className="mt-5 border-t border-edge pt-4">
             <span className="mb-1 block text-xs font-semibold tracking-[0.12em] text-slate uppercase">Ajustes adicionales de red</span>
             {tiktokActivo && <p className="mb-1 text-xs text-slate">Publicas en TikTok como <strong>{creador?.usuario || tt.nombre || 'tu cuenta'}</strong></p>}
+            {tiktokActivo && errorCreador && <p role="alert" className="mb-1 text-xs text-red-600">{errorCreador}</p>}
+            {excedeDuracion && <p role="alert" className="mb-1 text-xs text-red-600">{`El video dura ${Math.round(duracionVideo)} s y TikTok permite hasta ${creador.max_seg} s en esta cuenta.`}</p>}
             <Interruptor activo={comentarios} onChange={setComentarios} bloqueado={tiktokActivo && !!creador?.comentarios_bloqueados} aviso="Esta cuenta de TikTok tiene los comentarios desactivados.">Permitir comentarios</Interruptor>
             <Interruptor activo={duo} onChange={setDuo} bloqueado={tiktokActivo && !!creador?.duo_bloqueado} aviso="Esta cuenta de TikTok tiene el dúo desactivado.">Permitir dúo / remix</Interruptor>
             <Interruptor activo={stitch} onChange={setStitch} bloqueado={tiktokActivo && !!creador?.stitch_bloqueado} aviso="Esta cuenta de TikTok tiene el stitch desactivado.">Permitir stitch</Interruptor>
