@@ -260,7 +260,11 @@ def _ajustar_peso(app, ruta, nombre, post_id):
         except subprocess.TimeoutExpired:
             raise BPError("Reducir el peso del video tardó demasiado. Puedes volver a intentarlo.")
         if r.returncode != 0 or not salida.exists():
-            raise BPError("No pude reducir el peso del video (ffmpeg falló).")
+            detalle = " ".join((r.stderr or "").strip().splitlines()[-3:])[:300]
+            if r.returncode in (-9, 137):
+                detalle = "el servidor se quedó sin memoria (código %s). %s" % (r.returncode, detalle)
+            print("[tiktok] post %s: ffmpeg fallo (codigo %s): %s" % (post_id, r.returncode, (r.stderr or "")[-1500:]), flush=True)
+            raise BPError("No pude reducir el peso del video (ffmpeg falló, código %s): %s" % (r.returncode, detalle or "sin detalle"))
         despues = salida.stat().st_size
         if despues <= objetivo:
             print("[tiktok] post %s: video reducido %d MB -> %d MB para BulkPublish" % (post_id, antes // 1048576, despues // 1048576), flush=True)
