@@ -16,6 +16,7 @@ puede correr en varios procesos, tomar una publicacion es una operacion atomica 
 La cola son los videos sueltos dentro de DEDIKA APP del grupo (opcion A).
 """
 import mimetypes
+import os
 import re
 import shutil
 import subprocess
@@ -47,6 +48,7 @@ REINTENTO_SEG = 2       # entre reintentos de una parte que fallo (las pruebas l
 ESPERA_SEG = 10         # entre consultas a BulkPublish mientras TikTok procesa (las pruebas lo ponen en 0)
 CONSULTAS = 18          # ~3 minutos; si sigue en curso lo retoma el bucle
 _claim = threading.Lock()   # evita que dos hilos de ESTE proceso llenen el mismo dia a la vez
+_comprimir = threading.Lock()   # ffmpeg gasta mucha RAM: solo se reduce un video a la vez (los demas esperan su turno)
 _visto = {}                 # post_id -> (primera vez que se vio 'publicando', ultima consulta)
 
 
@@ -252,7 +254,7 @@ def _ajustar_peso(app, ruta, nombre, post_id):
     salida = ruta.with_name("tiktok.mp4")
     for _ in range(INTENTOS_COMPRIMIR):
         cmd = [ff, "-y", "-hide_banner", "-loglevel", "error", "-i", str(ruta), "-map", "0:v:0", "-map", "0:a:0?",
-               "-c:v", "libx264", "-preset", "veryfast", "-b:v", "%dk" % kbps, "-maxrate", "%dk" % int(kbps * 1.2),
+               "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-x264-params", "rc-lookahead=10", "-b:v", "%dk" % kbps, "-maxrate", "%dk" % int(kbps * 1.2),
                "-bufsize", "%dk" % (kbps * 2), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "%dk" % AUDIO_KBPS,
                "-movflags", "+faststart", str(salida)]
         try:
@@ -356,7 +358,10 @@ def _publicar(app, post_id):
             tmp = tempfile.mkdtemp(prefix="dk_tt_")
             with app.app_context():
                 ruta, nombre = _bajar(app, p["grupo_id"], p["archivo_id"], tmp)
-            ruta, nombre = _ajustar_peso(app, ruta, nombre, post_id)   # solo la copia para TikTok; el original en Drive no cambia
+            if _tope_tiktok(cfg) and os.path.getsize(ruta) > _tope_tiktok(cfg) * 1048576:
+                _set(db, post_id, mensaje="Esperando turno para reducir el peso del video (se hace de uno en uno)...")
+            with _comprimir:   # un solo ffmpeg a la vez: varios juntos agotan la memoria del servidor
+                ruta, nombre = _ajustar_peso(app, ruta, nombre, post_id)   # solo la copia para TikTok; el original en Drive no cambia
             media_id = _subir_media(key, ruta, nombre)
             etapa = "post"
             cuerpo = {"content": (p["caption"] or "")[:CAPTION_MAX],
