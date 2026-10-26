@@ -119,6 +119,16 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
       .catch(() => setTt({ configurado: false, conectado: false, nombre: '' }))
   }, [])
 
+  // TikTok exige consultar al creador y mostrar solo las opciones de privacidad que permite a esa cuenta (null = sin datos).
+  const [opcionesTt, setOpcionesTt] = useState(null)
+  useEffect(() => {
+    if (!tt.conectado) { setOpcionesTt(null); return }
+    fetch('/api/tiktok/oauth/creador').then((r) => (r.ok ? r.json() : null))
+      .then((j) => setOpcionesTt(j?.privacidad?.length ? j.privacidad : null)).catch(() => setOpcionesTt(null))
+  }, [tt.conectado])
+  useEffect(() => { if (opcionesTt && privacidad && !opcionesTt.includes(privacidad)) setPrivacidad('') }, [opcionesTt, privacidad])
+  const bloqueada = (id) => tiktokActivo && !!opcionesTt && !opcionesTt.includes(id)
+
   useEffect(() => { if (!grupoId && grupos[0]) setGrupoId(grupos[0].id) }, [grupos, grupoId])
 
   async function cargarVideos(g) {
@@ -191,26 +201,32 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
     return { ok: false, texto: 'La sesión de TikTok se reinició. Pulsa Conectar en la tarjeta de TikTok y vuelve a intentarlo.' }
   }
 
+  // Lo que eligió la persona en la pantalla; el servidor lo convierte a los campos de TikTok (Direct Post).
+  function ajustesTiktok() {
+    return { descripcion, privacidad, comentarios, duo, stitch, comercial, marca_propia: marcaPropia, marca_tercero: marcaTercero, portada_seg: portadaSeg }
+  }
+
   async function publicarEnTiktok() {
     if (seleccion.tipo === 'local') {
       try {
         const datos = new FormData()
         datos.append('video', seleccion.archivo)
+        Object.entries(ajustesTiktok()).forEach(([k, v]) => datos.append(k, String(v)))
         const r = await fetch('/api/tiktok/oauth/subir', { method: 'POST', body: datos })
         if (r.status === 401) return sesionTiktokPerdida()
         const j = await r.json().catch(() => ({}))
-        return { ok: r.ok, texto: r.ok ? (j.mensaje || 'Enviado a TikTok como borrador.') : (j.error || 'TikTok no aceptó el video.') }
+        return { ok: r.ok, texto: r.ok ? (j.mensaje || 'Publicado en TikTok.') : (j.error || 'TikTok no aceptó el video.') }
       } catch { return { ok: false, texto: 'No se pudo subir el video a TikTok.' } }
     }
-    if (!modoReal) return { ok: true, texto: 'Enviado a TikTok como borrador (simulación: este video de ejemplo no tiene archivo real).' }
+    if (!modoReal) return { ok: true, texto: 'Publicado en TikTok (simulación: este video de ejemplo no tiene archivo real).' }
     try {
       const r = await fetch('/api/tiktok/oauth/subir-drive', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ grupo_id: grupo.id, archivo_id: seleccion.id }),
+        body: JSON.stringify({ grupo_id: grupo.id, archivo_id: seleccion.id, ...ajustesTiktok() }),
       })
       if (r.status === 401) return sesionTiktokPerdida()
       const j = await r.json().catch(() => ({}))
-      return { ok: r.ok, texto: r.ok ? (j.mensaje || 'Enviado a TikTok como borrador.') : (j.error || 'TikTok no aceptó el video.') }
+      return { ok: r.ok, texto: r.ok ? (j.mensaje || 'Publicado en TikTok.') : (j.error || 'TikTok no aceptó el video.') }
     } catch { return { ok: false, texto: 'No se pudo subir el video del Drive a TikTok.' } }
   }
 
@@ -377,14 +393,14 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
             <legend className={ETIQUETA}>¿Quién puede verlo?{tiktokActivo ? ' (obligatorio en TikTok)' : ''}</legend>
             <div className="grid grid-cols-3 gap-2">
               {PRIVACIDAD.map(({ id, texto, Icono, color }) => (
-                <label key={id} className={`flex cursor-pointer flex-col items-center gap-2 rounded-2xl border-2 px-3 py-3 text-sm transition ${privacidad === id ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-edge hover:bg-canvas'}`}>
-                  <input type="radio" name="privacidad" value={id} checked={privacidad === id} onChange={() => setPrivacidad(id)} className="sr-only" />
+                <label key={id} className={`flex ${bloqueada(id) ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'} flex-col items-center gap-2 rounded-2xl border-2 px-3 py-3 text-sm transition ${privacidad === id ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-edge hover:bg-canvas'}`}>
+                  <input type="radio" name="privacidad" value={id} checked={privacidad === id} disabled={bloqueada(id)} onChange={() => setPrivacidad(id)} className="sr-only" />
                   <span className={`flex h-9 w-9 items-center justify-center rounded-full ${color}`}><Icono size={18} aria-hidden="true" /></span>
                   {texto}
                 </label>
               ))}
             </div>
-            {tiktokActivo && <p className="mt-2 text-xs text-slate">Mientras la app de TikTok no esté auditada, solo permite publicaciones privadas y el video llega como borrador.</p>}
+            {tiktokActivo && <p className="mt-2 text-xs text-slate">Mientras la app de TikTok no esté auditada, solo permite publicaciones privadas: el video se publica en tu cuenta, pero solo tú lo ves (tu cuenta debe estar en modo privado).</p>}
           </fieldset>
 
           <div className="mt-5">

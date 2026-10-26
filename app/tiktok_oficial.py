@@ -4,7 +4,8 @@ Reglas de seguridad de este modulo:
 - No usa la base de datos ni las cuentas reales de la app. Todo vive en memoria y se pierde al reiniciar.
 - Usa SIEMPRE las credenciales del entorno Sandbox (TIKTOK_SANDBOX_CLIENT_KEY / TIKTOK_SANDBOX_CLIENT_SECRET),
   que solo funcionan con cuentas de prueba (target users) registradas en el portal. Si faltan, todo responde "no configurado".
-- Solo sube como BORRADOR en la bandeja de TikTok (scope video.upload). Nunca publica directo.
+- Publica con Direct Post (scope video.publish). Mientras la app no pase la auditoria de TikTok, TikTok fuerza el modo privado
+  (SELF_ONLY) y la cuenta debe estar en privado; antes de publicar se consultan las opciones del creador (creator_info).
 - El navegador solo recibe una cookie aleatoria; los tokens nunca salen del servidor.
 - Rutas: /api/tiktok/oauth/{iniciar,callback,estado,subir,desconectar}. El callback es el Redirect URI guardado en el portal.
 """
@@ -22,7 +23,7 @@ bp = Blueprint("tiktok_oficial", __name__)
 AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/"
 API = "https://open.tiktokapis.com/v2"
 CALLBACK = "/api/tiktok/oauth/callback"
-SCOPES = "user.info.basic,video.upload"
+SCOPES = "user.info.basic,video.publish"
 COOKIE_ESTADO = "dk_tt_estado"
 COOKIE_SESION = "dk_tt_sesion"
 MAX_BYTES = 50 * 1024 * 1024          # el demo no necesita mas (limite del video de revision)
@@ -137,7 +138,7 @@ def retorno():
         if r.status_code != 200 or not tok.get("access_token"):
             print("[tiktok-oauth] token rechazado:", str(tok)[:200], flush=True)
             return _volver("tiktok_fallo")
-        if "video.upload" not in (tok.get("scope") or ""):
+        if "video.publish" not in (tok.get("scope") or ""):
             return _volver("faltan_permisos")
         u = _http("GET", API + "/user/info/", params={"fields": "open_id,display_name,avatar_url"},
                   headers={"Authorization": "Bearer " + tok["access_token"]})
@@ -177,7 +178,86 @@ def desconectar():
     return jsonify({"conectado": False})
 
 
-# --------------------------------------------------------------------------- subir borrador
+# --------------------------------------------------------------------------- publicar (Direct Post)
+PRIVACIDAD = {"publico": "PUBLIC_TO_EVERYONE", "amigos": "MUTUAL_FOLLOW_FRIENDS", "privado": "SELF_ONLY"}
+PRIVACIDAD_INV = {v: k for k, v in PRIVACIDAD.items()}
+
+
+def _b(v):
+    return v is True or str(v).strip().lower() in ("1", "true", "si")
+
+
+def _ajustes(d):
+    """Arma post_info (Direct Post) con lo que la persona eligio en la pantalla Publicar."""
+    privacidad = PRIVACIDAD.get(str(d.get("privacidad") or ""))
+    if not privacidad:
+        raise ValueError("Elige quien puede ver el video.")
+    try:
+        portada_ms = max(0, int(float(d.get("portada_seg") or 0) * 1000))
+    except ValueError:
+        portada_ms = 0
+    info = {"title": str(d.get("descripcion") or "")[:2200], "privacy_level": privacidad,
+            "disable_comment": not _b(d.get("comentarios")),
+            "disable_duet": not _b(d.get("duo")),
+            "disable_stitch": not _b(d.get("stitch")),
+            "video_cover_timestamp_ms": portada_ms}
+    if _b(d.get("comercial")):
+        info["brand_organic_toggle"] = _b(d.get("marca_propia"))
+        info["brand_content_toggle"] = _b(d.get("marca_tercero"))
+    return info
+
+
+def _creador(s):
+    """Datos del creador que TikTok exige consultar antes de publicar (opciones de privacidad, permisos)."""
+    r = _http("POST", API + "/post/publish/creator_info/query/",
+              headers={"Authorization": "Bearer " + _token(s), "Content-Type": "application/json; charset=UTF-8"})
+    j = r.json() if r.content else {}
+    if r.status_code != 200 or not j.get("data"):
+        print("[tiktok-oauth] creator_info fallo:", r.status_code, str(j)[:300], flush=True)
+        raise ValueError(_error_tiktok(r, "TikTok no entrego los datos de la cuenta."))
+    return j["data"]
+
+
+def _esperar_resultado(s, publish_id):
+    """Pregunta a TikTok como va la publicacion (hasta ~20 s). Devuelve (ok, mensaje)."""
+    estado = ""
+    for _ in range(8):
+        try:
+            r = _http("POST", API + "/post/publish/status/fetch/", timeout=15,
+                      headers={"Authorization": "Bearer " + _token(s), "Content-Type": "application/json; charset=UTF-8"},
+                      json={"publish_id": publish_id})
+            d = ((r.json() or {}).get("data") or {}) if r.status_code == 200 else {}
+        except (requests.RequestException, ValueError, RuntimeError):
+            d = {}
+        estado = d.get("status") or estado
+        if estado == "PUBLISH_COMPLETE":
+            return True, "Publicado en TikTok. Mientras la app no pase la auditoria de TikTok, el video queda en modo privado: solo tu lo ves."
+        if estado == "FAILED":
+            return False, "TikTok no pudo publicar el video (%s)." % (d.get("fail_reason") or "sin detalle")
+        time.sleep(2.5)
+    return True, "Video enviado. TikTok lo esta procesando y aparecera en tu perfil en unos minutos."
+
+
+@bp.get("/api/tiktok/oauth/creador")
+def creador():
+    s = _sesion()
+    if not s:
+        return jsonify({"error": "Primero conecta tu cuenta de TikTok."}), 401
+    try:
+        d = _creador(s)
+    except RuntimeError as e:
+        return jsonify({"error": str(e)}), 401
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 502
+    except requests.RequestException:
+        return jsonify({"error": "No pude comunicarme con TikTok. Intentalo de nuevo."}), 502
+    return jsonify({"usuario": d.get("creator_nickname") or d.get("creator_username") or s["nombre"],
+                    "privacidad": [PRIVACIDAD_INV[o] for o in (d.get("privacy_level_options") or []) if o in PRIVACIDAD_INV],
+                    "comentarios_bloqueados": bool(d.get("comment_disabled")), "duo_bloqueado": bool(d.get("duet_disabled")),
+                    "stitch_bloqueado": bool(d.get("stitch_disabled")), "max_seg": d.get("max_video_post_duration_sec")})
+
+
+# --------------------------------------------------------------------------- publicar video
 @bp.post("/api/tiktok/oauth/subir")
 def subir():
     s = _sesion()
@@ -192,17 +272,29 @@ def subir():
     if len(datos) > MAX_BYTES:
         return jsonify({"error": "En esta demo el video puede pesar hasta 50 MB."}), 413
     mime = f.mimetype if (f.mimetype or "").startswith("video/") else "video/mp4"
-    return _enviar(s, len(datos), lambda a, b: datos[a:b], mime)
+    try:
+        ajustes = _ajustes(request.form)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    return _enviar(s, len(datos), lambda a, b: datos[a:b], mime, ajustes)
 
 
-def _enviar(s, total, leer, mime):
-    """Sube el video a la bandeja de TikTok (borrador). leer(ini, fin) devuelve esos bytes del video."""
+def _enviar(s, total, leer, mime, ajustes):
+    """Publica el video en TikTok (Direct Post). leer(ini, fin) devuelve esos bytes del video."""
     partes = max(1, total // CHUNK)          # la ultima parte absorbe el resto, como pide TikTok
     tam_parte = total if partes == 1 else CHUNK
     try:
-        r = _http("POST", API + "/post/publish/inbox/video/init/",
+        # TikTok exige consultar al creador antes de publicar y respetar las opciones de privacidad que devuelve.
+        try:
+            opciones = _creador(s).get("privacy_level_options") or []
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 502
+        if opciones and ajustes["privacy_level"] not in opciones:
+            return jsonify({"error": "TikTok no permite esa opcion de privacidad para esta cuenta. Elige otra."}), 400
+        r = _http("POST", API + "/post/publish/video/init/",
                   headers={"Authorization": "Bearer " + _token(s), "Content-Type": "application/json; charset=UTF-8"},
-                  json={"source_info": {"source": "FILE_UPLOAD", "video_size": total,
+                  json={"post_info": ajustes,
+                        "source_info": {"source": "FILE_UPLOAD", "video_size": total,
                                         "chunk_size": tam_parte, "total_chunk_count": partes}})
         j = r.json() if r.content else {}
         info = j.get("data") or {}
@@ -222,8 +314,10 @@ def _enviar(s, total, leer, mime):
         return jsonify({"error": str(e)}), 401
     except (requests.RequestException, ValueError):
         return jsonify({"error": "No pude comunicarme con TikTok. Intentalo de nuevo."}), 502
-    return jsonify({"ok": True, "publish_id": info.get("publish_id"),
-                    "mensaje": "Listo: el video esta en tu bandeja de TikTok como borrador. Abre la app de TikTok para revisarlo."})
+    ok, mensaje = _esperar_resultado(s, info.get("publish_id"))
+    if not ok:
+        return jsonify({"error": mensaje}), 502
+    return jsonify({"ok": True, "publish_id": info.get("publish_id"), "mensaje": mensaje})
 
 
 @bp.post("/api/tiktok/oauth/subir-drive")
@@ -237,6 +331,10 @@ def subir_drive():
     grupo_id, archivo_id = str(j.get("grupo_id") or ""), str(j.get("archivo_id") or "")
     if not (grupo_id and archivo_id) or not tp._grupo_mio(grupo_id):
         return jsonify({"error": "No encontre ese video en tu Drive."}), 404
+    try:
+        ajustes = _ajustes(j)
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
     with tempfile.TemporaryDirectory() as tmp:
         try:
             ruta, _nombre = tp._bajar(current_app, grupo_id, archivo_id, tmp)
@@ -247,4 +345,4 @@ def subir_drive():
             def leer(ini, fin):
                 fh.seek(ini)
                 return fh.read(fin - ini)
-            return _enviar(s, ruta.stat().st_size, leer, mime)
+            return _enviar(s, ruta.stat().st_size, leer, mime, ajustes)

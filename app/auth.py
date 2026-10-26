@@ -34,7 +34,7 @@ COOKIE_OAUTH = "dk_oauth"
 PUBLICAS = {"/api/config", "/api/auth/me", "/api/auth/logout", "/api/auth/google/start", CALLBACK,
             # TikTok oficial (Sandbox) de /publicador: esa pagina no tiene login; ver app/tiktok_oficial.py
             "/api/tiktok/oauth/iniciar", "/api/tiktok/oauth/callback", "/api/tiktok/oauth/estado",
-            "/api/tiktok/oauth/subir", "/api/tiktok/oauth/desconectar"}
+            "/api/tiktok/oauth/subir", "/api/tiktok/oauth/desconectar", "/api/tiktok/oauth/creador"}
 
 
 def _cfg():

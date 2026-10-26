@@ -27,21 +27,34 @@ class Resp:
         return self._d
 
 
+def VIDEO(n):
+    """Datos de formulario con un video de n bytes."""
+    return {"video": (io.BytesIO(b"0" * n), "v.mp4")}
+
+
 class TikTok:
     def __init__(self):
         self.llamadas, self.init_ok = [], True
+        self.opciones = ["SELF_ONLY", "MUTUAL_FOLLOW_FRIENDS"]
+        self.estado = "PUBLISH_COMPLETE"
 
     def __call__(self, metodo, url, **kw):
         self.llamadas.append((metodo, url, kw))
         if url == tt.API + "/oauth/token/":
             return Resp(200, {"access_token": "AT", "refresh_token": "RT", "expires_in": 86400, "open_id": "o1",
-                              "scope": "user.info.basic,video.upload"})
+                              "scope": "user.info.basic,video.publish"})
         if url == tt.API + "/user/info/":
             return Resp(200, {"data": {"user": {"open_id": "o1", "display_name": "Cuenta Prueba", "avatar_url": None}}})
-        if url == tt.API + "/post/publish/inbox/video/init/":
+        if url == tt.API + "/post/publish/creator_info/query/":
+            return Resp(200, {"data": {"creator_nickname": "Cuenta Prueba", "privacy_level_options": self.opciones,
+                                       "comment_disabled": False, "duet_disabled": True, "stitch_disabled": False,
+                                       "max_video_post_duration_sec": 300}, "error": {"code": "ok"}})
+        if url == tt.API + "/post/publish/video/init/":
             if not self.init_ok:
                 return Resp(403, {"error": {"code": "scope_not_authorized", "message": "no"}})
             return Resp(200, {"data": {"publish_id": "p1", "upload_url": "https://upload.example/x"}, "error": {"code": "ok"}})
+        if url == tt.API + "/post/publish/status/fetch/":
+            return Resp(200, {"data": {"status": self.estado, "fail_reason": "file_format_check_failed"}, "error": {"code": "ok"}})
         if url == "https://upload.example/x":
             return Resp(201, {})
         if url == tt.API + "/oauth/revoke/":
@@ -57,6 +70,9 @@ class PruebasTikTokOficial(unittest.TestCase):
         p = mock.patch.object(tt, "_http", self.t)
         p.start()
         self.addCleanup(p.stop)
+        p2 = mock.patch.object(tt.time, "sleep")   # la consulta de estado no debe esperar de verdad
+        p2.start()
+        self.addCleanup(p2.stop)
 
     def cliente(self, cfg=None):
         return create_app(dict(cfg or CFG), db=self.db).test_client()
@@ -66,7 +82,8 @@ class PruebasTikTokOficial(unittest.TestCase):
         q = parse_qs(urlparse(r.headers["Location"]).query)
         self.assertEqual(q["client_key"], ["sbkey"])
         self.assertEqual(q["redirect_uri"], ["https://dedika-app.up.railway.app/api/tiktok/oauth/callback"])
-        self.assertEqual(q["scope"], ["user.info.basic,video.upload"])
+        self.assertEqual(q["scope"], ["user.info.basic,video.publish"])
+        self.assertEqual(q["disable_auto_auth"], ["1"])
         return c.get("/api/tiktok/oauth/callback", query_string={"code": "c", "state": q["state"][0]})
 
     def test_sin_credenciales_no_configurado(self):
@@ -97,24 +114,71 @@ class PruebasTikTokOficial(unittest.TestCase):
         r = self.cliente().post("/api/tiktok/oauth/subir", data={"video": (io.BytesIO(b"x"), "v.mp4")}, headers=ORIGEN)
         self.assertEqual(r.status_code, 401)
 
-    def test_subir_borrador(self):
+    def test_publicar_directo(self):
         c = self.cliente()
         self.conectar(c)
-        r = c.post("/api/tiktok/oauth/subir", data={"video": (io.BytesIO(b"0" * 1000), "v.mp4")}, headers=ORIGEN)
+        datos = dict(VIDEO(1000), descripcion="Hola #tiktok", privacidad="privado", comentarios="true", duo="false", stitch="false",
+                     comercial="false", portada_seg="2")
+        r = c.post("/api/tiktok/oauth/subir", data=datos, headers=ORIGEN)
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
         self.assertEqual(r.get_json()["publish_id"], "p1")
-        init = [k for m, u, k in self.t.llamadas if u.endswith("/inbox/video/init/")][0]
+        self.assertIn("Publicado", r.get_json()["mensaje"])
+        init = [k for m, u, k in self.t.llamadas if u.endswith("/publish/video/init/")][0]
         self.assertEqual(init["json"]["source_info"], {"source": "FILE_UPLOAD", "video_size": 1000, "chunk_size": 1000, "total_chunk_count": 1})
+        self.assertEqual(init["json"]["post_info"], {"title": "Hola #tiktok", "privacy_level": "SELF_ONLY", "disable_comment": False,
+                                                     "disable_duet": True, "disable_stitch": True, "video_cover_timestamp_ms": 2000})
         put = [k for m, u, k in self.t.llamadas if m == "PUT"][0]
         self.assertEqual(put["headers"]["Content-Range"], "bytes 0-999/1000")
-        self.assertFalse(any("/publish/video/init" in u for m, u, k in self.t.llamadas))  # nunca publicacion directa
+        self.assertFalse(any("/inbox/" in u for m, u, k in self.t.llamadas))  # ya no es borrador
+        # TikTok exige consultar al creador antes de publicar
+        urls = [u for m, u, k in self.t.llamadas]
+        self.assertLess(urls.index(tt.API + "/post/publish/creator_info/query/"), urls.index(tt.API + "/post/publish/video/init/"))
+
+    def test_contenido_comercial(self):
+        c = self.cliente()
+        self.conectar(c)
+        c.post("/api/tiktok/oauth/subir", data=dict(VIDEO(10), privacidad="privado", comercial="true", marca_propia="true", marca_tercero="false"),
+               headers=ORIGEN)
+        info = [k for m, u, k in self.t.llamadas if u.endswith("/publish/video/init/")][0]["json"]["post_info"]
+        self.assertEqual((info["brand_organic_toggle"], info["brand_content_toggle"]), (True, False))
+
+    def test_publicar_exige_privacidad(self):
+        c = self.cliente()
+        self.conectar(c)
+        r = c.post("/api/tiktok/oauth/subir", data=VIDEO(10), headers=ORIGEN)
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(any("/video/init/" in u for m, u, k in self.t.llamadas))
+
+    def test_privacidad_que_tiktok_no_permite(self):
+        c = self.cliente()
+        self.conectar(c)
+        self.t.opciones = ["SELF_ONLY"]
+        r = c.post("/api/tiktok/oauth/subir", data=dict(VIDEO(10), privacidad="publico"), headers=ORIGEN)
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(any("/video/init/" in u for m, u, k in self.t.llamadas))
+
+    def test_tiktok_falla_al_publicar(self):
+        c = self.cliente()
+        self.conectar(c)
+        self.t.estado = "FAILED"
+        r = c.post("/api/tiktok/oauth/subir", data=dict(VIDEO(10), privacidad="privado"), headers=ORIGEN)
+        self.assertEqual(r.status_code, 502)
+        self.assertIn("file_format_check_failed", r.get_json()["error"])
+
+    def test_datos_del_creador(self):
+        c = self.cliente()
+        self.assertEqual(c.get("/api/tiktok/oauth/creador").status_code, 401)
+        self.conectar(c)
+        j = c.get("/api/tiktok/oauth/creador").get_json()
+        self.assertEqual(j["privacidad"], ["privado", "amigos"])
+        self.assertTrue(j["duo_bloqueado"])
 
     def test_subir_varias_partes(self):
         c = self.cliente()
         self.conectar(c)
         total = tt.CHUNK * 2 + 123
         with mock.patch.object(tt, "MAX_BYTES", total + 1):
-            r = c.post("/api/tiktok/oauth/subir", data={"video": (io.BytesIO(b"0" * total), "v.mp4")}, headers=ORIGEN)
+            r = c.post("/api/tiktok/oauth/subir", data=dict(VIDEO(total), privacidad="privado"), headers=ORIGEN)
         self.assertEqual(r.status_code, 200)
         puts = [k["headers"]["Content-Range"] for m, u, k in self.t.llamadas if m == "PUT"]
         self.assertEqual(puts[0], "bytes 0-%d/%d" % (tt.CHUNK - 1, total))
@@ -125,7 +189,7 @@ class PruebasTikTokOficial(unittest.TestCase):
         c = self.cliente()
         self.conectar(c)
         self.t.init_ok = False
-        r = c.post("/api/tiktok/oauth/subir", data={"video": (io.BytesIO(b"0" * 10), "v.mp4")}, headers=ORIGEN)
+        r = c.post("/api/tiktok/oauth/subir", data=dict(VIDEO(10), privacidad="privado"), headers=ORIGEN)
         self.assertEqual(r.status_code, 502)
         self.assertIn("scope_not_authorized", r.get_json()["error"])
 
