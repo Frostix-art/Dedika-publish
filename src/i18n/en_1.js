@@ -180,9 +180,6 @@ export const EN_1 = [
   [`Ideas creativas`, `Creative ideas`],
   [`Receta rápida de empanadas`, `Quick empanada recipe`],
   [`Dato curioso del día`, `Fun fact of the day`],
-  [`ASI SE HACE`, `HOW IT'S DONE`],
-  [`BANCO DE HISTORIAS`, `STORY BANK`],
-  [`YA PUBLICADOS`, `ALREADY PUBLISHED`],
 
   // --- Gema / planes ---
   [`Propuesta de recordatorio`, `Reminder proposal`],

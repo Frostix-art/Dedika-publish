@@ -188,6 +188,8 @@ export const EN_3 = [
   [`Público`, `Public`],
   [`Solo amigos`, `Friends only`],
   [`Privado`, `Private`],
+  [`Selecciona quién puede verlo`, `Select who can view it`],
+  [`seg`, `sec`],
   [`Mientras la app de TikTok no esté auditada, solo permite publicaciones privadas: el video se publica en tu cuenta, pero solo tú lo ves (tu cuenta debe estar en modo privado).`, `While the TikTok app is not audited, it only allows private posts: the video is published to your account, but only you can see it (your account must be in private mode).`],
   [`Portada y fotograma`, `Cover and frame`],
   [`Seleccionar fotograma`, `Select frame`],

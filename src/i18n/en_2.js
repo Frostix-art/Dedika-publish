@@ -56,8 +56,6 @@ export const EN_2 = [
   [`Modo claro`, `Light mode`],
   [`Modo oscuro`, `Dark mode`],
   [`Dedika Studio`, `Dedika Studio`],
-  [`La Receta del Día`, `Recipe of the Day`],
-  [`Así se hace`, `How it's done`],
   [`Accesos rápidos`, `Quick access`],
   [`Resumen operativo`, `Operations summary`],
   [`Estado de publicaciones`, `Post status`],
