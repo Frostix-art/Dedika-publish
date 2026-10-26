@@ -109,3 +109,17 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - 2026-10-26: Publicar: si el servidor responde 401 al subir a TikTok (sesion en memoria perdida tras un despliegue), la tarjeta pasa a Desconectado y se pide volver a Conectar. Causa probable no confirmada en logs: cada despliegue de Railway borra la sesion de TikTok.
 
 - 2026-10-26: TikTok oficial pasa de borrador (inbox, video.upload) a DIRECT POST (video.publish). POST /post/publish/video/init/ con post_info (titulo, privacidad, comentarios, duo, stitch, marca, portada) + consulta previa creator_info (nuevo GET /api/tiktok/oauth/creador, publico acotado a la sesion TikTok) + estado con status/fetch. Sin auditoria TikTok fuerza SELF_ONLY y la cuenta debe estar en modo privado. Frontend envia los ajustes y deshabilita privacidades que TikTok no permita. Pruebas actualizadas pero NO ejecutadas (Flask no instalado en el Python local). REQUIERE EN EL PORTAL: Content Posting API -> activar Direct Post y agregar scope video.publish (Sandbox y Draft); luego volver a Conectar para aceptar el permiso nuevo.
+
+
+## 2026-10-26 (sesion 5, commit 3925847)
+- ALCANCE ACLARADO POR EL USUARIO: todo el trabajo es SOLO en /publicador. No tocar la pagina principal ni su base de datos.
+- Aviso legal de TikTok en Publicar con el texto exacto de la guia: "By posting, you agree to TikTok's Music Usage Confirmation" (con contenido de marca: "Branded Content Policy and Music Usage Confirmation"). Diccionario en src/i18n/en_3.js. Build OK, subido a main.
+- Railway redespliega al subir: se pierde la sesion de TikTok. Desconectar y Conectar antes de grabar el demo.
+- NUEVO ENFOQUE: /publicador se plantea como producto multiusuario competidor directo de Metricool (cada creador conecta SU cuenta y publica SU contenido), no como herramienta personal. Revisar textos (login, legales, descripcion de la app en TikTok, nombres de ejemplo).
+- Archivo suelto sin versionar: src/pages/Estadisticas.jsx.bak (no subir).
+- REGLA DE TRABAJO: no deducir sin preguntar; avisar antes y despues de cada bloque.
+
+## 2026-10-26 (sesion 5, auditoria de UX de Direct Post en Publicar.jsx)
+- Hecho: apodo del creador (creator_info) en 'Publicas en TikTok como'; comentarios/duo/stitch bloqueados si creator_info los desactiva; opcion Privado deshabilitada con tooltip 'Branded content visibility cannot be set to private.' al marcar contenido de marca; boton Publicar deshabilitado si contenido comercial esta activo sin 'Tu marca' ni 'Contenido de marca'.
+- PENDIENTE (guia de TikTok): validar duracion del video contra max_video_post_duration_sec (backend ya devuelve max_seg en /api/tiktok/oauth/creador; falta la duracion del video: local con <video>, Drive requiere pedir videoMediaMetadata en app/drive.py); manejar can_not_post; aviso de 'el contenido puede tardar unos minutos en procesarse' tras publicar.
+- Pruebas no ejecutadas (Flask no instalado local); solo build OK, sin probar en navegador.

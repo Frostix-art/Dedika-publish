@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CalendarClock, CircleAlert, CircleCheck, Film, Globe, ImagePlus, Lock, Play, Send, Upload, Users } from 'lucide-react'
 import { Facebook, TikTok, YouTube } from '../components/Iconos.jsx'
 import { driveReal, listarGrupos } from '../api.js'
+import { idioma } from '../i18n/index.js'
 
 // Publicador manual (solo /publicador, modo prueba): nada se guarda en la base de datos.
 // Sirve para TikTok, Facebook y YouTube, pero por ahora SOLO TikTok publica de verdad (login oficial, Sandbox: sube como borrador
@@ -35,12 +36,12 @@ function Titulo({ Icono, color = 'bg-brand-soft text-brand', children }) {
   )
 }
 
-function Interruptor({ activo, onChange, children }) {
+function Interruptor({ activo, onChange, children, bloqueado = false, aviso }) {
   return (
-    <label className="flex items-center justify-between gap-4 py-2.5 text-sm">
+    <label className={`flex items-center justify-between gap-4 py-2.5 text-sm ${bloqueado ? 'opacity-50' : ''}`} title={bloqueado ? aviso : undefined}>
       <span>{children}</span>
-      <button type="button" role="switch" aria-checked={activo} onClick={() => onChange(!activo)}
-        className={`relative h-6 w-11 shrink-0 rounded-full transition ${activo ? 'bg-brand' : 'bg-edge'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}>
+      <button type="button" role="switch" aria-checked={activo} disabled={bloqueado} onClick={() => onChange(!activo)}
+        className={`relative h-6 w-11 shrink-0 rounded-full transition ${bloqueado ? 'cursor-not-allowed' : ''} ${activo ? 'bg-brand' : 'bg-edge'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand`}>
         <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${activo ? 'left-[22px]' : 'left-0.5'}`} />
       </button>
     </label>
@@ -121,14 +122,24 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
 
   // TikTok exige consultar al creador y mostrar solo las opciones de privacidad que permite a esa cuenta (null = sin datos).
   const [opcionesTt, setOpcionesTt] = useState(null)
+  const [creador, setCreador] = useState(null) // respuesta completa de creator_info (apodo, ajustes bloqueados, duracion maxima)
   useEffect(() => {
-    if (!tt.conectado) { setOpcionesTt(null); return }
+    if (!tt.conectado) { setOpcionesTt(null); setCreador(null); return }
     fetch('/api/tiktok/oauth/creador').then((r) => (r.ok ? r.json() : null))
-      .then((j) => setOpcionesTt(j?.privacidad?.length ? j.privacidad : null)).catch(() => setOpcionesTt(null))
+      .then((j) => { setCreador(j || null); setOpcionesTt(j?.privacidad?.length ? j.privacidad : null) }).catch(() => { setCreador(null); setOpcionesTt(null) })
   }, [tt.conectado])
+  // Si TikTok bloquea comentarios, duo o stitch para esta cuenta, quedan apagados y sin poder activarse.
+  useEffect(() => {
+    if (creador?.comentarios_bloqueados) setComentarios(false)
+    if (creador?.duo_bloqueado) setDuo(false)
+    if (creador?.stitch_bloqueado) setStitch(false)
+  }, [creador])
   // "Público" se deja siempre activable (aunque TikTok no lo permita a esta cuenta mientras la app no esté auditada).
   useEffect(() => { if (opcionesTt && privacidad && privacidad !== 'publico' && !opcionesTt.includes(privacidad)) setPrivacidad('') }, [opcionesTt, privacidad])
-  const bloqueada = (id) => id !== 'publico' && tiktokActivo && !!opcionesTt && !opcionesTt.includes(id)
+  // Contenido de marca en TikTok: "Privado" (solo yo) queda deshabilitado, con aviso al pasar el cursor.
+  const privadoPorMarca = (id) => id === 'privado' && tiktokActivo && comercial && marcaTercero
+  useEffect(() => { if (comercial && marcaTercero && privacidad === 'privado') setPrivacidad('') }, [comercial, marcaTercero, privacidad])
+  const bloqueada = (id) => privadoPorMarca(id) || (id !== 'publico' && tiktokActivo && !!opcionesTt && !opcionesTt.includes(id))
 
   useEffect(() => { if (!grupoId && grupos[0]) setGrupoId(grupos[0].id) }, [grupos, grupoId])
 
@@ -369,7 +380,7 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
               </ul>
             )}
 
-            <button type="button" onClick={publicar} disabled={enviando}
+            <button type="button" onClick={publicar} disabled={enviando || (tiktokActivo && comercial && !marcaPropia && !marcaTercero)}
               className="mt-5 flex h-14 w-full items-center justify-center gap-3 rounded-2xl bg-brand text-base font-semibold text-white shadow-lg transition hover:opacity-90 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
               <Send size={20} aria-hidden="true" />{enviando ? 'Enviando…' : programar ? 'Programar' : 'Publicar'}
             </button>
@@ -396,7 +407,7 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
             <legend className={ETIQUETA}>¿Quién puede verlo?{tiktokActivo ? ' (obligatorio en TikTok)' : ''}</legend>
             <div className="grid grid-cols-3 gap-2">
               {PRIVACIDAD.map(({ id, texto, Icono, color }) => (
-                <label key={id} className={`flex ${bloqueada(id) ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'} flex-col items-center gap-2 rounded-2xl border-2 px-3 py-3 text-sm transition ${privacidad === id ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-edge hover:bg-canvas'}`}>
+                <label key={id} title={privadoPorMarca(id) ? (idioma === 'en' ? 'Branded content visibility cannot be set to private.' : 'La visibilidad del contenido de marca no puede ser privada.') : undefined} className={`flex ${bloqueada(id) ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'} flex-col items-center gap-2 rounded-2xl border-2 px-3 py-3 text-sm transition ${privacidad === id ? 'border-brand bg-brand-soft font-semibold text-brand' : 'border-edge hover:bg-canvas'}`}>
                   <input type="radio" name="privacidad" value={id} checked={privacidad === id} disabled={bloqueada(id)} onChange={() => setPrivacidad(id)} className="sr-only" />
                   <span className={`flex h-9 w-9 items-center justify-center rounded-full ${color}`}><Icono size={18} aria-hidden="true" /></span>
                   {texto}
@@ -423,10 +434,10 @@ export default function Publicar({ grupos: gruposDemo, cargando: cargandoDemo, d
 
           <div className="mt-5 border-t border-edge pt-4">
             <span className="mb-1 block text-xs font-semibold tracking-[0.12em] text-slate uppercase">Ajustes adicionales de red</span>
-            {tiktokActivo && <p className="mb-1 text-xs text-slate">Publicas en TikTok como <strong>{tt.nombre || 'tu cuenta'}</strong></p>}
-            <Interruptor activo={comentarios} onChange={setComentarios}>Permitir comentarios</Interruptor>
-            <Interruptor activo={duo} onChange={setDuo}>Permitir dúo / remix</Interruptor>
-            <Interruptor activo={stitch} onChange={setStitch}>Permitir stitch</Interruptor>
+            {tiktokActivo && <p className="mb-1 text-xs text-slate">Publicas en TikTok como <strong>{creador?.usuario || tt.nombre || 'tu cuenta'}</strong></p>}
+            <Interruptor activo={comentarios} onChange={setComentarios} bloqueado={tiktokActivo && !!creador?.comentarios_bloqueados} aviso="Esta cuenta de TikTok tiene los comentarios desactivados.">Permitir comentarios</Interruptor>
+            <Interruptor activo={duo} onChange={setDuo} bloqueado={tiktokActivo && !!creador?.duo_bloqueado} aviso="Esta cuenta de TikTok tiene el dúo desactivado.">Permitir dúo / remix</Interruptor>
+            <Interruptor activo={stitch} onChange={setStitch} bloqueado={tiktokActivo && !!creador?.stitch_bloqueado} aviso="Esta cuenta de TikTok tiene el stitch desactivado.">Permitir stitch</Interruptor>
             <Interruptor activo={comercial} onChange={(v) => { setComercial(v); if (!v) { setMarcaPropia(false); setMarcaTercero(false) } }}>Este video promociona una marca o producto</Interruptor>
             {comercial && (
               <div className="ml-2 border-l-2 border-brand pl-4">
