@@ -323,7 +323,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             <Settings size={20} strokeWidth={1.8} aria-hidden="true" /><span>Configuración</span>
           </button>
         </nav>
-        <div className="hidden border-t border-edge p-4 lg:block">
+        <div className={`hidden border-t border-edge p-4 lg:block ${EN_PUBLICADOR ? 'lg:pb-16' : ''}`}>
           <div className="flex items-center gap-3 px-2 py-2">
             <Avatar usuario={usuario} size={40} />
             <div className="min-w-0 flex-1">

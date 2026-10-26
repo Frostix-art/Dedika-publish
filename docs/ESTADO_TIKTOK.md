@@ -194,3 +194,5 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 ## 2026-10-26 - Pie legal
 - Nuevo src/PieLegal.jsx: pie fijo abajo a la izquierda con Terms of Service / Privacy Policy (EN: /terms y /privacy, ES: /terminos y /privacidad), en pestana nueva. Se muestra en el login y dentro del publicador (solo modo publicador, App.jsx). El boton ES/EN sigue abajo a la derecha.
 - Sin probar en navegador; solo compilo.
+
+- Inicio.jsx: en modo publicador el bloque inferior del menu (usuario + Configuracion) lleva lg:pb-16 para que no lo tape el pie legal.
