@@ -422,6 +422,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             )}
             {vista === 'tiktok' && (
               <TiktokConfig grupos={grupos} cuentas={cuentasTt} listo={ttListo && !cargando} onCuentas={setCuentasTt} api={ttApi}
+                puedeConectar={String(usuario.email || '').trim().toLowerCase() === 'multicu3ntas1@gmail.com'}
                 abrir={ttAbrir} onVolver={() => setVista('grupos')} />
             )}
             {vista === 'grupos' && <MisGrupos grupos={grupos} cargando={cargando} errorCarga={errorCarga} onNuevo={() => setVista('crear')} onGuardar={guardarGrupo}

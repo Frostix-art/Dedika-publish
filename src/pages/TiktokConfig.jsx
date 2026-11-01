@@ -80,7 +80,7 @@ function AvisoTiktok({ id }) {
 }
 
 // Pantalla TikTok: una cuenta por grupo, conectada con la API key de BulkPublish. Se abre desde el "+" de TikTok de cada grupo.
-export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, abrir, onVolver }) {
+export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, abrir, onVolver, puedeConectar = false }) {
   const [editando, setEditando] = useState(null)   // grupoId cuyo formulario está abierto aunque ya tenga cuenta
   const [estados, setEstados] = useState({})       // grupoId -> { cargando, error }
   const [ocupado, setOcupado] = useState(null)
@@ -271,7 +271,9 @@ export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, a
                     </>
                   )}
 
-                  {!c && <AvisoTiktok id={`tt-key-${g.id}`} />}
+                  {!c && (puedeConectar
+                    ? <Formulario id={`tt-key-${g.id}`} onConectar={(k) => conectar(g, k)} />
+                    : <AvisoTiktok id={`tt-key-${g.id}`} />)}
                   {c && editando === g.id && (
                     <div className="mt-8 border-t border-soft pt-6">
                       <Formulario id={`tt-key-${g.id}`} onConectar={(k) => conectar(g, k)} onCancelar={() => setEditando(null)} />

@@ -138,6 +138,9 @@ class PruebasPublicar(unittest.TestCase):
             p = mock.patch.object(tp, nombre, valor)
             p.start()
             self.addCleanup(p.stop)
+        p = mock.patch.object(tiktok, "puede_conectar_tiktok", lambda u: True)   # la restriccion de correo se prueba en test_tiktok.py
+        p.start()
+        self.addCleanup(p.stop)
         tp._visto.clear()
 
     def cliente(self, sub="s1", email="ana@gmail.com"):

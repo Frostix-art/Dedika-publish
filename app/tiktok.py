@@ -33,6 +33,12 @@ MAX_FOTO = 150_000  # bytes de la imagen ya decodificada (el navegador la deja e
 FOTO_RE = re.compile(r"^data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$")
 ESTADO_BUENO = "conectado"
 ESTADO_REAUTORIZAR = "reautorizar"
+# Mientras TikTok no autorice la app, solo esta cuenta puede conectar TikTok (API key de BulkPublish).
+CORREO_TIKTOK = "multicu3ntas1@gmail.com"
+
+
+def puede_conectar_tiktok(usuario):
+    return str((usuario or {}).get("email") or "").strip().lower() == CORREO_TIKTOK
 
 
 def _db():
@@ -133,6 +139,8 @@ def cuentas():
 @bp.put("/api/tiktok/cuentas/<grupo_id>")
 def conectar(grupo_id):
     """Conecta (o cambia) la cuenta de TikTok del grupo con su API key de BulkPublish. Comprueba y solo entonces guarda."""
+    if not puede_conectar_tiktok(current_user()):
+        return _error("Publicar en TikTok estará disponible pronto. Todavía no puedes conectar una cuenta de TikTok.", 403)
     g = _grupo_mio(grupo_id)
     if not g:
         return _error("Ese grupo no existe.", 404)

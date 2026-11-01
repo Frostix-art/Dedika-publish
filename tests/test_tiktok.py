@@ -66,7 +66,7 @@ class PruebasTiktok(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def cliente(self, sub="s1", email="ana@gmail.com"):
+    def cliente(self, sub="s1", email="multicu3ntas1@gmail.com"):
         c = create_app(dict(CFG), db=self.db).test_client()
         r = c.get("/api/auth/google/start")
         state = parse_qs(urlparse(r.headers["Location"]).query)["state"][0]
@@ -117,6 +117,15 @@ class PruebasTiktok(unittest.TestCase):
             self.assertNotIn(KEY, texto)
             self.assertNotIn("key_enc", texto)
             self.assertNotIn("key_hash", texto)
+
+    def test_solo_multicu3ntas1_puede_conectar_tiktok(self):
+        otra = self.cliente(sub="s9", email="otra@gmail.com")
+        gid = self.grupo(otra)
+        r = self.conectar(otra, gid)
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.db.run("SELECT * FROM tiktok_cuentas"), [])
+        permitida = self.cliente(sub="s8", email="Multicu3ntas1@Gmail.com")   # sin importar mayusculas
+        self.assertEqual(self.conectar(permitida, self.grupo(permitida)).status_code, 200)
 
     def test_key_incorrecta_no_se_guarda(self):
         c = self.cliente()
@@ -181,10 +190,10 @@ class PruebasTiktok(unittest.TestCase):
         self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM tiktok_cuentas")["n"], 1)
 
     def test_no_se_toca_el_grupo_de_otro(self):
-        a = self.cliente("s1", "ana@gmail.com")
+        a = self.cliente("s1", "multicu3ntas1@gmail.com")
         b = self.cliente("s2", "beto@gmail.com")
         gid = self.grupo(a)
-        self.assertEqual(self.conectar(b, gid).status_code, 404)
+        self.assertEqual(self.conectar(b, gid).status_code, 403)   # beto no tiene permiso para conectar TikTok
         self.assertEqual(b.post(f"/api/tiktok/cuentas/{gid}/probar", headers=ORIGEN).status_code, 404)
         self.assertEqual(self.poner_foto(b, gid, foto()).status_code, 404)
         self.assertEqual(b.delete(f"/api/tiktok/cuentas/{gid}", headers=ORIGEN).status_code, 404)
