@@ -9,7 +9,7 @@ Reglas del proyecto (se conservan tal cual):
 - El video pasa de DEDIKA APP a YA PUBLICADOS solo cuando salio en TODAS las redes de video de su grupo (ver publicados.py).
 - Desconectar TikTok o cambiar su API key NO cancela nada: lo programado sigue en la base. Si a su hora no hay cuenta conectada,
   queda 'vencido' (no se pierde) y se publica con "publicar ahora" cuando haya cuenta.
-- Hasta 100 MB se sube en una sola peticion; de ahi hasta VIDEO_MAX_MB (1 GB por defecto) se sube por partes de 10 MB.
+- Hasta 90 MB se sube en una sola peticion; de ahi hasta VIDEO_MAX_MB (1 GB por defecto) se sube por partes de 10 MB. Sin recomprimir.
 
 Diferencias con la app anterior: la key sale de tiktok_cuentas (cifrada), el video se baja del Drive OAuth del grupo, y como la web
 puede correr en varios procesos, tomar una publicacion es una operacion atomica en la base (no un candado en memoria).
@@ -36,7 +36,7 @@ from .db import ahora, nuevo_id
 bp = Blueprint("tiktok_publicar", __name__)
 
 BASE = "https://app.bulkpublish.com"
-MAX_UPLOAD = 100 * 1024 * 1024          # POST /api/media simple: hasta 100 MB
+MAX_UPLOAD = 90 * 1024 * 1024           # hasta 90 MB: una sola peticion (POST /api/media); mas de 90 MB: por partes de 10 MB
 PARTE = 10 * 1024 * 1024                # subida por partes: BulkPublish fija partes de 10 MB
 MIMES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
 CAPTION_MAX = 2200
@@ -201,12 +201,13 @@ COMPRIMIR_SEG = 900     # tiempo maximo de cada recompresion
 
 
 def _tope_tiktok(cfg):
-    """MB maximos de la copia que se sube a BulkPublish (TIKTOK_MAX_MB, por defecto 95). 0 = nunca recomprimir."""
+    """MB maximos de la copia que se sube a BulkPublish (TIKTOK_MAX_MB). Por defecto 0 = NUNCA recomprimir: los videos de mas de 90 MB
+    se suben por partes. Solo recomprime si alguien pone TIKTOK_MAX_MB con un numero mayor que 0."""
     valor = str(cfg.get("TIKTOK_MAX_MB") if cfg.get("TIKTOK_MAX_MB") is not None else "").strip()
     try:
-        return max(0, int(valor)) if valor else 95
+        return max(0, int(valor)) if valor else 0
     except ValueError:
-        return 95
+        return 0
 
 
 def _ffmpeg():
@@ -355,10 +356,6 @@ def _publicar(app, post_id):
         if not key:
             raise BPError("No pude leer la API key guardada. Pégala de nuevo en la configuración de TikTok.")
         if not bp_id:
-            try:   # solo informativo: deja en los logs el uso y el limite REALES del plan de BulkPublish
-                print("[tiktok] post %s: cuota BulkPublish: %s" % (post_id, _bp(key, "GET", "/api/quotas/usage")), flush=True)
-            except Exception as exc:  # noqa: BLE001
-                print("[tiktok] post %s: no pude leer la cuota: %s" % (post_id, exc), flush=True)
             canal_id = _canal_numerico(c["canal_id"])   # antes de bajar nada: si esta mal, falla rapido y claro
             tmp = tempfile.mkdtemp(prefix="dk_tt_")
             with app.app_context():
@@ -418,7 +415,7 @@ def _subir_parte(url, trozo):
 
 
 def _subir_media(key, ruta, nombre):
-    """Sube el video a BulkPublish y devuelve su id. Hasta 100 MB en una peticion; mas, por partes de 10 MB."""
+    """Sube el video a BulkPublish y devuelve su id. Hasta 90 MB en una peticion; mas de 90 MB, por partes de 10 MB."""
     tam = ruta.stat().st_size
     mime = MIMES.get(Path(nombre).suffix.lower()) or mimetypes.guess_type(nombre)[0] or "video/mp4"
     if tam <= MAX_UPLOAD:

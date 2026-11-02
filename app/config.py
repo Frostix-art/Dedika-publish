@@ -51,7 +51,7 @@ def cargar():
         "APP_TZ": _env("APP_TZ", "America/Ciudad_Juarez"),
         "TIKTOK_TOLERANCIA_MIN": max(1, int(_env("TIKTOK_TOLERANCIA_MIN", "30") or 30)),
         "VIDEO_MAX_MB": max(100, int(_env("VIDEO_MAX_MB", "1024") or 1024)),
-        "TIKTOK_MAX_MB": _env("TIKTOK_MAX_MB", "95"),
+        "TIKTOK_MAX_MB": _env("TIKTOK_RECOMPRIMIR_MB", "0"),   # 0 = nunca recomprimir (>90 MB va por partes). Se renombro para ignorar el TIKTOK_MAX_MB viejo de Railway
         "YOUTUBE_CUOTA_DIA": max(1, int(_env("YOUTUBE_CUOTA_DIA", "100") or 100)),
         # --- TikTok oficial (solo Sandbox, solo para /publicador). Si faltan, esa demo responde "no configurado".
         "TIKTOK_SANDBOX_CLIENT_KEY": _env("TIKTOK_SANDBOX_CLIENT_KEY"),
