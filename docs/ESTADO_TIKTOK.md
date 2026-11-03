@@ -227,3 +227,12 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - PENDIENTE: (1) Francisco revisa /inicio en el navegador (Ctrl+F5); (2) confirmar si tras iniciar sesion la app debe llevar siempre a /inicio como home; (3) commit y push (Railway redeploya y se pierde la sesion Sandbox de TikTok); (4) cambiar URL del sitio en TikTok a https://dedika-app.up.railway.app/inicio y revisar icono en Informacion basica.
 
 - 2026-11-03: PUSH hecho (commit 5a76889 en main). Produccion sirve /inicio, favicon, capturas, /terminos y /privacidad con 200. Railway redeployo, asi que la sesion de TikTok Sandbox se perdio (hay que reconectar antes de grabar demo). PENDIENTE: Francisco prueba el login en produccion y confirma el boton Ir a mis cuentas; luego cambiar URL del sitio en TikTok a https://dedika-app.up.railway.app/inicio y revisar el icono en Informacion basica.
+
+## 2026-11-03 - La raiz pasa a ser la presentacion (commit f59e9b9, subido)
+- Motivo: en TikTok la Web/Desktop URL esta bloqueada en https://dedika-app.up.railway.app/ y no se puede editar. Solucion: '/' muestra la presentacion publica (Presentacion.jsx; /inicio sigue como alias) y la app con login pasa a /cuenta.
+- Servidor: config.ruta_principal() devuelve /cuenta (con RAIZ_ES_PUBLICADOR sigue siendo /publicador). Retornos de Google, Facebook, Drive y YouTube van a /cuenta (drive.py y youtube.py ya no tienen '/' escrito a mano). Frontend: RUTA_APP='/cuenta' en modoPublicador.js; App.jsx pinta la presentacion en '/' o '/inicio'.
+- Verificado: 419 pruebas unittest OK (comando: python -m unittest discover -s tests; no hay pytest instalado); en produccion '/' sirve el build nuevo y /inicio, /cuenta, /healthz, /terminos, /privacidad dan 200.
+- OJO al verificar deploys: Flask devuelve index.html con 200 para rutas inexistentes, asi que un 200 en /assets/<archivo> no prueba nada; hay que mirar que el HTML de '/' mencione el archivo js nuevo.
+- PENDIENTE: Francisco prueba el login en produccion (Google -> debe caer en /cuenta; en /inicio o '/' el boton debe decir Ir a mis cuentas). Sesion Sandbox de TikTok perdida por el redeploy: reconectar antes del demo. Favicon: decidir si icono cuadrado con la D. Si Google Cloud tiene URIs de redireccion o 'origen autorizado' con '/', no cambian (los callbacks son /api/...).
+
+- 2026-11-03: Presentacion.jsx: los botones Iniciar sesion / Continuar con Google ya llevan a /cuenta (app real) y no a /publicador (demo de TikTok). Sin enlace a /publicador en la presentacion (pendiente decidir).

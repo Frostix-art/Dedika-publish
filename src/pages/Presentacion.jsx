@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { idioma } from '../i18n/index.js'
 import { leerSesion } from '../api.js'
-import { RUTA_PUBLICADOR, RUTA_APP } from '../modoPublicador.js'
+import { RUTA_APP } from '../modoPublicador.js'
 import { TEXTOS } from './presentacionTextos.js'
 import logoDedika from '../assets/logo-dedika.png'
 
@@ -52,7 +52,8 @@ export default function Presentacion() {
   const [usuario, setUsuario] = useState(undefined)
   useEffect(() => { leerSesion().then(setUsuario).catch(() => setUsuario(null)) }, [])
   const dentro = !!usuario
-  const destino = dentro ? RUTA_APP : RUTA_PUBLICADOR
+  // Con o sin sesión, el botón lleva a la app real (/cuenta): ahí está el login de Google. /publicador es solo la demo de TikTok.
+  const destino = RUTA_APP
   const textoEntrada = dentro ? t.irCuentas : t.entrar
   const textoGoogle = dentro ? t.irCuentas : t.google
 
