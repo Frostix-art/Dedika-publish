@@ -276,7 +276,8 @@ def _buscar_o_crear(token, nombre, padre):
 
 # --------------------------------------------------------------------------- conectar
 def _volver(motivo, grupo_id=None):
-    destino = "/?drive=error&motivo=" + motivo if motivo else "/?drive=ok&grupo=" + (grupo_id or "")
+    base = config.ruta_principal(current_app.config["DK"])
+    destino = base + ("?drive=error&motivo=" + motivo if motivo else "?drive=ok&grupo=" + (grupo_id or ""))
     resp = redirect(destino)
     resp.delete_cookie(COOKIE, path="/api/drive")
     return resp

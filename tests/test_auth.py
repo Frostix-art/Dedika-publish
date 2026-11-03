@@ -75,7 +75,7 @@ class PruebasAuth(unittest.TestCase):
     def test_el_destino_solo_puede_ser_publicador(self):
         c = self.crear()
         for malo in ("https://malo.example/", "//malo.example", "/otra-ruta", "/publicador/../x"):
-            self.assertEqual(self._viaje(self.crear_misma_db(), malo, info("s9", "x@gmail.com")).headers["Location"], "/")
+            self.assertEqual(self._viaje(self.crear_misma_db(), malo, info("s9", "x@gmail.com")).headers["Location"], "/cuenta")
 
     def test_error_desde_publicador_regresa_a_publicador(self):
         c = self.crear(REGISTRO_ABIERTO=False, ADMIN_EMAILS={"jefe@gmail.com"})
@@ -90,7 +90,7 @@ class PruebasAuth(unittest.TestCase):
     def test_primera_entrada_crea_cuenta_admin_y_sesion(self):
         c = self.crear()
         r = self.entrar(c, info("s1", "Ana@Gmail.com", "Ana"))
-        self.assertEqual(r.headers["Location"], "/")
+        self.assertEqual(r.headers["Location"], "/cuenta")
         self.assertIn("HttpOnly", r.headers.get_all("Set-Cookie")[0] + r.headers.get_all("Set-Cookie")[-1])
         me = c.get("/api/auth/me").get_json()["usuario"]
         self.assertEqual((me["email"], me["rol"], me["nombre"]), ("ana@gmail.com", "admin", "Ana"))
@@ -119,7 +119,7 @@ class PruebasAuth(unittest.TestCase):
         self.assertIn("correo=intruso%40gmail.com", r.headers["Location"])
         self.assertEqual(self.db.run("SELECT email, nombre FROM solicitudes_acceso"), [{"email": "intruso@gmail.com", "nombre": "Intruso"}])
         self.assertIsNone(c.get("/api/auth/me").get_json()["usuario"])
-        self.assertEqual(self.entrar(c, info("s2", "jefe@gmail.com")).headers["Location"], "/")
+        self.assertEqual(self.entrar(c, info("s2", "jefe@gmail.com")).headers["Location"], "/cuenta")
 
     def test_correo_no_verificado_y_bloqueado(self):
         c = self.crear()

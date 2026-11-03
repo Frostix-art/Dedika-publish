@@ -71,7 +71,7 @@ class PruebasRaiz(unittest.TestCase):
     def test_regreso_normal(self):
         self.assertEqual(self.entrar(self.cliente(), "publicador").headers["Location"], "/publicador?entrado=1")
         self.assertEqual(self.entrar(self.cliente(), "/publicador").headers["Location"], "/publicador?entrado=1")
-        self.assertEqual(self.entrar(self.cliente()).headers["Location"], "/")
+        self.assertEqual(self.entrar(self.cliente()).headers["Location"], "/cuenta")
 
     def test_regreso_intercambiado(self):
         self.assertEqual(self.entrar(self.cliente(RAIZ_ES_PUBLICADOR=True), "publicador").headers["Location"], "/?entrado=1")
@@ -79,7 +79,7 @@ class PruebasRaiz(unittest.TestCase):
 
     def test_destino_raro_no_se_acepta(self):
         r = self.entrar(self.cliente(), "https://malo.example/")
-        self.assertEqual(r.headers["Location"], "/")
+        self.assertEqual(r.headers["Location"], "/cuenta")
 
 
 if __name__ == "__main__":

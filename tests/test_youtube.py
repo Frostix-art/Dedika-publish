@@ -113,7 +113,7 @@ class PruebasYoutube(unittest.TestCase):
         c = self.cliente()
         gid = self.grupo(c)
         r = self.conectar(c, gid)
-        self.assertTrue(r.headers["Location"].startswith("/?youtube=ok&grupo=" + gid))
+        self.assertTrue(r.headers["Location"].startswith("/cuenta?youtube=ok&grupo=" + gid))
         fila = self.db.uno("SELECT * FROM youtube_cuentas")
         self.assertEqual((fila["canal_id"], fila["titulo"]), ("UC111", "Cine Express"))
         self.assertNotIn("RT-secreto", fila["refresh_enc"])
@@ -147,7 +147,7 @@ class PruebasYoutube(unittest.TestCase):
         g2 = self.grupo(c, "Dos")
         self.assertIn("canal_repetido", self.conectar(c, g2).headers["Location"])
         otro = dict(CANAL, canal_id="UC222", titulo="Otro")
-        self.assertTrue(self.conectar(c, g2, canal=otro).headers["Location"].startswith("/?youtube=ok"))
+        self.assertTrue(self.conectar(c, g2, canal=otro).headers["Location"].startswith("/cuenta?youtube=ok"))
 
     def test_cuenta_sin_canal(self):
         c = self.cliente()

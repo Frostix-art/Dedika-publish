@@ -232,7 +232,7 @@ def configuracion():
 def google_start():
     cfg = _cfg()
     if not config.google_listo(cfg):
-        return redirect("/?error=google_no_configurado")
+        return redirect(config.ruta_principal(cfg) + "?error=google_no_configurado")
     nonce = secrets.token_urlsafe(16)
     if request.args.get("volver") in ("/publicador", "publicador"):
         nonce += ".p"  # solo este valor de la lista cerrada; el callback regresa a la pagina del publicador

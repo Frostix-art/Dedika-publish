@@ -23,7 +23,7 @@ class PruebasAcceso(unittest.TestCase):
         admin = self.admin()
         self.assertEqual(admin.post("/api/acceso/correos", json={"email": "ana@gmail.com"}, headers=ORIGEN).status_code, 200)
         ana = self.crear_misma_db(**ADMIN)
-        self.assertEqual(self.entrar(ana, info("s1", "ana@gmail.com")).headers["Location"], "/")  # ya esta en la lista
+        self.assertEqual(self.entrar(ana, info("s1", "ana@gmail.com")).headers["Location"], "/cuenta")  # ya esta en la lista
         self.assertEqual(ana.get("/api/auth/me").get_json()["usuario"]["rol"], "miembro")
         self.assertEqual(ana.get("/api/acceso").status_code, 403)
         self.assertEqual(ana.post("/api/acceso/correos", json={"email": "otro@gmail.com"}, headers=ORIGEN).status_code, 403)
@@ -40,7 +40,7 @@ class PruebasAcceso(unittest.TestCase):
         self.assertEqual([(f["email"], f["nombre"]) for f in sol], [("nueva@gmail.com", "Nueva")])
         j = admin.post("/api/acceso/correos", json={"email": " NUEVA@gmail.com "}, headers=ORIGEN).get_json()
         self.assertEqual((j["solicitudes"], [f["email"] for f in j["correos"]]), ([], ["nueva@gmail.com"]))
-        self.assertEqual(self.entrar(nueva, info("s2", "nueva@gmail.com", name="Nueva")).headers["Location"], "/")
+        self.assertEqual(self.entrar(nueva, info("s2", "nueva@gmail.com", name="Nueva")).headers["Location"], "/cuenta")
 
     def test_al_quitar_un_correo_pierde_el_acceso_de_inmediato(self):
         admin = self.admin()

@@ -142,7 +142,7 @@ class PruebasDrive(unittest.TestCase):
         c = self.cliente()
         gid = self.grupo(c)
         r = self.conectar(c, gid)
-        self.assertTrue(r.headers["Location"].startswith("/?drive=ok&grupo=" + gid))
+        self.assertTrue(r.headers["Location"].startswith("/cuenta?drive=ok&grupo=" + gid))
         fila = self.db.uno("SELECT * FROM drive_cuentas")
         self.assertEqual(fila["email"], "lito@gmail.com")
         self.assertNotIn("RT-secreto", fila["refresh_enc"])
@@ -181,7 +181,7 @@ class PruebasDrive(unittest.TestCase):
         c, _ = self.listo()
         g2 = self.grupo(c, "Dos")
         self.assertIn("cuenta_repetida", self.conectar(c, g2).headers["Location"])
-        self.assertTrue(self.conectar(c, g2, email="otra@gmail.com").headers["Location"].startswith("/?drive=ok"))
+        self.assertTrue(self.conectar(c, g2, email="otra@gmail.com").headers["Location"].startswith("/cuenta?drive=ok"))
 
     def test_no_se_conecta_el_grupo_de_otro(self):
         a = self.cliente("s1", "ana@gmail.com")

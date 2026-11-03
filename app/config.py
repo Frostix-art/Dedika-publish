@@ -69,8 +69,9 @@ def ruta_publicador(cfg):
 
 
 def ruta_principal(cfg):
-    """Donde vive la app principal: '/', o '/publicador' mientras RAIZ_ES_PUBLICADOR este activa."""
-    return "/publicador" if cfg.get("RAIZ_ES_PUBLICADOR") else "/"
+    """Donde vive la app principal (mis cuentas): '/cuenta', o '/publicador' mientras RAIZ_ES_PUBLICADOR este activa.
+    La raiz '/' es la pagina publica de presentacion (la URL que TikTok tiene fija en el portal)."""
+    return "/publicador" if cfg.get("RAIZ_ES_PUBLICADOR") else "/cuenta"
 
 
 def faltantes(cfg):

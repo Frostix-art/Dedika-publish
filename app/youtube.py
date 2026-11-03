@@ -16,7 +16,7 @@ import requests
 from flask import Blueprint, current_app, jsonify, redirect, request
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
-from . import cifrado
+from . import cifrado, config
 from .auth import current_user
 from .db import ahora
 
@@ -170,7 +170,8 @@ def _leer_canal(access_token):
 
 # --------------------------------------------------------------------------- conectar
 def _volver(motivo, grupo_id=None):
-    destino = "/?youtube=error&motivo=" + motivo if motivo else "/?youtube=ok&grupo=" + (grupo_id or "")
+    base = config.ruta_principal(current_app.config["DK"])
+    destino = base + ("?youtube=error&motivo=" + motivo if motivo else "?youtube=ok&grupo=" + (grupo_id or ""))
     resp = redirect(destino)
     resp.delete_cookie(COOKIE, path="/api/youtube")
     return resp

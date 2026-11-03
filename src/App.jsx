@@ -8,7 +8,8 @@ import PieLegal from './PieLegal.jsx'
 import Presentacion from './pages/Presentacion.jsx'
 
 // /inicio = página pública de presentación (sin sesión, sin API). La piden los formularios de revisión de TikTok / Meta.
-const ES_PRESENTACION = /^\/inicio\/?$/.test(window.location.pathname)
+// Tambien es la raiz "/" (TikTok tiene fija esa URL). Si la raiz es el publicador (RAIZ_ES_PUBLICADOR), manda el publicador.
+const ES_PRESENTACION = !ES_PUBLICADOR && /^\/(inicio\/?)?$/.test(window.location.pathname)
 
 // Solo existe al correr `npm run dev`; en la versión compilada (Railway) MODE es 'production' y se elimina.
 const USUARIO_DEMO = { id: 'demo', email: 'demo@dedika.local', nombre: 'Usuario Demo', foto: null, rol: 'admin', demo: true }
