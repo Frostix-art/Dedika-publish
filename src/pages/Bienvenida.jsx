@@ -1,8 +1,10 @@
 // Pantalla de bienvenida: ilustración, mensaje y un solo botón "Siguiente".
+import logoDedika from '../assets/logo-dedika.png'
+
 function Ilustracion() {
   const punteada = { fill: 'none', stroke: '#000', strokeWidth: 1.6, strokeDasharray: '0.1 5', strokeLinecap: 'round' }
   return (
-    <svg viewBox="0 0 420 175" role="img" aria-label="Una publicación que sale a YouTube, X, Instagram y TikTok a través de la API" className="mx-auto w-full max-w-[460px]">
+    <svg viewBox="0 0 420 175" role="img" aria-label="Una publicación que sale a YouTube, Facebook, Instagram y TikTok a través de la API" className="mx-auto w-full max-w-[460px]">
       <ellipse cx="190" cy="160" rx="120" ry="5" fill="#eef0fb" />
       {/* ventana de la publicación */}
       <rect x="10" y="22" width="170" height="118" rx="8" fill="#fff" stroke="#000" strokeWidth="2" />
@@ -29,9 +31,9 @@ function Ilustracion() {
       {/* YouTube */}
       <rect x="338" y="10" width="34" height="32" rx="9" fill="#000" />
       <path d="M351 20 V32 L362 26 Z" fill="#fff" />
-      {/* X */}
+      {/* Facebook */}
       <circle cx="388" cy="60" r="17" fill="#000" />
-      <path d="M381 53 L395 67 M395 53 L381 67" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
+      <text x="388" y="68" textAnchor="middle" fontSize="23" fontFamily="Arial, Helvetica, sans-serif" fontWeight="700" fill="#fff">f</text>
       {/* Instagram */}
       <circle cx="388" cy="106" r="17" fill="#000" />
       <rect x="380" y="98" width="16" height="16" rx="5" fill="none" stroke="#fff" strokeWidth="1.8" />
@@ -50,7 +52,7 @@ export default function Bienvenida({ onSiguiente }) {
     <div className="flex min-h-screen flex-col px-4 py-4 sm:px-6">
       <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-soft">
         <header className="flex h-14 items-center border-b border-line px-6 sm:px-14">
-          <span className="text-sm font-medium tracking-[0.2em]">DEDIKA</span>
+          <img src={logoDedika} alt="Dedika Studio" className="h-9 w-auto sm:h-10" />
         </header>
 
         <main className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">

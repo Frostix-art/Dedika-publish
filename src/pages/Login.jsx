@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import logoDedika from '../assets/logo-dedika.png'
 import { IR_A_GOOGLE, entrarDemo, leerConfig } from '../api.js'
 
 const ERRORES = {
@@ -80,7 +81,7 @@ export default function Login({ onDemo, destino = null }) {
     <div className="flex min-h-screen flex-col px-4 py-4 sm:px-6">
       <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-soft">
         <header className="flex h-14 items-center border-b border-line px-6 sm:px-14">
-          <span className="text-sm font-medium tracking-[0.2em]">DEDIKA</span>
+          <img src={logoDedika} alt="Dedika Studio" className="h-9 w-auto sm:h-10" />
         </header>
 
         <main className="flex flex-1 flex-col items-center px-6 pt-20 sm:pt-28">
