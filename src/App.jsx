@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { leerSesion } from './api.js'
+import { leerSesion, leerAjustes, marcarBienvenida } from './api.js'
 import Login from './pages/Login.jsx'
 import Bienvenida from './pages/Bienvenida.jsx'
 import Inicio from './pages/Inicio.jsx'
@@ -13,7 +13,6 @@ const ES_PRESENTACION = !ES_PUBLICADOR && /^\/(inicio\/?)?$/.test(window.locatio
 
 // Solo existe al correr `npm run dev`; en la versión compilada (Railway) MODE es 'production' y se elimina.
 const USUARIO_DEMO = { id: 'demo', email: 'demo@dedika.local', nombre: 'Usuario Demo', foto: null, rol: 'admin', demo: true }
-const CLAVE_VISTO = 'dk_bienvenida_vista'
 
 // /publicador = la misma app en modo demo: todo vive en memoria, no pide sesión y NO puede llamar a la API real.
 // (ES_PUBLICADOR sale de modoPublicador.js: normalmente /publicador; "/" mientras el servidor tenga RAIZ_ES_PUBLICADOR.)
@@ -43,13 +42,6 @@ if (ES_PUBLICADOR) {
   meta.name = 'robots'
   meta.content = 'noindex'
   document.head.appendChild(meta)
-}
-
-function leerVisto() {
-  try { return sessionStorage.getItem(CLAVE_VISTO) === '1' } catch { return false }
-}
-function guardarVisto(valor) {
-  try { valor ? sessionStorage.setItem(CLAVE_VISTO, '1') : sessionStorage.removeItem(CLAVE_VISTO) } catch { /* sin almacenamiento */ }
 }
 
 const CLAVE_PUB = 'dk_publicador_entrado'
@@ -92,17 +84,25 @@ function Publicador() {
 function AppReal() {
   // undefined = comprobando sesión, null = sin sesión, objeto = usuario dentro
   const [usuario, setUsuario] = useState(undefined)
-  const [visto, setVisto] = useState(leerVisto)
+  // La bienvenida sale una sola vez por cuenta (se guarda en el servidor). undefined = todavía comprobando.
+  const [visto, setVisto] = useState(undefined)
 
   useEffect(() => {
     leerSesion().then(setUsuario).catch(() => setUsuario(null))
   }, [])
 
-  function siguiente() { guardarVisto(true); setVisto(true) }
-  function salir() { guardarVisto(false); setVisto(false); setUsuario(null) }
+  useEffect(() => {
+    if (!usuario) { setVisto(undefined); return }
+    // Si no se puede consultar (por ejemplo, el usuario demo local), se muestra la bienvenida como siempre.
+    leerAjustes().then((a) => setVisto(!!a.bienvenida_vista)).catch(() => setVisto(false))
+  }, [usuario])
+
+  function siguiente() { setVisto(true); marcarBienvenida().catch(() => { /* si falla, volverá a salir una vez más */ }) }
+  function salir() { setUsuario(null) }
 
   if (usuario === undefined) return <div className="min-h-screen" />
   if (!usuario) return <Login onDemo={import.meta.env.MODE === 'development' ? () => setUsuario(USUARIO_DEMO) : null} />
+  if (visto === undefined) return <div className="min-h-screen" />
   if (!visto) return <Bienvenida onSiguiente={siguiente} />
   return <Inicio usuario={usuario} onSalir={salir} />
 }

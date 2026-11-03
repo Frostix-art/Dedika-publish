@@ -42,6 +42,8 @@ export const quitarElevenlabs = () => pedir('/api/ajustes/elevenlabs', { method:
 export const cambiarVoz = (activa) => pedir('/api/ajustes/voz', enJson('PUT', { activa })).then((j) => j.elevenlabs)
 // Tema de la app (claro u oscuro), guardado por usuario.
 export const guardarTema = (tema) => pedir('/api/ajustes/tema', enJson('PUT', { tema })).then((j) => j.tema)
+// La bienvenida sale una sola vez por cuenta: se guarda en el servidor, no en el navegador.
+export const marcarBienvenida = () => pedir('/api/ajustes/bienvenida', { method: 'PUT' })
 
 // Gemini: conversaciones con historial. El modelo es fijo (lo decide el servidor).
 export const listarConversaciones = () => pedir('/api/gemini/conversaciones').then((j) => j.conversaciones)

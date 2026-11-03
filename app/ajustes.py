@@ -17,6 +17,7 @@ GEMINI = "gemini"
 ELEVENLABS = "elevenlabs"
 CLAVE_VOZ_ACTIVA = "voz_activa"
 CLAVE_TEMA = "tema"
+CLAVE_BIENVENIDA = "bienvenida_vista"
 URL_MODELOS = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1"
 URL_ELEVENLABS = "https://api.elevenlabs.io/v1/models"
 
@@ -107,10 +108,27 @@ def _probar_clave_elevenlabs(clave):
     return "ElevenLabs no pudo comprobar la clave ahora. Inténtalo de nuevo en un momento."
 
 
+def bienvenida_vista(usuario_id):
+    """True si la persona ya vio la pantalla de bienvenida (solo se muestra una vez por cuenta)."""
+    f = _db().uno("SELECT valor FROM preferencias WHERE usuario_id = %s AND clave = %s", (usuario_id, CLAVE_BIENVENIDA))
+    return bool(f) and f["valor"] == "1"
+
+
 @bp.get("/api/ajustes")
 def leer():
     uid = current_user()["id"]
-    return jsonify({"gemini": estado_gemini(uid), "elevenlabs": estado_elevenlabs(uid), "tema": tema_de(uid)})
+    return jsonify({"gemini": estado_gemini(uid), "elevenlabs": estado_elevenlabs(uid), "tema": tema_de(uid),
+                    "bienvenida_vista": bienvenida_vista(uid)})
+
+
+@bp.put("/api/ajustes/bienvenida")
+def marcar_bienvenida():
+    """Guarda que la persona ya vio la bienvenida: no vuelve a salir en esta cuenta."""
+    u = current_user()
+    db = _db()
+    db.run("DELETE FROM preferencias WHERE usuario_id = %s AND clave = %s", (u["id"], CLAVE_BIENVENIDA))
+    db.run("INSERT INTO preferencias (usuario_id, clave, valor) VALUES (%s, %s, %s)", (u["id"], CLAVE_BIENVENIDA, "1"))
+    return jsonify({"bienvenida_vista": True})
 
 
 @bp.put("/api/ajustes/gemini")
