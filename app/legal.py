@@ -26,9 +26,15 @@ ESTILO = ("body{font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:760px;
           "footer{margin-top:3rem;font-size:.85rem;color:#6b7280}")
 
 
+CORREO_DEFECTO = "dedikastudio@gmail.com"  # correo público de contacto; CONTACTO_EMAIL (Railway) lo reemplaza si se define
+
+
+def _correo():
+    return os.environ.get("CONTACTO_EMAIL", "").strip() or CORREO_DEFECTO
+
+
 def _contacto():
-    correo = os.environ.get("CONTACTO_EMAIL", "").strip()
-    return escape(correo) if correo else "a traves del formulario de la plataforma Dedika Studio"
+    return escape(_correo())
 
 
 def _pagina(titulo, cuerpo, en=False):
@@ -113,8 +119,7 @@ ACTUALIZADO_EN = "October 26, 2026"
 
 
 def _contacto_en():
-    correo = os.environ.get("CONTACTO_EMAIL", "").strip()
-    return escape(correo) if correo else "through the Dedika Studio platform contact form"
+    return escape(_correo())
 
 
 @bp.get("/terms")

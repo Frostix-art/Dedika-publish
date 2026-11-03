@@ -44,6 +44,10 @@ def cargar():
         "ADMIN_EMAILS": _lista("ADMIN_EMAILS"),
         "REGISTRO_ABIERTO": _si("REGISTRO_ABIERTO", True),    # abierto: cualquier cuenta de Google crea su propia cuenta (rol miembro). Pon false en Railway para cerrarlo a la lista de acceso.
         "CONTACTO_ACCESO": _env("CONTACTO_ACCESO"),            # texto que ve quien no está en la lista (ej. un WhatsApp o correo)
+        # Cuenta de prueba para quien revisa la app (TikTok, Meta...): entra con correo y contraseña, sin Google, y ve solo datos de ejemplo.
+        # Si falta cualquiera de las dos, la entrada con correo queda apagada. Ver app/auth.py (/api/auth/demo).
+        "DEMO_EMAIL": _env("DEMO_EMAIL").lower(),
+        "DEMO_PASSWORD": _env("DEMO_PASSWORD"),
         "SESION_DIAS": int(_env("SESION_DIAS", "30") or 30),
         # --- Paso 2: claves guardadas cifradas (API key de Gemini del usuario). Opcional: si falta, se deriva de SECRET_KEY.
         "CLAVE_CIFRADO": _env("CLAVE_CIFRADO"),

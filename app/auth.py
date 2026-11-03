@@ -10,9 +10,12 @@ Reglas de acceso:
 - ADMIN_EMAILS           -> esos correos son administradores. Si no se define, el primer usuario lo es.
 - REGISTRO_ABIERTO=true  -> (por defecto) cualquier cuenta de Google crea su propia cuenta con rol miembro. Con false, solo entra la lista de acceso.
 - CONTACTO_ACCESO        -> texto opcional que ve quien no esta en la lista (un WhatsApp, un correo...).
+- DEMO_EMAIL + DEMO_PASSWORD -> cuenta de prueba para quien revisa la app: entra con correo y contrasena, sin Google, y solo ve datos de
+  ejemplo (no es un usuario de la base; ver "cuenta de prueba" mas abajo). Sin las dos variables, esa entrada no existe.
 """
 import hashlib
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import quote, urlencode, urlparse
@@ -31,7 +34,9 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 CALLBACK = "/api/auth/google/callback"
 COOKIE_SESION = "dk_sesion"
 COOKIE_OAUTH = "dk_oauth"
-PUBLICAS = {"/api/config", "/api/auth/me", "/api/auth/logout", "/api/auth/google/start", CALLBACK,
+COOKIE_DEMO = "dk_demo"
+DEMO_HORAS = 8
+PUBLICAS = {"/api/config", "/api/auth/me", "/api/auth/logout", "/api/auth/google/start", CALLBACK, "/api/auth/demo",
             # TikTok oficial (Sandbox) de /publicador: esa pagina no tiene login; ver app/tiktok_oficial.py
             "/api/tiktok/oauth/iniciar", "/api/tiktok/oauth/callback", "/api/tiktok/oauth/estado",
             "/api/tiktok/oauth/subir", "/api/tiktok/oauth/desconectar", "/api/tiktok/oauth/creador"}
@@ -61,6 +66,50 @@ def _firmador():
 
 def publico(u):
     return {"id": u["id"], "email": u["email"], "nombre": u["nombre"], "foto": u["foto"], "rol": u["rol"]}
+
+
+# --------------------------------------------------------------------------- cuenta de prueba (para quien revisa la app)
+# DEMO_EMAIL + DEMO_PASSWORD (Railway) activan una entrada con correo y contraseña, sin Google. NO crea ningun usuario en la base:
+# da una cookie firmada que solo hace que /api/auth/me devuelva el usuario demo. Como current_user() no la ve, todas las rutas
+# reales de la API le responden 401: la pantalla usa sus datos de ejemplo en memoria y no puede leer, publicar ni conectar nada real.
+_FALLOS_DEMO = {}      # ip -> momentos (time.time) de sus intentos fallidos recientes (por proceso)
+MAX_FALLOS_DEMO = 5    # intentos fallidos por IP dentro de la ventana
+VENTANA_DEMO = 900     # segundos
+
+
+def demo_activo():
+    cfg = _cfg()
+    return bool(cfg.get("DEMO_EMAIL") and cfg.get("DEMO_PASSWORD"))
+
+
+def _firmador_demo():
+    return URLSafeTimedSerializer(_cfg()["SECRET_KEY"], salt="demo-login")
+
+
+def _marca_demo():
+    """Huella de las credenciales actuales: si cambias la contrasena en Railway, las sesiones de prueba abiertas dejan de valer."""
+    cfg = _cfg()
+    return _huella(cfg["DEMO_EMAIL"] + "\n" + cfg["DEMO_PASSWORD"])[:20]
+
+
+def _igual(a, b):
+    return secrets.compare_digest(str(a).encode("utf-8"), str(b).encode("utf-8"))
+
+
+def usuario_demo():
+    """El usuario de la cuenta de prueba si trae una cookie firmada vigente; si no, None."""
+    if not demo_activo():
+        return None
+    token = request.cookies.get(COOKIE_DEMO)
+    if not token:
+        return None
+    try:
+        marca = _firmador_demo().loads(token, max_age=DEMO_HORAS * 3600)
+    except BadSignature:        # incluye la firma caducada
+        return None
+    if not isinstance(marca, str) or not _igual(marca, _marca_demo()):
+        return None
+    return {"id": "demo", "email": _cfg()["DEMO_EMAIL"], "nombre": "Usuario Demo", "foto": None, "rol": "admin", "demo": True}
 
 
 # --------------------------------------------------------------------------- Google (se sustituyen en las pruebas)
@@ -225,7 +274,7 @@ def configuracion():
     faltan = [k for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET") if not cfg[k]]
     return jsonify({"google_listo": config.google_listo(cfg), "faltan": faltan,
                     "registro_abierto": cfg["REGISTRO_ABIERTO"], "contacto_acceso": cfg.get("CONTACTO_ACCESO") or "",
-                    "redirect_uri": redirect_uri()})
+                    "demo_login": demo_activo(), "redirect_uri": redirect_uri()})
 
 
 @bp.get("/api/auth/google/start")
@@ -275,7 +324,40 @@ def google_callback():
 @bp.get("/api/auth/me")
 def yo():
     u = current_user()
-    return jsonify({"usuario": publico(u) if u else None})
+    if u:
+        return jsonify({"usuario": publico(u)})
+    return jsonify({"usuario": usuario_demo()})     # None si no hay sesion ni cuenta de prueba vigente
+
+
+@bp.post("/api/auth/demo")
+def entrar_demo():
+    """Entrada con correo y contrasena de la cuenta de prueba (DEMO_EMAIL / DEMO_PASSWORD). Solo da la sesion de demo, ver arriba."""
+    if not demo_activo():
+        return jsonify({"error": "La entrada con correo no esta disponible."}), 404
+    cfg = _cfg()
+    ip = request.remote_addr or "?"
+    t = time.time()
+    fallos = [x for x in _FALLOS_DEMO.get(ip, []) if t - x < VENTANA_DEMO]
+    if len(fallos) >= MAX_FALLOS_DEMO:
+        _FALLOS_DEMO[ip] = fallos
+        return jsonify({"error": "Demasiados intentos. Vuelve a probar en unos minutos."}), 429
+    datos = request.get_json(silent=True) or {}
+    email = str(datos.get("email") or "").strip().lower()[:200]
+    clave = str(datos.get("clave") or "")[:200]
+    ok_correo = _igual(email, cfg["DEMO_EMAIL"])        # se comprueban las dos siempre, para no delatar cual fallo
+    ok_clave = _igual(clave, cfg["DEMO_PASSWORD"])
+    if not (ok_correo and ok_clave):
+        fallos.append(t)
+        _FALLOS_DEMO[ip] = fallos
+        if len(_FALLOS_DEMO) > 1000:                    # que el registro de intentos no crezca sin limite
+            for k in [k for k, v in _FALLOS_DEMO.items() if not v or t - v[-1] >= VENTANA_DEMO]:
+                _FALLOS_DEMO.pop(k, None)
+        return jsonify({"error": "Correo o contrasena incorrectos."}), 401
+    _FALLOS_DEMO.pop(ip, None)
+    resp = jsonify({"ok": True})
+    resp.set_cookie(COOKIE_DEMO, _firmador_demo().dumps(_marca_demo()), max_age=DEMO_HORAS * 3600, httponly=True,
+                    secure=request.is_secure, samesite="Lax", path="/")
+    return resp
 
 
 @bp.post("/api/auth/logout")
@@ -285,4 +367,5 @@ def salir():
         _db().run("DELETE FROM sesiones WHERE token_hash = %s", (_huella(token),))
     resp = jsonify({"ok": True})
     resp.delete_cookie(COOKIE_SESION, path="/")
+    resp.delete_cookie(COOKIE_DEMO, path="/")
     return resp

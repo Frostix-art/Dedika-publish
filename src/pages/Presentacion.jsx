@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { idioma } from '../i18n/index.js'
 import { leerSesion } from '../api.js'
-import { RUTA_APP } from '../modoPublicador.js'
+import { RUTA_APP, RUTA_PUBLICADOR } from '../modoPublicador.js'
 import { TEXTOS } from './presentacionTextos.js'
 import logoDedika from '../assets/logo-dedika.png'
 
@@ -13,8 +13,8 @@ const ENLACE = 'underline underline-offset-2 hover:text-black focus-visible:outl
 const BOTON = 'flex h-12 w-64 items-center justify-center bg-black text-xs font-semibold text-white transition hover:bg-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black'
 const SECCION = 'border-t border-soft px-6 py-14 sm:px-14 sm:py-20'
 const PARRAFO = 'text-sm font-light leading-relaxed text-[#333]'
-// Correo público de contacto: se define al compilar con VITE_CONTACTO_EMAIL (el mismo CONTACTO_EMAIL de los Términos).
-const CORREO = (import.meta.env.VITE_CONTACTO_EMAIL || '').trim()
+// Correo público de contacto. Mismo valor que usan los Términos y la Privacidad (app/legal.py). VITE_CONTACTO_EMAIL lo reemplaza al compilar.
+const CORREO = (import.meta.env.VITE_CONTACTO_EMAIL || 'dedikastudio@gmail.com').trim()
 
 function Captura({ src, ancho, alto, alt, prioridad = false }) {
   return (
@@ -89,6 +89,8 @@ export default function Presentacion() {
               <p className="mt-6 text-base font-light leading-relaxed text-[#333]">{t.intro}</p>
               <div className="mt-8 flex flex-col items-center gap-4 lg:items-start">
                 <a href={destino} className={BOTON}>{textoGoogle}</a>
+                <a href={RUTA_PUBLICADOR} className="flex h-12 w-64 items-center justify-center border border-black text-xs font-semibold transition hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black">{t.demo}</a>
+                <p className="text-xs text-muted">{t.demoNota}</p>
                 {!dentro && <p className="text-xs text-muted">{t.nota}</p>}
               </div>
               <ul className="mt-8 flex flex-wrap justify-center gap-2 lg:justify-start">

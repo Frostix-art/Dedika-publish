@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { IR_A_GOOGLE, leerConfig } from '../api.js'
+import { IR_A_GOOGLE, entrarDemo, leerConfig } from '../api.js'
 
 const ERRORES = {
   google_no_configurado: 'Falta terminar de configurar el inicio con Google.',
@@ -28,6 +28,26 @@ export default function Login({ onDemo, destino = null }) {
   const [config, setConfig] = useState(null)
   const [error, setError] = useState(null)
   const [sinAcceso, setSinAcceso] = useState(null)
+  // Cuenta de prueba (correo y contraseña) para quien revisa la app: solo si el servidor la tiene activada.
+  const [correo, setCorreo] = useState('')
+  const [clave, setClave] = useState('')
+  const [enviando, setEnviando] = useState(false)
+
+  async function alEntrarConCorreo(e) {
+    e.preventDefault()
+    setError(null)
+    setSinAcceso(null)
+    setEnviando(true)
+    try {
+      await entrarDemo(correo, clave)
+      window.location.reload()      // la sesión de prueba ya quedó en la cookie: la app la lee al cargar
+    } catch (err) {
+      setError(err.status === 401 ? 'Correo o contraseña incorrectos.'
+        : err.status === 429 ? 'Demasiados intentos. Vuelve a probar en unos minutos.'
+        : (err.message || 'No se pudo iniciar sesión.'))
+      setEnviando(false)
+    }
+  }
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -48,7 +68,9 @@ export default function Login({ onDemo, destino = null }) {
     if (config?.apiCaida) {
       e.preventDefault()
       setError(onDemo
-        ? 'El servidor (API) no está corriendo en local, así que Google no puede responder. Usa "Entrar como demo" para seguir viendo las pantallas.'
+        ? (destino === 'publicador'
+          ? 'No se pudo conectar con el servidor. Puedes usar "Probar la demo" para ver las pantallas sin registro.'
+          : 'El servidor (API) no está corriendo en local, así que Google no puede responder. Usa "Entrar como demo" para seguir viendo las pantallas.')
         : 'No se pudo conectar con el servidor. Inténtalo de nuevo en un momento.')
     }
   }
@@ -87,11 +109,35 @@ export default function Login({ onDemo, destino = null }) {
               Conecta tus propias cuentas y publica tu propio contenido.
             </p>
 
+            {config?.demo_login && destino !== 'publicador' && (
+              <form onSubmit={alEntrarConCorreo} className="mt-10 border-t border-soft pt-8">
+                <p className="etiqueta text-center text-muted">Cuenta de prueba</p>
+                <p className="mt-3 text-center text-xs leading-relaxed text-muted">
+                  Para quien revisa la app: entra con correo y contraseña, sin Google. Solo muestra datos de ejemplo.
+                </p>
+                <label className="mt-5 block text-xs font-medium" htmlFor="demo-correo">Correo</label>
+                <input id="demo-correo" type="email" autoComplete="username" required value={correo} onChange={(e) => setCorreo(e.target.value)}
+                  className="mt-1.5 h-11 w-full border border-black bg-transparent px-3 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black" />
+                <label className="mt-4 block text-xs font-medium" htmlFor="demo-clave">Contraseña</label>
+                <input id="demo-clave" type="password" autoComplete="current-password" required value={clave} onChange={(e) => setClave(e.target.value)}
+                  className="mt-1.5 h-11 w-full border border-black bg-transparent px-3 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black" />
+                <button type="submit" disabled={enviando}
+                  className="mt-5 h-11 w-full border border-black text-xs font-semibold transition hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:opacity-50">
+                  {enviando ? 'Entrando…' : 'Entrar con correo'}
+                </button>
+              </form>
+            )}
+
             {onDemo && (
               <button type="button" onClick={onDemo}
                 className="mt-8 h-11 w-full border border-dashed border-black text-xs font-semibold transition hover:bg-black hover:text-white">
-                Entrar como demo (solo en local)
+                {destino === 'publicador' ? 'Probar la demo (sin registro)' : 'Entrar como demo (solo en local)'}
               </button>
+            )}
+            {onDemo && destino === 'publicador' && (
+              <p className="mt-3 text-center text-xs leading-relaxed text-muted">
+                Demo con datos de ejemplo: no guarda nada ni conecta cuentas reales.
+              </p>
             )}
 
             {sinConfigurar && (

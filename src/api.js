@@ -18,6 +18,8 @@ const enJson = (metodo, datos) => ({ method: metodo, headers: { 'Content-Type': 
 export const leerConfig = () => pedir('/api/config')
 export const leerSesion = () => pedir('/api/auth/me').then((j) => j.usuario)
 export const cerrarSesion = () => pedir('/api/auth/logout', { method: 'POST' })
+// Cuenta de prueba para quien revisa la app (correo y contraseña de Railway): deja una cookie de sesión de demo, sin Google.
+export const entrarDemo = (email, clave) => pedir('/api/auth/demo', enJson('POST', { email, clave }))
 // La entrada con Google es una navegacion completa (Google devuelve al usuario a la pagina).
 export const IR_A_GOOGLE = '/api/auth/google/start'
 
