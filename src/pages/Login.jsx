@@ -31,6 +31,7 @@ export default function Login({ onDemo, destino = null }) {
   // Cuenta de prueba (correo y contraseña) para quien revisa la app: solo si el servidor la tiene activada.
   const [correo, setCorreo] = useState('')
   const [clave, setClave] = useState('')
+  const [verClave, setVerClave] = useState(false)
   const [enviando, setEnviando] = useState(false)
 
   async function alEntrarConCorreo(e) {
@@ -119,8 +120,19 @@ export default function Login({ onDemo, destino = null }) {
                 <input id="demo-correo" type="email" autoComplete="username" required value={correo} onChange={(e) => setCorreo(e.target.value)}
                   className="mt-1.5 h-11 w-full border border-black bg-transparent px-3 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black" />
                 <label className="mt-4 block text-xs font-medium" htmlFor="demo-clave">Contraseña</label>
-                <input id="demo-clave" type="password" autoComplete="current-password" required value={clave} onChange={(e) => setClave(e.target.value)}
-                  className="mt-1.5 h-11 w-full border border-black bg-transparent px-3 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black" />
+                <div className="relative mt-1.5">
+                  <input id="demo-clave" type={verClave ? 'text' : 'password'} autoComplete="current-password" required value={clave} onChange={(e) => setClave(e.target.value)}
+                    className="h-11 w-full border border-black bg-transparent pl-3 pr-11 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black" />
+                  <button type="button" onClick={() => setVerClave((v) => !v)}
+                    aria-label={verClave ? 'Ocultar contraseña' : 'Mostrar contraseña'} aria-pressed={verClave}
+                    className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted hover:text-black focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-black">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                      <circle cx="12" cy="12" r="3" />
+                      {verClave && <path d="M3 3l18 18" />}
+                    </svg>
+                  </button>
+                </div>
                 <button type="submit" disabled={enviando}
                   className="mt-5 h-11 w-full border border-black text-xs font-semibold transition hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:opacity-50">
                   {enviando ? 'Entrando…' : 'Entrar con correo'}
