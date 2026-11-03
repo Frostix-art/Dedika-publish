@@ -9,4 +9,6 @@ function intercambiadas() {
 const RUTA = window.location.pathname
 
 export const RUTA_PUBLICADOR = intercambiadas() ? '/' : '/publicador'
+// La app real (mis cuentas): es la ruta contraria a la del publicador.
+export const RUTA_APP = intercambiadas() ? '/publicador' : '/'
 export const ES_PUBLICADOR = intercambiadas() ? RUTA === '/' : /^\/publicador(\/|$)/.test(RUTA)

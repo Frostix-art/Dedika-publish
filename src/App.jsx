@@ -5,6 +5,10 @@ import Bienvenida from './pages/Bienvenida.jsx'
 import Inicio from './pages/Inicio.jsx'
 import { ES_PUBLICADOR, RUTA_PUBLICADOR } from './modoPublicador.js'
 import PieLegal from './PieLegal.jsx'
+import Presentacion from './pages/Presentacion.jsx'
+
+// /inicio = página pública de presentación (sin sesión, sin API). La piden los formularios de revisión de TikTok / Meta.
+const ES_PRESENTACION = /^\/inicio\/?$/.test(window.location.pathname)
 
 // Solo existe al correr `npm run dev`; en la versión compilada (Railway) MODE es 'production' y se elimina.
 const USUARIO_DEMO = { id: 'demo', email: 'demo@dedika.local', nombre: 'Usuario Demo', foto: null, rol: 'admin', demo: true }
@@ -103,5 +107,6 @@ function AppReal() {
 }
 
 export default function App() {
+  if (ES_PRESENTACION) return <Presentacion />
   return ES_PUBLICADOR ? <Publicador /> : <AppReal />
 }

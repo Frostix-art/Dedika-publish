@@ -217,3 +217,11 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Verificado tras el deploy: / responde 200 (SPA "Dedika"), /healthz 200, /terminos 200. No se pudo confirmar desde fuera que vista muestra la raiz (la pagina se arma con JS); Francisco indico que todo quedo en orden.
 - ffmpeg al recomprimir videos de TikTok: sigue SIN diagnosticar. El commit 834ee77 ya muestra codigo de salida y ultimas lineas del error. SIGUE: reintentar un video (ej. "Chimichangas de cerdo") y leer el mensaje (-9/137 = memoria, "No space left" = disco, otro = formato/comando). TIKTOK_MAX_MB=0 evita recomprimir pero vuelve el limite de 100 MB.
 - Pendiente de la sesion anterior: idea de "mejor video de cada plataforma" para la barra.
+
+
+## 2026-11-03 - Pagina publica /inicio (presentacion) - SIN commit ni push todavia
+- Nueva pagina publica /inicio (src/pages/Presentacion.jsx + presentacionTextos.js, ES/EN, mismo estilo del login). Portada en 2 columnas con captura del panel, franja "Ir directo a" (6 accesos), Que es, Como funciona (5 pasos), Funciones con capturas demo, Asistente Gemini, redes, tabla de permisos, Quienes somos, Contacto, FAQ, pie con Terminos y Privacidad. Anclas con id en cada seccion; menu superior conectado.
+- Favicon generado desde dedika-icon-1024.png (el mismo que TikTok), recortado el margen. Pendiente decidir icono cuadrado solo con la D.
+- Boton segun sesion: Presentacion.jsx llama leerSesion() (api.js, /api/auth/me). Con sesion, barra superior, portada y cierre muestran "Ir a mis cuentas" y llevan a RUTA_APP; sin sesion, "Iniciar sesion"/"Continuar con Google" a RUTA_PUBLICADOR.
+- Verificado: npm run build OK; /inicio, /favicon.ico, /legal/terminos y /legal/privacidad responden 200 en local (127.0.0.1:5173). No visto aun en navegador con sesion iniciada.
+- PENDIENTE: (1) Francisco revisa /inicio en el navegador (Ctrl+F5); (2) confirmar si tras iniciar sesion la app debe llevar siempre a /inicio como home; (3) commit y push (Railway redeploya y se pierde la sesion Sandbox de TikTok); (4) cambiar URL del sitio en TikTok a https://dedika-app.up.railway.app/inicio y revisar icono en Informacion basica.
