@@ -1,7 +1,7 @@
 """Planes de Gema: publicar, cancelar y marcar como ya publicado. Portado de super_gema.py y gema_nueva.py de la app anterior.
 
 Cómo funciona (igual que en la app anterior):
-1. Gemini escribe, al final de su respuesta, un bloque <SUPER_PLAN>, <SUPER_HISTORIA>, <SUPER_CANCEL> o <SUPER_MARK> con JSON.
+1. Gemini escribe, al final de su respuesta, un bloque <SUPER_PLAN>, <SUPER_HISTORIA>, <SUPER_CANCEL>, <SUPER_MARK> o <SUPER_MOVER> con JSON.
 2. El servidor NO se fía de ese JSON: valida cada elemento contra lo real (el grupo es de la persona, el video está en DEDIKA APP,
    la red está conectada, la hora es futura, una publicación de TikTok por día...) y arma una tarjeta con un paso por red y video.
 3. No ocurre nada hasta que la persona pulsa Confirmar. Entonces cada paso se ejecuta con las funciones reales de la app
@@ -27,7 +27,9 @@ from .db import ahora, nuevo_id
 
 bp = Blueprint("planes", __name__)
 
-MAX_PUBLICAR, MAX_CANCELAR, MAX_MARCAR = 30, 100, 50
+MAX_PUBLICAR, MAX_CANCELAR, MAX_MARCAR, MAX_MOVER = 30, 100, 50, 100
+MAX_RUTA = 6                 # niveles de carpetas que Gemini puede nombrar en una ruta («A/B/C»)
+ACTIVOS = ("programado", "vencido", "subiendo", "publicando")   # una publicación asi todavía necesita su archivo donde está
 CADUCA_HORAS = 24            # un plan viejo no se confirma: el estado de las cuentas y los videos pudo cambiar
 VIDEOS_EN_CONTEXTO = 40      # por grupo, en el estado que lee Gemini (cuida el cupo gratis)
 GRUPOS_EN_CONTEXTO = 8
@@ -37,11 +39,12 @@ MINUTOS_MIN = 2              # igual que tiktok_publicar.programar
 RE_PLAN = re.compile(r"<SUPER_PLAN>(.*?)</SUPER_PLAN>", re.DOTALL)
 RE_CANCEL = re.compile(r"<SUPER_CANCEL>(.*?)</SUPER_CANCEL>", re.DOTALL)
 RE_MARK = re.compile(r"<SUPER_MARK>(.*?)</SUPER_MARK>", re.DOTALL)
+RE_MOVER = re.compile(r"<SUPER_MOVER>(.*?)</SUPER_MOVER>", re.DOTALL)
 RE_HIST = re.compile(r"<SUPER_HISTORIA>(.*?)</SUPER_HISTORIA>", re.DOTALL)
 RE_IMAG = re.compile(r"<SUPER_IMAGEN>(.*?)</SUPER_IMAGEN>", re.DOTALL)
 RE_REC = re.compile(r"<SUPER_RECORDATORIO>(.*?)</SUPER_RECORDATORIO>", re.DOTALL)
 RE_BORRAR_REC = re.compile(r"<SUPER_BORRAR_RECORDATORIO>(.*?)</SUPER_BORRAR_RECORDATORIO>", re.DOTALL)
-RE_SUELTA = re.compile(r"</?SUPER_(?:PLAN|CANCEL|MARK|HISTORIA|IMAGEN|RECORDATORIO|BORRAR_RECORDATORIO)>")
+RE_SUELTA = re.compile(r"</?SUPER_(?:PLAN|CANCEL|MARK|MOVER|HISTORIA|IMAGEN|RECORDATORIO|BORRAR_RECORDATORIO)>")
 NOMBRES = publicados.NOMBRES
 
 
@@ -800,6 +803,143 @@ def _aviso(ctx, inicio=None):
     return " ".join(partes) or None
 
 
+# ---------------------------------------------------------------- mover archivos entre carpetas de Drive
+def _quitar_ext(nombre):
+    return re.sub(r"\.[A-Za-z0-9]{1,5}$", "", str(nombre or "").strip())
+
+
+def _en_uso(db, grupo_id, archivo_id):
+    """True si ese archivo tiene una publicación programada o en curso en alguna red: no se mueve hasta cancelarla,
+    porque los publicadores lo buscan por su id dentro de DEDIKA APP y la programación vive en la app."""
+    marcas = ",".join(["%s"] * len(ACTIVOS))
+    for tabla in ("tiktok_posts", "youtube_posts", "facebook_posts"):
+        if db.uno("SELECT 1 AS hay FROM " + tabla + " WHERE grupo_id = %s AND archivo_id = %s AND estado IN (" + marcas + ")",
+                  (grupo_id, archivo_id) + ACTIVOS):
+            return True
+    return False
+
+
+def _carpeta_de(c, texto):
+    """(id, nombre, motivo): la carpeta que nombró Gemini, siempre dentro de DEDIKA APP. Acepta «YA PUBLICADOS» o una ruta
+    «YA PUBLICADOS/Temporada 1» (separada con / o >). Vacío o «DEDIKA APP» = la carpeta principal del grupo."""
+    partes = [p.strip() for p in re.split(r"[\\/>]+", str(texto or "")) if p.strip()]
+    if partes and _norm(partes[0]) == _norm(drive.RAIZ):
+        partes = partes[1:]
+    if len(partes) > MAX_RUTA:
+        return None, None, "la ruta «%s» es demasiado larga" % _corto(texto, 80)
+    actual, nombre = c["root_id"], drive.RAIZ
+    for parte in partes:
+        hijas = [h for h in drive._hijos(c, actual) if h.get("mimeType") == drive.CARPETA and _norm(h.get("name")) == _norm(parte)]
+        if not hijas:
+            return None, None, "no encontré la carpeta «%s» dentro de %s" % (_corto(parte), _corto(nombre))
+        if len(hijas) > 1:
+            return None, None, "hay varias carpetas llamadas «%s» dentro de %s" % (_corto(parte), _corto(nombre))
+        actual, nombre = hijas[0]["id"], hijas[0].get("name") or parte
+    return actual, nombre, None
+
+
+def _hallar(hijos, nombre):
+    """Elementos de una carpeta que se llaman como dijo Gemini (sin importar mayúsculas, acentos ni, si falta, la extensión)."""
+    n = _norm(nombre)
+    exactos = [h for h in hijos if _norm(h.get("name")) == n]
+    if exactos:
+        return exactos
+    sin = _norm(_quitar_ext(nombre))
+    return [h for h in hijos if sin and h.get("mimeType") != drive.CARPETA and _norm(_quitar_ext(h.get("name"))) == sin]
+
+
+def _pasos_mover(ctx, raw):
+    g, motivo = ctx.grupo(raw.get("grupo"))
+    if not g:
+        ctx.problemas.append(motivo)
+        return []
+    c = ctx.db.uno("SELECT * FROM drive_cuentas WHERE grupo_id = %s", (g["id"],))
+    if not c:
+        ctx.problemas.append("«%s» no tiene Drive conectado" % _corto(g["nombre"]))
+        return []
+    if not str(raw.get("destino") or "").strip():
+        ctx.problemas.append("falta decir a qué carpeta mover (grupo «%s»)" % _corto(g["nombre"]))
+        return []
+    try:
+        origen_id, origen, motivo = _carpeta_de(c, raw.get("origen"))
+        if not motivo:
+            destino_id, destino, motivo = _carpeta_de(c, raw.get("destino"))
+        if motivo:
+            ctx.problemas.append(motivo)
+            return []
+        if origen_id == destino_id:
+            ctx.problemas.append("el origen y el destino son la misma carpeta (%s)" % _corto(origen))
+            return []
+        ruta_destino = [x["id"] for x in drive._cadena(c, destino_id)]
+        hijos = drive._hijos(c, origen_id)
+        en_destino = {}
+        for h in drive._hijos(c, destino_id):
+            en_destino.setdefault(_norm(h.get("name")), []).append(h)
+    except drive.DriveError as e:
+        ctx.problemas.append("no pude leer el Drive de «%s» (%s)" % (_corto(g["nombre"]), e.mensaje))
+        return []
+    if raw.get("todos") is True:
+        elegidos = [h for h in hijos if h.get("mimeType") != drive.CARPETA]    # las subcarpetas solo se mueven si se nombran
+        if not elegidos:
+            ctx.problemas.append("no hay archivos sueltos en %s" % _corto(origen))
+    else:
+        elegidos = []
+        for nombre in [a for a in (raw.get("archivos") or []) if isinstance(a, str)]:
+            hallados = _hallar(hijos, nombre)
+            if not hallados:
+                ctx.problemas.append("«%s» no está en %s" % (_corto(nombre), _corto(origen)))
+            elif len(hallados) > 1:
+                ctx.problemas.append("hay varios elementos llamados «%s» en %s" % (_corto(nombre), _corto(origen)))
+            elif hallados[0] not in elegidos:
+                elegidos.append(hallados[0])
+    reemplazar = raw.get("reemplazar") is True
+    pasos = []
+    for h in elegidos:
+        nombre = h.get("name", "")
+        es_carpeta = h.get("mimeType") == drive.CARPETA
+        if h["id"] in (c["root_id"], c["publicados_id"]):
+            ctx.problemas.append("«%s» es parte de la estructura de la app y no se mueve" % _corto(nombre))
+            continue
+        if h["id"] in ruta_destino:
+            ctx.problemas.append("«%s» no se puede meter dentro de sí misma" % _corto(nombre))
+            continue
+        if not es_carpeta and _en_uso(ctx.db, g["id"], h["id"]):
+            ctx.problemas.append("«%s» tiene una publicación programada o en curso (cancélala primero)" % _corto(nombre))
+            continue
+        choques = [x for x in en_destino.get(_norm(nombre), []) if x["id"] != h["id"]]
+        viejo = None
+        if choques:
+            if not reemplazar:
+                ctx.problemas.append("«%s» ya existe en %s (pide «reemplazar» si quieres cambiarlo)" % (_corto(nombre), _corto(destino)))
+                continue
+            viejo = choques[0]
+            if len(choques) > 1 or es_carpeta or viejo.get("mimeType") == drive.CARPETA:
+                ctx.problemas.append("«%s» choca con varios elementos o con una carpeta de %s; no reemplazo carpetas" % (_corto(nombre), _corto(destino)))
+                continue
+            if _en_uso(ctx.db, g["id"], viejo["id"]):
+                ctx.problemas.append("el «%s» que ya está en %s tiene una publicación programada o en curso" % (_corto(nombre), _corto(destino)))
+                continue
+        pasos.append(dict(accion="mover", grupo_id=g["id"], grupo=g["nombre"], archivo_id=h["id"], archivo=nombre, es_carpeta=es_carpeta,
+                          origen=origen, destino=destino, destino_id=destino_id, reemplaza_id=viejo["id"] if viejo else None,
+                          reemplaza=viejo.get("name") if viejo else None, estado="pendiente", mensaje=None))
+    return pasos
+
+
+def _plan_mover(ctx, raw):
+    entradas = raw if isinstance(raw, list) else [raw]
+    if not entradas or len(entradas) > 20 or not all(isinstance(e, dict) for e in entradas):
+        return None, "⚠ No entendí qué mover. No moví nada."
+    pasos = [p for e in entradas for p in _pasos_mover(ctx, e)]
+    if not pasos:
+        return None, _aviso(ctx, "No hay nada que mover.")
+    if len(pasos) > MAX_MOVER:
+        return None, "⚠ Son %d elementos y el máximo por vez es %d. No moví nada: pídelo por partes." % (len(pasos), MAX_MOVER)
+    for i, p in enumerate(pasos, 1):
+        p["id"] = "p%d" % i
+    return {"tipo": "mover", "resumen": "%d elemento(s) que se moverían de carpeta en Drive (no se publica nada)" % len(pasos),
+            "pasos": pasos}, _aviso(ctx)
+
+
 # ---------------------------------------------------------------- de la respuesta de Gemini a una tarjeta
 def _sacar(rx, texto):
     m = rx.search(texto)
@@ -816,6 +956,7 @@ def interpretar(app, usuario_id, texto, zona=None):
     resp, crudo_borrar = _sacar(RE_BORRAR_REC, resp)
     resp, crudo_cancel = _sacar(RE_CANCEL, resp)
     resp, crudo_mark = _sacar(RE_MARK, resp)
+    resp, crudo_mover = _sacar(RE_MOVER, resp)
     resp = RE_SUELTA.sub("", resp).strip()
     if crudo_borrar is not None:                 # borrar recordatorios no publica nada: se hace directo, sin tarjeta de aprobación
         resp = _borrar_recordatorios(app, usuario_id, resp, crudo_borrar)
@@ -831,6 +972,8 @@ def interpretar(app, usuario_id, texto, zona=None):
         tipo, crudo, hacer = "cancelar", crudo_cancel, _plan_cancelar
     elif crudo_mark is not None:
         tipo, crudo, hacer = "marcar", crudo_mark, _plan_marcar
+    elif crudo_mover is not None:
+        tipo, crudo, hacer = "mover", crudo_mover, _plan_mover
     else:
         return resp, None
     try:
@@ -978,7 +1121,33 @@ def _ejecutar_marcar(app, p):
     return True, "Marcado como publicado en %s. %s" % (NOMBRES[p["red"]], publicados.frase(estado, pendientes))
 
 
-EJECUTORES = {"publicar": _ejecutar_publicar, "cancelar": _ejecutar_cancelar, "marcar": _ejecutar_marcar, "recordar": _ejecutar_recordar}
+EJECUTORES = {"publicar": _ejecutar_publicar, "cancelar": _ejecutar_cancelar, "marcar": _ejecutar_marcar, "recordar": _ejecutar_recordar,
+              "mover": None}   # "mover" se asigna abajo, junto a su función
+
+
+def _ejecutar_mover(app, p):
+    """Mueve el archivo (o carpeta) dentro de DEDIKA APP. Con «reemplazar», el que estorbaba en el destino va a la papelera de Drive
+    (recuperable) DESPUES de mover el nuevo: si algo falla a medias, no se pierde ninguno de los dos."""
+    db = app.config["DB"]
+    c = db.uno("SELECT * FROM drive_cuentas WHERE grupo_id = %s", (p["grupo_id"],))
+    if not c:
+        return False, "Este grupo ya no tiene Drive conectado."
+    try:
+        if not p.get("es_carpeta") and _en_uso(db, p["grupo_id"], p["archivo_id"]):   # pudo programarse entre la propuesta y el Confirmar
+            return False, "Ahora tiene una publicación programada o en curso. Cancélala primero."
+        movido = drive.mover(c, p["archivo_id"], p["destino_id"])
+        if p.get("reemplaza_id"):
+            if _en_uso(db, p["grupo_id"], p["reemplaza_id"]):
+                return False, "Lo moví, pero el anterior de %s tiene una publicación programada y no lo mandé a la papelera." % p["destino"]
+            drive._cadena(c, p["reemplaza_id"])                                      # sigue dentro de DEDIKA APP
+            drive._api(c, "PATCH", "/files/" + drive._id(p["reemplaza_id"]), json={"trashed": True})
+            return True, "Movido a %s. El anterior quedó en la papelera de Drive (se puede recuperar)." % p["destino"]
+    except drive.DriveError as e:
+        return False, e.mensaje
+    return True, ("Movido a %s." if movido else "Ya estaba en %s.") % p["destino"]
+
+
+EJECUTORES["mover"] = _ejecutar_mover
 
 
 def _editar(p, ed, cfg, tz):
@@ -1090,11 +1259,23 @@ def texto_cola(app, usuario_id, zona=None):
             continue
         lineas.append("\n=== COLA DE VIDEOS DE «%s» (videos sueltos en DEDIKA APP) ===" % _corto(g["nombre"], 80))
         try:
-            videos = sorted([drive._entrada(f) for f in drive._hijos(c, c["root_id"])
+            hijos_raiz = drive._hijos(c, c["root_id"])
+            videos = sorted([drive._entrada(f) for f in hijos_raiz
                              if f.get("mimeType") != drive.CARPETA and tp._es_video(f)], key=lambda v: _natural(v["nombre"]))
         except drive.DriveError:
             lineas.append("No pude leer la carpeta DEDIKA APP de este grupo ahora.")
             continue
+        carpetas = [f.get("name", "") for f in hijos_raiz if f.get("mimeType") == drive.CARPETA]
+        try:    # lo que hay dentro de YA PUBLICADOS: carpetas y cuántos archivos sueltos, para poder moverlos por nombre
+            en_pub = drive._hijos(c, c["publicados_id"])
+            sub_pub = [f.get("name", "") for f in en_pub if f.get("mimeType") == drive.CARPETA]
+            n_pub = sum(1 for f in en_pub if f.get("mimeType") != drive.CARPETA)
+            lineas.append("Carpetas dentro de DEDIKA APP: " + (", ".join(_corto(n, 40) for n in carpetas[:15]) or "ninguna")
+                          + ". Dentro de YA PUBLICADOS: %d archivo(s) suelto(s)" % n_pub
+                          + (" y las subcarpetas " + ", ".join(_corto(n, 40) for n in sub_pub[:10]) if sub_pub else "") + ". "
+                          "(Se pueden mover archivos entre estas carpetas con <SUPER_MOVER>.)")
+        except drive.DriveError:
+            pass
         req = publicados.requeridas(db, g["id"])
         lineas.append("Redes de video del grupo (un video se mueve a YA PUBLICADOS cuando salió en todas): "
                       + (", ".join(NOMBRES[r] for r in req) or "ninguna elegida") + ".")

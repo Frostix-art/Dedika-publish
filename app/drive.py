@@ -463,6 +463,24 @@ def _no_raiz(c, ruta):
         raise DriveError("Esa carpeta es parte de la estructura de la app y no se cambia.", 400)
 
 
+def mover(c, elemento_id, destino_id):
+    """Cambia un archivo o carpeta de carpeta, siempre dentro de DEDIKA APP (conserva su id, nombre y enlaces).
+    Devuelve True si lo movio, False si ya estaba en esa carpeta. Lo usa Gema (planes.py) al confirmar la persona."""
+    ruta = _cadena(c, elemento_id)
+    ruta_destino = _cadena(c, destino_id)
+    _no_raiz(c, ruta)
+    if ruta[-1]["id"] in [x["id"] for x in ruta_destino]:
+        raise DriveError("Una carpeta no se puede meter dentro de sí misma.", 400)
+    padres = _api(c, "GET", f"/files/{_id(elemento_id)}", params={"fields": "id,parents"}).get("parents") or []
+    if ruta_destino[-1]["id"] in padres:
+        return False
+    params = {"addParents": ruta_destino[-1]["id"], "fields": "id"}
+    if padres:
+        params["removeParents"] = ",".join(padres)
+    _api(c, "PATCH", f"/files/{_id(elemento_id)}", params=params)
+    return True
+
+
 @bp.patch("/api/drive/cuentas/<grupo_id>/archivos/<elemento_id>")
 def renombrar(grupo_id, elemento_id):
     c = _cuenta(grupo_id)

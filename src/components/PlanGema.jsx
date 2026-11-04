@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check, Clock, Loader2, X } from 'lucide-react'
 import { Facebook, TikTok, YouTube } from './Iconos.jsx'
 
-// Tarjeta de una propuesta de Gema (publicar, cancelar o marcar). Gemini solo propone: aquí la persona corrige texto y hora
+// Tarjeta de una propuesta de Gema (publicar, cancelar, marcar o mover de carpeta). Gemini solo propone: aquí la persona corrige texto y hora
 // y confirma. Lo que hace cada paso lo decide el servidor (planes.py); esta tarjeta solo pinta y manda las ediciones.
 const RED = { tiktok: 'TikTok', youtube: 'YouTube', facebook: 'Facebook' }
-const TITULO = { recordar: 'Propuesta de recordatorio', publicar: 'Propuesta para publicar', cancelar: 'Propuesta para cancelar', marcar: 'Propuesta para marcar como publicado' }
+const TITULO = { recordar: 'Propuesta de recordatorio', publicar: 'Propuesta para publicar', cancelar: 'Propuesta para cancelar', marcar: 'Propuesta para marcar como publicado', mover: 'Propuesta para mover archivos de carpeta' }
 const ESTADO = {
   pendiente: 'Esperando tu confirmación',
   ejecutando: 'Haciéndolo…',
@@ -265,7 +265,13 @@ export default function PlanGema({ plan, api, onPlan }) {
                     <div key={p.id}>
                       {/* Fila compacta: red + hora + estado */}
                       <div className="flex items-center gap-2 text-[12px]">
-                        <span className="font-medium text-[var(--gm-texto)]" style={{ minWidth: 64 }}>{RED[p.red] || p.red}</span>
+                        {p.accion === 'mover' ? (
+                          <span className="min-w-0 break-words font-medium text-[var(--gm-texto)]">
+                            {p.es_carpeta ? 'Carpeta · ' : ''}{p.origen} → {p.destino}
+                          </span>
+                        ) : (
+                          <span className="font-medium text-[var(--gm-texto)]" style={{ minWidth: 64 }}>{RED[p.red] || p.red}</span>
+                        )}
                         {p.accion === 'publicar' && !editable && (
                           <span className="text-[var(--gm-suave)]">{p.cuando ? soloHora(p.cuando) : 'Ahora'}</span>
                         )}

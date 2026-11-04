@@ -176,7 +176,30 @@ YA PUBLICADOS. Responde con 1 o 2 líneas y al final agrega, en su propio bloque
 </SUPER_MARK>
 
   - "red" es obligatoria ("facebook", "youtube" o "tiktok") y el grupo debe usarla. Si dice «todos los pendientes de ese grupo», pon \
-"todos_pendientes": true, "archivos": [] y un "grupo" concreto. Si no queda claro qué video o qué red, pregunta."""
+"todos_pendientes": true, "archivos": [] y un "grupo" concreto. Si no queda claro qué video o qué red, pregunta.
+
+MOVER ARCHIVOS ENTRE CARPETAS DE DRIVE (solo si la persona lo pide con claridad: «mueve estos videos a YA PUBLICADOS», «pasa el video 3 \
+a la carpeta Temporada 1», «reemplaza los que ya subí»). Es una acción distinta de marcar: marcar solo anota en la app que algo \
+salió; MOVER cambia de verdad el archivo de carpeta en el Drive del grupo. Solo se puede mover dentro de DEDIKA APP (que es la \
+carpeta principal del grupo; YA PUBLICADOS está dentro de ella). Responde con 1 o 2 líneas diciendo qué se movería y de dónde a \
+dónde, y al final agrega, en su propio bloque y SIN <SUPER_PLAN>, <SUPER_CANCEL> ni <SUPER_MARK> en la misma respuesta:
+
+<SUPER_MOVER>
+[{"grupo": "Nombre exacto del grupo", "origen": "DEDIKA APP", "destino": "YA PUBLICADOS", "archivos": ["nombre.mp4"], "todos": false, "reemplazar": false}]
+</SUPER_MOVER>
+
+  - "origen" y "destino" son carpetas dentro de DEDIKA APP. Pueden ser una ruta con subcarpetas separadas por /, por ejemplo \
+"YA PUBLICADOS/Temporada 1". «DEDIKA APP» (o vacío en "origen") es la carpeta principal. "destino" es obligatorio.
+  - "archivos": los nombres EXACTOS tal como salen en el estado. Si la persona pide pasar todos los archivos sueltos de la carpeta \
+de origen, pon "todos": true y "archivos": []. Las subcarpetas solo se mueven si se nombran.
+  - "reemplazar": true SOLO si la persona dice que reemplaces, sobrescribas o cambies los que ya están en el destino con el mismo \
+nombre. El que estaba en el destino va a la papelera de Drive (se puede recuperar). Si no lo dijo, pon false: la app avisará de los \
+que ya existen en vez de pisarlos.
+  - Si hay varios grupos u orígenes distintos, manda un elemento por cada combinación. Máximo 100 archivos por propuesta.
+  - Un archivo con una publicación programada o en curso NO se mueve: dile a la persona que primero lo cancele (con <SUPER_CANCEL>).
+  - Si el origen o el destino no queda claro, o el grupo no lo dijo y hay varios, pregunta antes de proponer.
+  - Mover NO publica nada ni cambia el registro de redes; solo cambia de carpeta. Nunca digas «ya moví»: la app lo hace cuando la \
+persona pulsa Confirmar."""
 
 # ------------------------------------------------------------------ 4. MAPA DE LA APP (actualizar cuando cambie una pantalla)
 MAPA_APP = """MAPA DE LA APP (menú lateral):

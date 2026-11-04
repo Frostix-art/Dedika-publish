@@ -425,6 +425,105 @@ class PruebasPlanes(unittest.TestCase):
         self.db.run("INSERT INTO video_publicado (grupo_id, archivo_id, red, publicado) VALUES (%s, 'V1', 'tiktok', %s)", (gid, ahora()))
         self.assertIn("ya estaba marcado", self.marcar(c, conv, {"grupo": "Uno", "red": "tiktok", "archivos": ["video 1.mp4"]})["texto"])
 
+    # ------------------------------------------------------------------ mover archivos entre carpetas de Drive
+    def mover(self, c, conv, datos):
+        return self.decir(c, conv, "Va.\n<SUPER_MOVER>" + json.dumps(datos) + "</SUPER_MOVER>")
+
+    def con_subcarpeta(self):
+        """Agrega «Temporada 1» dentro de DEDIKA APP (con un archivo) y «Viejos» dentro de YA PUBLICADOS."""
+        self.drive.archivos["T1"] = {"name": "Temporada 1", "parents": ["ROOT"], "mimeType": drive.CARPETA}
+        self.drive.archivos["VIEJOS"] = {"name": "Viejos", "parents": ["PUB"], "mimeType": drive.CARPETA}
+
+    def test_mover_propone_y_solo_mueve_al_confirmar(self):
+        c, gid, conv = self.listo()
+        m = self.mover(c, conv, [{"grupo": "Uno", "origen": "DEDIKA APP", "destino": "YA PUBLICADOS", "archivos": ["video 1.mp4"]}])
+        self.assertEqual((m["plan"]["tipo"], m["plan"]["estado"]), ("mover", "pendiente"))
+        self.assertEqual(self.drive.archivos["V1"]["parents"], ["ROOT"])            # propone, no mueve
+        self.assertEqual((m["plan"]["pasos"][0]["origen"], m["plan"]["pasos"][0]["destino"]), ("DEDIKA APP", "YA PUBLICADOS"))
+        p = self.confirmar(c, m["plan"]["id"]).get_json()["plan"]
+        self.assertEqual(p["pasos"][0]["estado"], "ok")
+        self.assertEqual(self.drive.archivos["V1"]["parents"], ["PUB"])
+        self.assertEqual(self.drive.archivos["V2"]["parents"], ["ROOT"])            # los demas no se tocan
+
+    def test_mover_todos_deja_las_subcarpetas_y_acepta_rutas(self):
+        c, gid, conv = self.listo()
+        self.con_subcarpeta()
+        m = self.mover(c, conv, {"grupo": "Uno", "origen": "", "destino": "YA PUBLICADOS/Viejos", "todos": True, "archivos": []})
+        self.assertEqual(sorted(p["archivo"] for p in m["plan"]["pasos"]), ["notas.txt", "video 1.mp4", "video 2.mp4"])
+        self.confirmar(c, m["plan"]["id"])
+        self.assertEqual(self.drive.archivos["V1"]["parents"], ["VIEJOS"])
+        self.assertEqual(self.drive.archivos["T1"]["parents"], ["ROOT"])            # la subcarpeta solo se mueve si se nombra
+
+    def test_mover_rechaza_lo_que_no_corresponde(self):
+        c, gid, conv = self.listo()
+        base = {"grupo": "Uno", "origen": "DEDIKA APP", "destino": "YA PUBLICADOS", "archivos": ["video 1.mp4"]}
+        self.assertIn("falta decir a qué carpeta", self.mover(c, conv, {**base, "destino": ""})["texto"])
+        self.assertIn("no encontré la carpeta «Fantasma»", self.mover(c, conv, {**base, "destino": "Fantasma"})["texto"])
+        self.assertIn("la misma carpeta", self.mover(c, conv, {**base, "destino": "DEDIKA APP"})["texto"])
+        m = self.mover(c, conv, {**base, "archivos": ["fantasma.mp4"]})
+        self.assertNotIn("plan", m)
+        self.assertIn("fantasma.mp4", m["texto"])
+        m = self.mover(c, conv, {**base, "archivos": ["YA PUBLICADOS"]})            # la estructura de la app no se mueve
+        self.assertNotIn("plan", m)
+        self.assertIn("estructura de la app", m["texto"])
+        self.assertEqual(self.drive.archivos["PUB"]["parents"], ["ROOT"])
+
+    def test_mover_no_toca_lo_que_tiene_una_publicacion_programada(self):
+        c, gid, conv = self.listo()
+        t = self.decir(c, conv, plan([tt("video 1.mp4")]))
+        self.confirmar(c, t["plan"]["id"])
+        m = self.mover(c, conv, {"grupo": "Uno", "origen": "DEDIKA APP", "destino": "YA PUBLICADOS", "archivos": ["video 1.mp4"]})
+        self.assertNotIn("plan", m)
+        self.assertIn("cancélala primero", m["texto"])
+        self.assertEqual(self.drive.archivos["V1"]["parents"], ["ROOT"])
+
+    def test_mover_con_nombre_repetido_pide_reemplazar_y_manda_el_viejo_a_la_papelera(self):
+        c, gid, conv = self.listo()
+        self.drive.archivos["VIEJO"]["name"] = "video 1.mp4"                        # ya hay uno igual en YA PUBLICADOS
+        base = {"grupo": "Uno", "origen": "DEDIKA APP", "destino": "YA PUBLICADOS", "archivos": ["video 1.mp4"]}
+        m = self.mover(c, conv, base)
+        self.assertNotIn("plan", m)
+        self.assertIn("reemplazar", m["texto"])
+        papelera = []
+        real = self.drive
+
+        def espia(metodo, url, **kw):
+            if metodo == "PATCH" and (kw.get("json") or {}).get("trashed"):
+                papelera.append(url.rsplit("/", 1)[1])
+            return real(metodo, url, **kw)
+        with mock.patch.object(drive, "_http", espia):
+            m = self.mover(c, conv, {**base, "reemplazar": True})
+            self.assertEqual(m["plan"]["pasos"][0]["reemplaza"], "video 1.mp4")
+            p = self.confirmar(c, m["plan"]["id"]).get_json()["plan"]
+        self.assertEqual(p["pasos"][0]["estado"], "ok")
+        self.assertIn("papelera", p["pasos"][0]["mensaje"])
+        self.assertEqual(self.drive.archivos["V1"]["parents"], ["PUB"])
+        self.assertEqual(papelera, ["VIEJO"])
+
+    def test_mover_una_carpeta_dentro_de_si_misma_no_se_puede(self):
+        c, gid, conv = self.listo()
+        self.con_subcarpeta()
+        m = self.mover(c, conv, {"grupo": "Uno", "origen": "DEDIKA APP", "destino": "Temporada 1", "archivos": ["Temporada 1"]})
+        self.assertNotIn("plan", m)
+        self.assertIn("sí misma", m["texto"])
+
+    def test_un_programado_entre_proponer_y_confirmar_frena_el_movimiento(self):
+        c, gid, conv = self.listo()
+        m = self.mover(c, conv, {"grupo": "Uno", "origen": "DEDIKA APP", "destino": "YA PUBLICADOS", "archivos": ["video 1.mp4"]})
+        t = self.decir(c, conv, plan([tt("video 1.mp4")]))
+        self.confirmar(c, t["plan"]["id"])                                          # se programa DESPUES de proponer el movimiento
+        p = self.confirmar(c, m["plan"]["id"]).get_json()["plan"]
+        self.assertEqual(p["pasos"][0]["estado"], "error")
+        self.assertEqual(self.drive.archivos["V1"]["parents"], ["ROOT"])
+
+    def test_gemini_ve_las_carpetas_para_poder_mover(self):
+        c, gid, conv = self.listo()
+        self.con_subcarpeta()
+        self.decir(c, conv, "Hola")
+        estado = self.llamada.call_args[0][2]
+        self.assertIn("Carpetas dentro de DEDIKA APP: YA PUBLICADOS, Temporada 1", estado)
+        self.assertIn("subcarpetas Viejos", estado)
+
     # ------------------------------------------------------------------ varios grupos
     def test_un_grupo_ajeno_no_se_puede_nombrar(self):
         c, gid, conv = self.listo()
