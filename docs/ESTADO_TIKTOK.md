@@ -244,3 +244,12 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - LIMITE: la sesion sigue ligada a la cookie del navegador, NO a usuario ni grupo (eso es el bloque 3). Vida de la sesion: 6 h, igual que antes.
 - Pruebas: tests/test_tiktok_oficial.py pasa de 8 a 19; suite completa 465 OK (tarda ~4 min).
 - SIGUE: commit y push; poner las 2 variables de produccion en Railway; verificar que la pantalla de permisos diga "Dedika Studio" sin Sandbox; grabar el video del audit (flujo: autorizacion, pantalla Publicar, resultado); enviar el audit. Despues: bloques 3 y 4 (Login Kit por grupo y Publicar en /cuenta).
+
+
+## 2026-11-16 (cont.) - Bloque 3 (TikTok oficial por grupo, backend) - SIN commit todavia
+- Audit de Direct Post ENVIADO el 16 nov (TikTok responde en 2 a 4 semanas; estado en Manage apps). Lo prometido en el formulario (tokens cifrados + borrado al desconectar) ya esta implementado en el codigo, falta desplegarlo.
+- Tabla nueva tiktok_oficial_cuentas (app/db.py): una cuenta por grupo, ligada al usuario dueno, tokens cifrados (app/cifrado.py), ON DELETE CASCADE con grupo y usuario.
+- app/tiktok_oficial.py: GET /api/tiktok/cuenta/iniciar?grupo=ID (Login Kit de la app real; el state firmado lleva usuario y grupo), mismo callback del portal (distingue demo vs grupo), GET /api/tiktok/cuenta/estado?grupo=ID (solo nombre y foto), POST /api/tiktok/cuenta/desconectar {grupo_id} (borra la fila y revoca el token). Estas 2 ultimas exigen sesion real (no estan en PUBLICAS).
+- app/grupos.py: al quitar TikTok de un grupo (PATCH) tambien se borra tiktok_oficial_cuentas.
+- Pruebas: tests/test_tiktok_oficial.py 19 -> 25 (clase PruebasTikTokPorGrupo: conectar/cifrado, otro usuario, callback con otra sesion, desconectar+revocar, quitar TikTok del grupo, sin sesion). Suite completa: 471 OK.
+- PENDIENTE: commit y push (Railway redespliega); bloque 4 = interfaz en /cuenta (boton Conectar/Desconectar por grupo en TiktokConfig.jsx y Publicar con la cuenta del grupo; hoy _enviar/subir/subir-drive solo usan la sesion de navegador del demo); variables TIKTOK_CLIENT_KEY/SECRET de produccion en Railway; sin publicar real en grupos hasta que TikTok apruebe el audit.

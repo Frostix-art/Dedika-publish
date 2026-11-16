@@ -23,6 +23,7 @@ from flask import Blueprint, current_app, jsonify, redirect, request
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from . import cifrado, config
+from .auth import current_user
 from .db import ahora
 
 bp = Blueprint("tiktok_oficial", __name__)
@@ -65,8 +66,9 @@ def _firmador():
     return URLSafeTimedSerializer(_cfg()["SECRET_KEY"], salt="tiktok-oficial-sandbox")
 
 
-def _volver(motivo=None):
-    resp = redirect(config.ruta_publicador(current_app.config["DK"]) + "?tiktok=" + (motivo or "ok"))
+def _volver(motivo=None, destino=None):
+    """Regresa a la pagina que inicio el login: el publicador (demo) o, con destino, la app real (/cuenta)."""
+    resp = redirect((destino or config.ruta_publicador(current_app.config["DK"])) + "?tiktok=" + (motivo or "ok"))
     resp.delete_cookie(COOKIE_ESTADO, path="/api/tiktok/oauth")
     return resp
 
@@ -86,15 +88,43 @@ def _limpiar():
 
 
 def _guardar(s):
-    """Crea o actualiza la sesion en Postgres con los tokens cifrados."""
+    """Crea o actualiza la sesion (o la cuenta del grupo, si trae grupo_id) en Postgres con los tokens cifrados."""
     cfg = _cfg()
+    access_enc, refresh_enc = cifrado.cifrar(cfg, s["access"]), cifrado.cifrar(cfg, s.get("refresh") or "")
+    if s.get("grupo_id"):
+        _db().run(
+            "INSERT INTO tiktok_oficial_cuentas (grupo_id, usuario_id, open_id, nombre, avatar, access_enc, refresh_enc, vence, conectado) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT (grupo_id) DO UPDATE SET usuario_id = excluded.usuario_id, open_id = excluded.open_id, nombre = excluded.nombre, "
+            "avatar = excluded.avatar, access_enc = excluded.access_enc, refresh_enc = excluded.refresh_enc, vence = excluded.vence, "
+            "conectado = excluded.conectado",
+            (s["grupo_id"], s["usuario_id"], s.get("open_id"), s.get("nombre"), s.get("avatar"), access_enc, refresh_enc,
+             str(s["vence"]), s.get("conectado") or ahora()))
+        return
     _db().run(
         "INSERT INTO tiktok_oficial_sesiones (sid_hash, open_id, nombre, avatar, access_enc, refresh_enc, vence, creada) "
         "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
         "ON CONFLICT (sid_hash) DO UPDATE SET open_id = excluded.open_id, nombre = excluded.nombre, avatar = excluded.avatar, "
         "access_enc = excluded.access_enc, refresh_enc = excluded.refresh_enc, vence = excluded.vence",
-        (s["huella"], s.get("open_id"), s.get("nombre"), s.get("avatar"), cifrado.cifrar(cfg, s["access"]),
-         cifrado.cifrar(cfg, s.get("refresh") or ""), str(s["vence"]), s.get("creada") or ahora()))
+        (s["huella"], s.get("open_id"), s.get("nombre"), s.get("avatar"), access_enc, refresh_enc, str(s["vence"]),
+         s.get("creada") or ahora()))
+
+
+def _cuenta_grupo(grupo_id):
+    """Cuenta oficial de TikTok de un grupo del usuario con sesion abierta (o None). Los tokens se descifran aqui y no salen del servidor."""
+    u = current_user()
+    if not u or not grupo_id:
+        return None
+    f = _db().uno("SELECT * FROM tiktok_oficial_cuentas WHERE grupo_id = %s AND usuario_id = %s", (grupo_id, u["id"]))
+    if not f:
+        return None
+    cfg = _cfg()
+    access, refresh = cifrado.descifrar(cfg, f["access_enc"]), cifrado.descifrar(cfg, f["refresh_enc"])
+    if access is None:        # llave de cifrado cambiada: hay que reconectar
+        return None
+    return {"grupo_id": f["grupo_id"], "usuario_id": f["usuario_id"], "open_id": f["open_id"], "nombre": f["nombre"],
+            "avatar": f["avatar"], "access": access, "refresh": refresh or "", "vence": float(f["vence"]),
+            "conectado": f["conectado"]}
 
 
 def _sesion():
@@ -142,31 +172,63 @@ def _error_tiktok(r, defecto):
 
 
 # --------------------------------------------------------------------------- login
+def _ir_a_tiktok(datos_estado):
+    """Redirige a la pantalla de permisos de TikTok. datos_estado va FIRMADO en el parametro state; su nonce tambien va en una cookie."""
+    cid, _secreto = _cliente()
+    url = AUTH_URL + "?" + urlencode({"client_key": cid, "scope": SCOPES, "response_type": "code",
+                                      "redirect_uri": _redirect_uri(), "state": _firmador().dumps(datos_estado),
+                                      "disable_auto_auth": 1})
+    resp = redirect(url)
+    resp.set_cookie(COOKIE_ESTADO, datos_estado["n"], max_age=600, httponly=True, secure=request.is_secure,
+                    samesite="Lax", path="/api/tiktok/oauth")
+    return resp
+
+
 @bp.get("/api/tiktok/oauth/iniciar")
 def iniciar():
     cid, secreto = _cliente()
     if not (cid and secreto):
         return _volver("no_configurado")
-    nonce = secrets.token_urlsafe(16)
-    url = AUTH_URL + "?" + urlencode({"client_key": cid, "scope": SCOPES, "response_type": "code",
-                                      "redirect_uri": _redirect_uri(), "state": _firmador().dumps({"n": nonce}),
-                                      "disable_auto_auth": 1})
-    resp = redirect(url)
-    resp.set_cookie(COOKIE_ESTADO, nonce, max_age=600, httponly=True, secure=request.is_secure,
-                    samesite="Lax", path="/api/tiktok/oauth")
-    return resp
+    return _ir_a_tiktok({"n": secrets.token_urlsafe(16)})
+
+
+@bp.get("/api/tiktok/cuenta/iniciar")
+def cuenta_iniciar():
+    """Login Kit de la app real (/cuenta): conecta TikTok a UN grupo del usuario con sesion. Usa el mismo Redirect URI del portal;
+    el state firmado lleva el usuario y el grupo."""
+    destino = config.ruta_principal(_cfg())
+    cid, secreto = _cliente()
+    if not (cid and secreto):
+        return _volver("no_configurado", destino)
+    u = current_user()
+    grupo_id = request.args.get("grupo", "")
+    if not u or not grupo_id or not _db().uno("SELECT id FROM grupos WHERE id = %s AND usuario_id = %s", (grupo_id, u["id"])):
+        return _volver("grupo_invalido", destino)
+    return _ir_a_tiktok({"n": secrets.token_urlsafe(16), "g": grupo_id, "u": u["id"]})
+
+
+def _leer_estado():
+    try:
+        return _firmador().loads(request.args.get("state", ""), max_age=600)
+    except BadSignature:
+        return None
 
 
 @bp.get(CALLBACK)
 def retorno():
+    d = _leer_estado()
+    grupo_id = (d or {}).get("g")
+    destino = config.ruta_principal(_cfg()) if grupo_id else None      # con grupo: vuelve a la app real; sin grupo: al publicador (demo)
     if request.args.get("error") or not request.args.get("code"):
-        return _volver("cancelado")
-    try:
-        d = _firmador().loads(request.args.get("state", ""), max_age=600)
-    except BadSignature:
-        return _volver("estado_invalido")
-    if not secrets.compare_digest(str(d.get("n")), request.cookies.get(COOKIE_ESTADO, "")):
-        return _volver("estado_invalido")
+        return _volver("cancelado", destino)
+    if d is None or not secrets.compare_digest(str(d.get("n")), request.cookies.get(COOKIE_ESTADO, "")):
+        return _volver("estado_invalido", destino)
+    if grupo_id:
+        # El grupo debe seguir siendo del usuario que inicio el login y esa misma persona debe tener la sesion abierta.
+        u = current_user()
+        if (not u or u["id"] != d.get("u")
+                or not _db().uno("SELECT id FROM grupos WHERE id = %s AND usuario_id = %s", (grupo_id, u["id"]))):
+            return _volver("sesion_invalida", destino)
     cid, secreto = _cliente()
     try:
         r = _http("POST", API + "/oauth/token/", data={
@@ -176,21 +238,25 @@ def retorno():
         tok = r.json() if r.content else {}
         if r.status_code != 200 or not tok.get("access_token"):
             print("[tiktok-oauth] token rechazado:", str(tok)[:200], flush=True)
-            return _volver("tiktok_fallo")
+            return _volver("tiktok_fallo", destino)
         if "video.publish" not in (tok.get("scope") or ""):
-            return _volver("faltan_permisos")
+            return _volver("faltan_permisos", destino)
         u = _http("GET", API + "/user/info/", params={"fields": "open_id,display_name,avatar_url"},
                   headers={"Authorization": "Bearer " + tok["access_token"]})
         datos = (((u.json() or {}).get("data") or {}).get("user") or {}) if u.status_code == 200 else {}
     except (requests.RequestException, ValueError) as exc:
         print("[tiktok-oauth] fallo al conectar:", exc, flush=True)
-        return _volver("tiktok_fallo")
-    _limpiar()
-    sid = secrets.token_urlsafe(24)
-    _guardar({"huella": _huella(sid), "open_id": tok.get("open_id") or datos.get("open_id"),
+        return _volver("tiktok_fallo", destino)
+    cuenta = {"open_id": tok.get("open_id") or datos.get("open_id"),
               "nombre": datos.get("display_name") or "Cuenta de TikTok", "avatar": datos.get("avatar_url"),
               "access": tok["access_token"], "vence": time.time() + int(tok.get("expires_in", 86400)),
-              "refresh": tok.get("refresh_token") or ""})
+              "refresh": tok.get("refresh_token") or ""}
+    if grupo_id:
+        _guardar(dict(cuenta, grupo_id=grupo_id, usuario_id=d["u"]))
+        return _volver("ok", destino)
+    _limpiar()
+    sid = secrets.token_urlsafe(24)
+    _guardar(dict(cuenta, huella=_huella(sid)))
     resp = _volver()
     resp.set_cookie(COOKIE_SESION, sid, max_age=SESION_SEG, httponly=True, secure=request.is_secure,
                     samesite="Lax", path="/api/tiktok/oauth")
@@ -221,6 +287,34 @@ def desconectar():
     resp = jsonify({"conectado": False})
     resp.delete_cookie(COOKIE_SESION, path="/api/tiktok/oauth")
     return resp
+
+
+@bp.get("/api/tiktok/cuenta/estado")
+def cuenta_estado():
+    """Estado de TikTok oficial en un grupo del usuario: solo nombre y foto, nunca tokens."""
+    cid, secreto = _cliente()
+    s = _cuenta_grupo(request.args.get("grupo", ""))
+    return jsonify({"configurado": bool(cid and secreto), "conectado": bool(s),
+                    "nombre": s["nombre"] if s else None, "avatar": s["avatar"] if s else None})
+
+
+@bp.post("/api/tiktok/cuenta/desconectar")
+def cuenta_desconectar():
+    """Desconecta TikTok de un grupo: borra la fila (tokens incluidos) de Postgres y revoca el acceso en TikTok.
+    Cumple lo escrito en el formulario del audit: los datos se borran cuando el creador desconecta su cuenta."""
+    u = current_user()
+    grupo_id = str((request.get_json(silent=True) or {}).get("grupo_id") or "")
+    if not u or not grupo_id or not _db().uno("SELECT id FROM grupos WHERE id = %s AND usuario_id = %s", (grupo_id, u["id"])):
+        return jsonify({"error": "Ese grupo no existe."}), 404
+    s = _cuenta_grupo(grupo_id)
+    _db().run("DELETE FROM tiktok_oficial_cuentas WHERE grupo_id = %s AND usuario_id = %s", (grupo_id, u["id"]))
+    if s:
+        cid, secreto = _cliente()
+        try:
+            _http("POST", API + "/oauth/revoke/", data={"client_key": cid, "client_secret": secreto, "token": s["access"]}, timeout=10)
+        except requests.RequestException:
+            pass
+    return jsonify({"conectado": False})
 
 
 # --------------------------------------------------------------------------- publicar (Direct Post)

@@ -113,5 +113,6 @@ def cambiar(grupo_id):
             db.run("DELETE FROM youtube_cuentas WHERE grupo_id = %s", (f["id"],))
         if "tiktok" in json.loads(f["redes"]) and "tiktok" not in limpias:  # el grupo ya no usa TikTok: se olvida su cuenta (key y foto)
             db.run("DELETE FROM tiktok_cuentas WHERE grupo_id = %s", (f["id"],))
+            db.run("DELETE FROM tiktok_oficial_cuentas WHERE grupo_id = %s", (f["id"],))   # tokens oficiales: se borran con la red
     db.run("UPDATE grupos SET nombre = %s, redes = %s WHERE id = %s", (nombre, redes, f["id"]))
     return jsonify({"grupo": _publico(dict(f, nombre=nombre, redes=redes))})

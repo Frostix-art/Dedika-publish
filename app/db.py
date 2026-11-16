@@ -290,6 +290,21 @@ ESQUEMA = (
         creada TEXT NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS tiktok_oficial_sesiones_creada ON tiktok_oficial_sesiones (creada)",
+    # TikTok oficial de cada grupo (app real, /cuenta): una cuenta por grupo, ligada al usuario dueño. Access y refresh token van cifrados
+    # (app/cifrado.py) y no salen del servidor. Se borra al desconectar, al borrar el grupo o al borrar el usuario.
+    # vence = epoch (texto) del access token; conectado = fecha ISO en UTC.
+    """CREATE TABLE IF NOT EXISTS tiktok_oficial_cuentas (
+        grupo_id TEXT PRIMARY KEY REFERENCES grupos(id) ON DELETE CASCADE,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        open_id TEXT,
+        nombre TEXT,
+        avatar TEXT,
+        access_enc TEXT NOT NULL,
+        refresh_enc TEXT NOT NULL,
+        vence TEXT NOT NULL,
+        conectado TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS tiktok_oficial_cuentas_usuario ON tiktok_oficial_cuentas (usuario_id)",
     # Instagram de cada grupo: cuelga de la pagina de Facebook y usa su token. Solo se guardan el ID y el usuario.
     """CREATE TABLE IF NOT EXISTS instagram_cuentas (
         grupo_id TEXT PRIMARY KEY REFERENCES grupos(id) ON DELETE CASCADE,

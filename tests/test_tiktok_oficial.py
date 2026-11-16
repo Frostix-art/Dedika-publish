@@ -252,3 +252,94 @@ class PruebasTikTokOficial(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PruebasTikTokPorGrupo(unittest.TestCase):
+    """TikTok oficial ligado a un grupo de la app real (/cuenta): solo el dueno lo conecta, ve y desconecta."""
+    CFG_APP = dict(CFG, GOOGLE_CLIENT_ID="cid", GOOGLE_CLIENT_SECRET="sec", REGISTRO_ABIERTO=True)
+
+    def setUp(self):
+        self.db = Database(sqlite_path=os.path.join(tempfile.mkdtemp(), "t.db"))
+        self.t = TikTok()
+        for p in (mock.patch.object(tt, "_http", self.t), mock.patch.object(tt.time, "sleep")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def usuario(self, sub="s1", email="ana@gmail.com"):
+        from urllib.parse import parse_qs as pq
+        from app import auth
+        c = create_app(dict(self.CFG_APP), db=self.db).test_client()
+        r = c.get("/api/auth/google/start")
+        state = pq(urlparse(r.headers["Location"]).query)["state"][0]
+        datos = {"sub": sub, "email": email, "name": "X", "picture": None, "email_verified": True}
+        with mock.patch.object(auth, "_intercambiar_codigo", return_value={"id_token": "t"}), \
+             mock.patch.object(auth, "_verificar_id_token", return_value=datos):
+            c.get("/api/auth/google/callback", query_string={"code": "abc", "state": state})
+        return c
+
+    def grupo(self, c):
+        return c.post("/api/grupos", json={"nombre": "Cine Express", "redes": ["tiktok"]}, headers=ORIGEN).get_json()["grupo"]["id"]
+
+    def conectar_grupo(self, c, gid):
+        r = c.get("/api/tiktok/cuenta/iniciar", query_string={"grupo": gid})
+        q = parse_qs(urlparse(r.headers["Location"]).query)
+        return c.get("/api/tiktok/oauth/callback", query_string={"code": "c", "state": q["state"][0]})
+
+    def test_conecta_y_guarda_cifrado_por_grupo(self):
+        c = self.usuario()
+        gid = self.grupo(c)
+        r = self.conectar_grupo(c, gid)
+        self.assertIn("/cuenta?tiktok=ok", r.headers["Location"])
+        fila = self.db.uno("SELECT * FROM tiktok_oficial_cuentas WHERE grupo_id = %s", (gid,))
+        self.assertTrue(fila)
+        self.assertNotIn("AT", [fila["access_enc"]])
+        self.assertNotIn("RT", [fila["refresh_enc"]])
+        self.assertIsNone(self.db.uno("SELECT * FROM tiktok_oficial_sesiones"))   # no crea sesion de navegador
+        e = c.get("/api/tiktok/cuenta/estado", query_string={"grupo": gid}).get_json()
+        self.assertTrue(e["conectado"])
+        self.assertEqual(e["nombre"], "Cuenta Prueba")
+        self.assertNotIn("access", json.dumps(e))
+
+    def test_otro_usuario_no_puede_conectar_ni_ver(self):
+        c1 = self.usuario()
+        gid = self.grupo(c1)
+        c2 = self.usuario("s2", "beto@gmail.com")
+        r = c2.get("/api/tiktok/cuenta/iniciar", query_string={"grupo": gid})
+        self.assertIn("tiktok=grupo_invalido", r.headers["Location"])
+        self.conectar_grupo(c1, gid)
+        self.assertFalse(c2.get("/api/tiktok/cuenta/estado", query_string={"grupo": gid}).get_json()["conectado"])
+        r = c2.post("/api/tiktok/cuenta/desconectar", json={"grupo_id": gid}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 404)
+        self.assertTrue(self.db.uno("SELECT 1 AS x FROM tiktok_oficial_cuentas WHERE grupo_id = %s", (gid,)))
+
+    def test_callback_con_otra_sesion_se_rechaza(self):
+        c1 = self.usuario()
+        gid = self.grupo(c1)
+        q = parse_qs(urlparse(c1.get("/api/tiktok/cuenta/iniciar", query_string={"grupo": gid}).headers["Location"]).query)
+        c2 = self.usuario("s2", "beto@gmail.com")
+        c2.set_cookie("dk_tt_estado", c1.get_cookie("dk_tt_estado", path="/api/tiktok/oauth").value, path="/api/tiktok/oauth")
+        r = c2.get("/api/tiktok/oauth/callback", query_string={"code": "c", "state": q["state"][0]})
+        self.assertIn("tiktok=sesion_invalida", r.headers["Location"])
+        self.assertIsNone(self.db.uno("SELECT 1 AS x FROM tiktok_oficial_cuentas WHERE grupo_id = %s", (gid,)))
+
+    def test_desconectar_borra_la_fila_y_revoca(self):
+        c = self.usuario()
+        gid = self.grupo(c)
+        self.conectar_grupo(c, gid)
+        r = c.post("/api/tiktok/cuenta/desconectar", json={"grupo_id": gid}, headers=ORIGEN)
+        self.assertEqual(r.get_json(), {"conectado": False})
+        self.assertIsNone(self.db.uno("SELECT 1 AS x FROM tiktok_oficial_cuentas WHERE grupo_id = %s", (gid,)))
+        self.assertTrue(any(u == tt.API + "/oauth/revoke/" for _m, u, _k in self.t.llamadas))
+
+    def test_quitar_tiktok_del_grupo_borra_los_tokens(self):
+        c = self.usuario()
+        gid = self.grupo(c)
+        self.conectar_grupo(c, gid)
+        r = c.patch(f"/api/grupos/{gid}", json={"nombre": "Cine Express", "redes": ["facebook"]}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200)
+        self.assertIsNone(self.db.uno("SELECT 1 AS x FROM tiktok_oficial_cuentas WHERE grupo_id = %s", (gid,)))
+
+    def test_sin_sesion_no_hay_acceso(self):
+        c = create_app(dict(self.CFG_APP), db=self.db).test_client()
+        self.assertEqual(c.get("/api/tiktok/cuenta/estado", query_string={"grupo": "x"}).status_code, 401)
+        self.assertEqual(c.post("/api/tiktok/cuenta/desconectar", json={"grupo_id": "x"}, headers=ORIGEN).status_code, 401)
