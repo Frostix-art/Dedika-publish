@@ -54,12 +54,30 @@ export const EN_5 = [
   [`· key terminada en`, `· key ending in`],
   [`BulkPublish solo dice quién es la cuenta (su nombre); no entrega su foto de perfil. Por eso la pones tú. Se recorta en cuadrado, se guarda en este grupo y solo se ve en la app: no cambia nada en TikTok.`,
     `BulkPublish only tells us who the account is (its name); it does not provide its profile photo. That is why you add it yourself. It is cropped to a square, saved in this group and only shown in the app: nothing changes on TikTok.`],
+  // TikTok oficial (Login Kit + Direct Post): mensajes que devuelve el servidor (app/tiktok_oficial.py)
+  [`Publicado en TikTok. Mientras la app no pase la auditoria de TikTok, el video queda en modo privado: solo tu lo ves.`,
+    `Posted to TikTok. While the app has not passed TikTok's audit, the video is set to private mode: only you can see it.`],
+  [`Video enviado. TikTok lo esta procesando y aparecera en tu perfil en unos minutos.`,
+    `Video sent. TikTok is processing it and it will appear on your profile in a few minutes.`],
+  [`Primero conecta tu cuenta de TikTok.`, `Connect your TikTok account first.`],
+  [`Elige quien puede ver el video.`, `Choose who can view the video.`],
+  [`Elige un video.`, `Choose a video.`],
+  [`El archivo esta vacio.`, `The file is empty.`],
+  [`En esta demo el video puede pesar hasta 50 MB.`, `In this demo the video can be up to 50 MB.`],
+  [`TikTok no renovo el acceso. Vuelve a conectar la cuenta.`, `TikTok did not renew access. Reconnect the account.`],
+  [`TikTok no entrego los datos de la cuenta.`, `TikTok did not return the account data.`],
+  [`TikTok no permite esa opcion de privacidad para esta cuenta. Elige otra.`, `TikTok does not allow that privacy option for this account. Choose another one.`],
+  [`TikTok no acepto iniciar la subida.`, `TikTok did not accept starting the upload.`],
+  [`No pude comunicarme con TikTok. Intentalo de nuevo.`, `I could not reach TikTok. Please try again.`],
+  [`No encontre ese video en tu Drive.`, `I could not find that video in your Drive.`],
 ]
 
 const EM = { ene: 'Jan', feb: 'Feb', mar: 'Mar', abr: 'Apr', may: 'May', jun: 'Jun', jul: 'Jul', ago: 'Aug', sep: 'Sep', oct: 'Oct', nov: 'Nov', dic: 'Dec' }
 
 export const PATRONES_5 = [
   [/^API key configurada \(termina en (.+)\)$/, 'API key set (ends in $1)'],
+  [/^TikTok no pudo publicar el video \((.+)\)\.$/, 'TikTok could not publish the video ($1).'],
+  [/^TikTok no recibio el video \(parte (\d+)\)\.$/, 'TikTok did not receive the video (part $1).'],
   [/^· Evento: (.+)$/, '· Event: $1'],
   [/^Drive conectado( al grupo «(.+)»)?\. En esa cuenta se creó la carpeta DEDIKA APP\.$/,
     (_, a, g) => `Drive connected${g ? ` to group “${g}”` : ''}. The DEDIKA APP folder was created in that account.`],
