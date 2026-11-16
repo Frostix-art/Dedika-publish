@@ -276,6 +276,20 @@ ESQUEMA = (
         creado TEXT NOT NULL,
         ultimo TEXT NOT NULL
     )""",
+    # Sesiones de TikTok oficial (Login Kit + Direct Post). La clave es la huella (sha256) de la cookie aleatoria del navegador, nunca la cookie.
+    # Access y refresh token van cifrados (app/cifrado.py) y no salen del servidor. Se borra la fila al desconectar la cuenta.
+    # vence = epoch (texto) del access token; creada = fecha ISO en UTC.
+    """CREATE TABLE IF NOT EXISTS tiktok_oficial_sesiones (
+        sid_hash TEXT PRIMARY KEY,
+        open_id TEXT,
+        nombre TEXT,
+        avatar TEXT,
+        access_enc TEXT NOT NULL,
+        refresh_enc TEXT NOT NULL,
+        vence TEXT NOT NULL,
+        creada TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS tiktok_oficial_sesiones_creada ON tiktok_oficial_sesiones (creada)",
     # Instagram de cada grupo: cuelga de la pagina de Facebook y usa su token. Solo se guardan el ID y el usuario.
     """CREATE TABLE IF NOT EXISTS instagram_cuentas (
         grupo_id TEXT PRIMARY KEY REFERENCES grupos(id) ON DELETE CASCADE,

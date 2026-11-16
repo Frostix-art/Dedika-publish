@@ -1,24 +1,29 @@
-"""TikTok oficial (Login Kit + Content Posting API) SOLO para la pagina /publicador (demo de revision de TikTok).
+"""TikTok oficial (Login Kit + Content Posting API) para la pagina /publicador (demo de revision de TikTok).
 
 Reglas de seguridad de este modulo:
-- No usa la base de datos ni las cuentas reales de la app. Todo vive en memoria y se pierde al reiniciar.
-- Usa SIEMPRE las credenciales del entorno Sandbox (TIKTOK_SANDBOX_CLIENT_KEY / TIKTOK_SANDBOX_CLIENT_SECRET),
-  que solo funcionan con cuentas de prueba (target users) registradas en el portal. Si faltan, todo responde "no configurado".
+- Las sesiones viven en Postgres (tabla tiktok_oficial_sesiones), con access y refresh token CIFRADOS, para que sobrevivan a los
+  despliegues de Railway. La fila se ubica por la huella (sha256) de una cookie aleatoria; todavia NO se liga a un usuario ni a un grupo.
+  Al desconectar, la fila se borra y el token se revoca en TikTok.
+- Credenciales: si estan TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET (produccion) se usan esas; si no, las de Sandbox
+  (TIKTOK_SANDBOX_CLIENT_KEY / TIKTOK_SANDBOX_CLIENT_SECRET), que solo funcionan con cuentas de prueba. Si no hay ninguna, responde "no configurado".
 - Publica con Direct Post (scope video.publish). Mientras la app no pase la auditoria de TikTok, TikTok fuerza el modo privado
   (SELF_ONLY) y la cuenta debe estar en privado; antes de publicar se consultan las opciones del creador (creator_info).
 - El navegador solo recibe una cookie aleatoria; los tokens nunca salen del servidor.
 - Rutas: /api/tiktok/oauth/{iniciar,callback,estado,subir,desconectar}. El callback es el Redirect URI guardado en el portal.
 """
+import hashlib
 import secrets
 import tempfile
 import time
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
 import requests
 from flask import Blueprint, current_app, jsonify, redirect, request
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
-from . import config
+from . import cifrado, config
+from .db import ahora
 
 bp = Blueprint("tiktok_oficial", __name__)
 
@@ -30,9 +35,7 @@ COOKIE_ESTADO = "dk_tt_estado"
 COOKIE_SESION = "dk_tt_sesion"
 MAX_BYTES = 50 * 1024 * 1024          # el demo no necesita mas (limite del video de revision)
 CHUNK = 10 * 1024 * 1024              # TikTok: partes de 5 a 64 MB (la ultima puede ser mayor)
-MAX_SESIONES = 20
-
-_sesiones = {}  # id_cookie -> {"open_id", "nombre", "avatar", "access", "vence", "refresh", "creada"}
+SESION_SEG = 6 * 3600                 # vida de la cookie y de la fila en Postgres (igual que antes)
 
 
 def _cfg():
@@ -40,7 +43,10 @@ def _cfg():
 
 
 def _cliente():
+    """Credenciales de produccion si estan las dos; si no, las de Sandbox."""
     c = _cfg()
+    if c.get("TIKTOK_CLIENT_KEY") and c.get("TIKTOK_CLIENT_SECRET"):
+        return c["TIKTOK_CLIENT_KEY"], c["TIKTOK_CLIENT_SECRET"]
     return c.get("TIKTOK_SANDBOX_CLIENT_KEY") or "", c.get("TIKTOK_SANDBOX_CLIENT_SECRET") or ""
 
 
@@ -65,21 +71,51 @@ def _volver(motivo=None):
     return resp
 
 
+def _db():
+    return current_app.config["DB"]
+
+
+def _huella(sid):
+    return hashlib.sha256(sid.encode()).hexdigest()
+
+
 def _limpiar():
-    ahora = time.time()
-    for k in [k for k, s in _sesiones.items() if ahora - s["creada"] > 6 * 3600]:
-        _sesiones.pop(k, None)
-    while len(_sesiones) > MAX_SESIONES:
-        _sesiones.pop(min(_sesiones, key=lambda k: _sesiones[k]["creada"]), None)
+    """Borra las sesiones vencidas (y con ellas sus tokens)."""
+    corte = (datetime.now(timezone.utc) - timedelta(seconds=SESION_SEG)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _db().run("DELETE FROM tiktok_oficial_sesiones WHERE creada < %s", (corte,))
+
+
+def _guardar(s):
+    """Crea o actualiza la sesion en Postgres con los tokens cifrados."""
+    cfg = _cfg()
+    _db().run(
+        "INSERT INTO tiktok_oficial_sesiones (sid_hash, open_id, nombre, avatar, access_enc, refresh_enc, vence, creada) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+        "ON CONFLICT (sid_hash) DO UPDATE SET open_id = excluded.open_id, nombre = excluded.nombre, avatar = excluded.avatar, "
+        "access_enc = excluded.access_enc, refresh_enc = excluded.refresh_enc, vence = excluded.vence",
+        (s["huella"], s.get("open_id"), s.get("nombre"), s.get("avatar"), cifrado.cifrar(cfg, s["access"]),
+         cifrado.cifrar(cfg, s.get("refresh") or ""), str(s["vence"]), s.get("creada") or ahora()))
 
 
 def _sesion():
-    s = _sesiones.get(request.cookies.get(COOKIE_SESION, ""))
-    return s
+    """Sesion de TikTok de este navegador (o None). Los tokens se descifran aqui y nunca salen del servidor."""
+    sid = request.cookies.get(COOKIE_SESION, "")
+    if not sid:
+        return None
+    corte = (datetime.now(timezone.utc) - timedelta(seconds=SESION_SEG)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    f = _db().uno("SELECT * FROM tiktok_oficial_sesiones WHERE sid_hash = %s AND creada >= %s", (_huella(sid), corte))
+    if not f:
+        return None
+    cfg = _cfg()
+    access, refresh = cifrado.descifrar(cfg, f["access_enc"]), cifrado.descifrar(cfg, f["refresh_enc"])
+    if access is None:        # llave de cifrado cambiada: la sesion ya no sirve, hay que reconectar
+        return None
+    return {"huella": f["sid_hash"], "open_id": f["open_id"], "nombre": f["nombre"], "avatar": f["avatar"],
+            "access": access, "refresh": refresh or "", "vence": float(f["vence"]), "creada": f["creada"]}
 
 
 def _token(s):
-    """Access token vigente (renueva con el refresh token si hace falta)."""
+    """Access token vigente (renueva con el refresh token si hace falta y guarda el nuevo en Postgres)."""
     if s["vence"] > time.time() + 60:
         return s["access"]
     cid, secreto = _cliente()
@@ -91,6 +127,7 @@ def _token(s):
         raise RuntimeError("TikTok no renovo el acceso. Vuelve a conectar la cuenta.")
     s.update(access=j["access_token"], vence=time.time() + int(j.get("expires_in", 86400)),
              refresh=j.get("refresh_token") or s["refresh"])
+    _guardar(s)
     return s["access"]
 
 
@@ -150,12 +187,12 @@ def retorno():
         return _volver("tiktok_fallo")
     _limpiar()
     sid = secrets.token_urlsafe(24)
-    _sesiones[sid] = {"open_id": tok.get("open_id") or datos.get("open_id"), "nombre": datos.get("display_name") or "Cuenta de TikTok",
-                      "avatar": datos.get("avatar_url"), "access": tok["access_token"],
-                      "vence": time.time() + int(tok.get("expires_in", 86400)), "refresh": tok.get("refresh_token") or "",
-                      "creada": time.time()}
+    _guardar({"huella": _huella(sid), "open_id": tok.get("open_id") or datos.get("open_id"),
+              "nombre": datos.get("display_name") or "Cuenta de TikTok", "avatar": datos.get("avatar_url"),
+              "access": tok["access_token"], "vence": time.time() + int(tok.get("expires_in", 86400)),
+              "refresh": tok.get("refresh_token") or ""})
     resp = _volver()
-    resp.set_cookie(COOKIE_SESION, sid, max_age=6 * 3600, httponly=True, secure=request.is_secure,
+    resp.set_cookie(COOKIE_SESION, sid, max_age=SESION_SEG, httponly=True, secure=request.is_secure,
                     samesite="Lax", path="/api/tiktok/oauth")
     return resp
 
@@ -170,14 +207,20 @@ def estado():
 
 @bp.post("/api/tiktok/oauth/desconectar")
 def desconectar():
-    s = _sesiones.pop(request.cookies.get(COOKIE_SESION, ""), None)
+    """Borra la sesion (tokens incluidos) de Postgres y revoca el acceso en TikTok. Es lo que prometimos en el formulario del audit."""
+    s = _sesion()
+    sid = request.cookies.get(COOKIE_SESION, "")
+    if sid:
+        _db().run("DELETE FROM tiktok_oficial_sesiones WHERE sid_hash = %s", (_huella(sid),))
     if s:
         cid, secreto = _cliente()
         try:
             _http("POST", API + "/oauth/revoke/", data={"client_key": cid, "client_secret": secreto, "token": s["access"]}, timeout=10)
         except requests.RequestException:
             pass
-    return jsonify({"conectado": False})
+    resp = jsonify({"conectado": False})
+    resp.delete_cookie(COOKIE_SESION, path="/api/tiktok/oauth")
+    return resp
 
 
 # --------------------------------------------------------------------------- publicar (Direct Post)

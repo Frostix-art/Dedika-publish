@@ -236,3 +236,11 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - PENDIENTE: Francisco prueba el login en produccion (Google -> debe caer en /cuenta; en /inicio o '/' el boton debe decir Ir a mis cuentas). Sesion Sandbox de TikTok perdida por el redeploy: reconectar antes del demo. Favicon: decidir si icono cuadrado con la D. Si Google Cloud tiene URIs de redireccion o 'origen autorizado' con '/', no cambian (los callbacks son /api/...).
 
 - 2026-11-03: Presentacion.jsx: los botones Iniciar sesion / Continuar con Google ya llevan a /cuenta (app real) y no a /publicador (demo de TikTok). Sin enlace a /publicador en la presentacion (pendiente decidir).
+
+
+## 2026-11-16 - Bloques 1 y 2 (credenciales de produccion + sesiones en Postgres) - SIN commit todavia
+- Bloque 1: nuevas variables TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET (app/config.py, .env.example). Si estan las dos se usan; si falta alguna cae a las de Sandbox. Se ponen SOLO en Railway.
+- Bloque 2: tabla tiktok_oficial_sesiones (app/db.py). Access y refresh token cifrados con app/cifrado.py; la fila se ubica por sha256 de la cookie (la cookie no se guarda). Sobrevive a los redeploys. Al desconectar se borra la fila y se revoca el token (cumple lo escrito en el formulario del audit). La renovacion del token se guarda en Postgres.
+- LIMITE: la sesion sigue ligada a la cookie del navegador, NO a usuario ni grupo (eso es el bloque 3). Vida de la sesion: 6 h, igual que antes.
+- Pruebas: tests/test_tiktok_oficial.py pasa de 8 a 19; suite completa 465 OK (tarda ~4 min).
+- SIGUE: commit y push; poner las 2 variables de produccion en Railway; verificar que la pantalla de permisos diga "Dedika Studio" sin Sandbox; grabar el video del audit (flujo: autorizacion, pantalla Publicar, resultado); enviar el audit. Despues: bloques 3 y 4 (Login Kit por grupo y Publicar en /cuenta).

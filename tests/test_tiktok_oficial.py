@@ -66,7 +66,6 @@ class PruebasTikTokOficial(unittest.TestCase):
     def setUp(self):
         self.db = Database(sqlite_path=os.path.join(tempfile.mkdtemp(), "t.db"))
         self.t = TikTok()
-        tt._sesiones.clear()
         p = mock.patch.object(tt, "_http", self.t)
         p.start()
         self.addCleanup(p.stop)
@@ -198,6 +197,57 @@ class PruebasTikTokOficial(unittest.TestCase):
         self.conectar(c)
         c.post("/api/tiktok/oauth/desconectar", headers=ORIGEN)
         self.assertFalse(c.get("/api/tiktok/oauth/estado").get_json()["conectado"])
+        self.assertEqual(self.db.run("SELECT * FROM tiktok_oficial_sesiones"), [])   # los datos se borran al desconectar
+        self.assertTrue(any(u == tt.API + "/oauth/revoke/" for m, u, k in self.t.llamadas))
+
+    def test_la_sesion_sobrevive_a_un_reinicio(self):
+        c = self.cliente()
+        self.conectar(c)
+        # "Redeploy": una app nueva sobre la misma base de datos. El navegador conserva su cookie.
+        c2 = self.cliente()
+        c2.set_cookie(tt.COOKIE_SESION, c.get_cookie(tt.COOKIE_SESION, path="/api/tiktok/oauth").value, path="/api/tiktok/oauth")
+        e = c2.get("/api/tiktok/oauth/estado").get_json()
+        self.assertTrue(e["conectado"])
+        self.assertEqual(e["nombre"], "Cuenta Prueba")
+
+    def test_tokens_cifrados_y_cookie_no_guardada(self):
+        c = self.cliente()
+        self.conectar(c)
+        cookie = c.get_cookie(tt.COOKIE_SESION, path="/api/tiktok/oauth").value
+        filas = self.db.run("SELECT * FROM tiktok_oficial_sesiones")
+        self.assertEqual(len(filas), 1)
+        volcado = json.dumps(filas[0])
+        for secreto in ("AT", "RT", cookie):      # ni los tokens ni la cookie aparecen en claro
+            self.assertNotIn('"%s"' % secreto, volcado)
+            self.assertNotEqual(filas[0]["access_enc"], secreto)
+        self.assertNotEqual(filas[0]["sid_hash"], cookie)
+
+    def test_renovar_token_se_guarda(self):
+        c = self.cliente()
+        self.conectar(c)
+        self.db.run("UPDATE tiktok_oficial_sesiones SET vence = %s", (str(0.0),))     # access token vencido
+        self.assertEqual(c.get("/api/tiktok/oauth/creador").status_code, 200)         # renueva con el refresh token
+        self.assertTrue(any(k.get("data", {}).get("grant_type") == "refresh_token" for m, u, k in self.t.llamadas))
+        self.assertGreater(float(self.db.run("SELECT vence FROM tiktok_oficial_sesiones")[0]["vence"]), 1e9)
+
+    def test_sesion_vencida_se_ignora(self):
+        c = self.cliente()
+        self.conectar(c)
+        self.db.run("UPDATE tiktok_oficial_sesiones SET creada = %s", ("2000-01-01T00:00:00Z",))
+        self.assertFalse(c.get("/api/tiktok/oauth/estado").get_json()["conectado"])
+
+    def test_usa_credenciales_de_produccion_si_estan(self):
+        c = self.cliente(dict(CFG, TIKTOK_CLIENT_KEY="prodkey", TIKTOK_CLIENT_SECRET="prodsec"))
+        q = parse_qs(urlparse(c.get("/api/tiktok/oauth/iniciar").headers["Location"]).query)
+        self.assertEqual(q["client_key"], ["prodkey"])
+        c.get("/api/tiktok/oauth/callback", query_string={"code": "c", "state": q["state"][0]})
+        tok = [k for m, u, k in self.t.llamadas if u == tt.API + "/oauth/token/"][0]
+        self.assertEqual((tok["data"]["client_key"], tok["data"]["client_secret"]), ("prodkey", "prodsec"))
+
+    def test_produccion_incompleta_cae_a_sandbox(self):
+        c = self.cliente(dict(CFG, TIKTOK_CLIENT_KEY="prodkey", TIKTOK_CLIENT_SECRET=""))
+        q = parse_qs(urlparse(c.get("/api/tiktok/oauth/iniciar").headers["Location"]).query)
+        self.assertEqual(q["client_key"], ["sbkey"])
 
 
 if __name__ == "__main__":
