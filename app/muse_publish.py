@@ -3,7 +3,7 @@
 Flujo (cada 10 minutos):
 1. Lista las dos carpetas del Drive conectado. Cada video nuevo se registra UNA sola vez (muse_videos, UNIQUE por archivo):
    - MUSE PUBLISH: video largo horizontal (tipo 'largo') -> solo YouTube.
-   - MUSE REELS: noticias cortas verticales, una por video (tipo 'reel') -> Facebook (como Reel) y YouTube (como Short). Salen EN EL MOMENTO en que llegan a la carpeta (sin regla de las 5 am ni separacion).
+   - MUSE REELS: noticias cortas verticales, una por video (tipo 'reel') -> Facebook (como Reel) y YouTube (como Short). Salen en 5 horarios fijos al dia (6, 10, 13, 17 y 20 h): cada reel toma la primera hora libre y se programa dentro de YouTube y Facebook.
    El video largo no va a Facebook: esa red queda 'omitido' y cuenta como hecha para pasar a YA PUBLICADOS.
 2. Gemini recibe el titulo del video (el nombre del archivo) y escribe el titulo/descripcion/etiquetas de YouTube y la descripcion
    de Facebook. Si Gemini falla, se publica igual con el titulo del archivo (lo importante es que se suba).
@@ -46,6 +46,8 @@ NOMBRE_CARPETA = "MUSE PUBLISH"                 # video largo horizontal -> YouT
 NOMBRE_CARPETA_REELS = "MUSE REELS"             # reels cortos verticales, una noticia por video -> Facebook
 REDES_DE = {"largo": ("yt",), "reel": ("fb", "yt")}  # redes de cada tipo: largo -> YouTube; reel -> Facebook (Reel) y YouTube (Short)
 REDES_GRUPO = ["facebook", "youtube", "drive"]      # TikTok no entra
+HORAS_REELS = (6, 10, 13, 17, 20)   # horarios fijos de los reels/shorts (hora local de APP_TZ)
+MARGEN_REEL_MIN = 15             # un horario solo se usa si faltan al menos 15 min (da tiempo de subir y de programar)
 HORA_APERTURA = 5                # antes de las 5:00 am (hora local) el video espera hasta las 5:00
 MARGEN_MIN = 11                  # Facebook exige al menos 10 min hacia el futuro al programar
 REVISION_SEG = 600               # cada 10 minutos
@@ -96,6 +98,47 @@ def calcular_salida(cfg, ahora_local=None):
         return None
     apertura = ahora_local.replace(hour=HORA_APERTURA, minute=0, second=0, microsecond=0)
     return max(apertura, ahora_local + timedelta(minutes=MARGEN_MIN))
+
+
+def calcular_salida_reel(cfg, ocupados, ahora_local=None):
+    """Primer horario libre de HORAS_REELS (hoy y, si no queda ninguno, los dias siguientes). ocupados = set de datetimes locales ya usados."""
+    ahora_local = ahora_local or tp._now(cfg)
+    limite = ahora_local + timedelta(minutes=MARGEN_REEL_MIN)
+    t = None
+    for dia in range(14):
+        base = (ahora_local + timedelta(days=dia)).replace(hour=0, minute=0, second=0, microsecond=0)
+        for h in HORAS_REELS:
+            t = base.replace(hour=h)
+            if t >= limite and t not in ocupados:
+                return t
+    return t
+
+
+def _horas_ocupadas(db, cfg, excluir_id):
+    """Horarios que otros reels ya tienen programados o publicados."""
+    ocupados = set()
+    filas = db.run("SELECT sale_para FROM muse_videos WHERE tipo = 'reel' AND id <> %s AND sale_para IS NOT NULL AND "
+                   "(yt_estado IN ('programado', 'publicado', 'subiendo', 'sin_confirmar') OR fb_estado IN ('programado', 'publicado', 'subiendo', 'sin_confirmar'))",
+                   (excluir_id,))
+    for f in filas:
+        try:
+            ocupados.add(tp._parse_cuando(cfg, f["sale_para"]))
+        except ValueError:
+            continue
+    return ocupados
+
+
+def _salida_reel(db, cfg, v):
+    """Hora de un reel. En un reintento conserva la que ya tenia si aun queda margen, para que Facebook y YouTube coincidan."""
+    ahora_local = tp._now(cfg)
+    if v["sale_para"]:
+        try:
+            t = tp._parse_cuando(cfg, v["sale_para"])
+            if t >= ahora_local + timedelta(minutes=MARGEN_REEL_MIN):
+                return t
+        except ValueError:
+            pass
+    return calcular_salida_reel(cfg, _horas_ocupadas(db, cfg, v["id"]), ahora_local)
 
 
 def _a_utc(cfg, local):
@@ -418,7 +461,7 @@ def _procesar(app, vid_id, redes=None):
             _cerrar(db, vid_id)
             return
         # la regla de las 5 am se aplica cada vez que se procesa (tambien en un reintento); los reels ademas se separan entre si
-        salida = None if v["tipo"] == "reel" else calcular_salida(cfg)      # los reels salen en el momento; los largos siguen la regla de las 5 am
+        salida = _salida_reel(db, cfg, v) if v["tipo"] == "reel" else calcular_salida(cfg)      # reels: primer horario libre; largos: regla de las 5 am
         cambios = {"sale_para": tp._iso(salida) if salida else None}
         if not v["titulo_yt"]:                                    # primera vez: textos. En un reintento se conservan.
             textos, con_gemini, nota = generar_textos(db, v["usuario_id"], v["archivo"], v["tipo"])
@@ -621,7 +664,7 @@ def _estado(usuario_id):
             "facebook": {"conectado": bool(f), "nombre": f["nombre"] if f else None, "estado": f["estado"] if f else None},
         },
         "gemini": ajustes.estado_gemini(usuario_id),
-        "reglas": {"cada_min": REVISION_SEG // 60, "hora_apertura": HORA_APERTURA, "zona": _cfg().get("APP_TZ") or "America/Ciudad_Juarez"},
+        "reglas": {"cada_min": REVISION_SEG // 60, "hora_apertura": HORA_APERTURA, "horas_reels": list(HORAS_REELS), "zona": _cfg().get("APP_TZ") or "America/Ciudad_Juarez"},
         "videos": [_video_publico(v) for v in videos],
     }
 

@@ -199,7 +199,7 @@ export default function MusePublish({ aviso }) {
                 {e.ultimo_error ? ` · ${e.ultimo_error}` : ''}
               </p>
               <p className="mt-1 text-xs text-slate">Si el video llega entre las 00:00 y las 4:59 (hora de Ciudad Juárez) se programa para las 5:00 en la propia red; si llega después, sale en ese momento. Siempre público.</p>
-              <p className="mt-1 text-xs text-slate">Los reels salen en el momento en que llegan a la carpeta. El video largo, si llega antes de las {e.reglas?.hora_apertura ?? 5}:00, espera a esa hora.</p>
+              <p className="mt-1 text-xs text-slate">Los reels se programan en la primera hora libre del día: {(e.reglas?.horas_reels || [6, 10, 13, 17, 20]).map((h) => h + ':00').join(', ')} (hora de Ciudad Juárez); si hoy ya no hay ninguna libre, pasan al día siguiente. El video largo, si llega antes de las {e.reglas?.hora_apertura ?? 5}:00, espera a esa hora.</p>
               <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
                 {[[e.carpeta, 'video largo → YouTube'], [e.carpeta_reels, 'reels → Facebook + YouTube Shorts']].map(([f, para]) => f && (
                   <a key={f.id} href={f.enlace} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold underline">Carpeta «{f.nombre}» ({para}) <ExternalLink size={12} aria-hidden="true" /></a>

@@ -207,13 +207,13 @@ class PruebasMuse(unittest.TestCase):
         self.video("N1", "madrugada.mp4")
         self.video("N2", "madrugada reel.mp4", seg=30, carpeta="REELS")
         mp.tick(self.app)
-        programados = [p for p in self.yt_llamadas if p["publish_at"]]
-        self.assertEqual(len(programados), 1)                                            # solo el video largo espera a las 5:00
-        self.assertEqual(programados[0]["publish_at"][:13], "2099-01-01T12")             # 5:00 hora Juarez (enero: UTC-7) = 12:00 UTC, dentro de YouTube
-        self.assertIsNone(self.fb_reels[0]["unix"])                                      # el reel sale en el momento, aunque sea de madrugada
+        horas = sorted(p["publish_at"][:13] for p in self.yt_llamadas)
+        self.assertEqual(horas, ["2099-01-01T12", "2099-01-01T13"])                      # largo a las 5:00 (12 UTC); reel a las 6:00 (13 UTC), dentro de YouTube
+        unix = self.fb_reels[0]["unix"]
+        self.assertTrue(unix and unix > 4000000000)                                      # el reel queda programado dentro de Facebook, no local
         f, r = self.fila("N1"), self.fila("N2")
         self.assertEqual((f["yt_estado"], f["fb_estado"], f["estado"]), ("programado", "omitido", "listo"))
-        self.assertEqual((r["yt_estado"], r["fb_estado"], r["estado"]), ("publicado", "publicado", "listo"))
+        self.assertEqual((r["yt_estado"], r["fb_estado"], r["estado"]), ("programado", "programado", "listo"))
     def test_facebook_reel_si_dura_90_s_o_menos_y_video_si_dura_mas(self):
         c, gid = self.listo()
         self.video("CORTO", "corto.mp4", seg=45, carpeta="REELS")
@@ -229,7 +229,7 @@ class PruebasMuse(unittest.TestCase):
         self.video("CORTO", "corto.mp4", seg=45, carpeta="REELS")
         mp.tick(self.app)
         f = self.fila("CORTO")
-        self.assertEqual((f["fb_estado"], f["fb_formato"]), ("publicado", "video"))
+        self.assertEqual((f["fb_estado"], f["fb_formato"]), ("programado", "video"))
         self.assertEqual(len(self.fb_videos), 1)
 
     def test_si_gemini_falla_se_publica_con_el_titulo_del_archivo(self):
@@ -326,12 +326,12 @@ class PruebasMuse(unittest.TestCase):
         largo, reel = self.fila("LARGO"), self.fila("REEL1")
         self.assertEqual((largo["tipo"], largo["estado"], largo["yt_estado"], largo["fb_estado"]), ("largo", "listo", "publicado", "omitido"))
         self.assertEqual((reel["tipo"], reel["estado"], reel["yt_estado"], reel["fb_estado"], reel["fb_formato"]),
-                         ("reel", "listo", "publicado", "publicado", "reel"))
+                         ("reel", "listo", "programado", "programado", "reel"))
         self.assertEqual(len(self.yt_llamadas), 2)
         por_titulo = {p["titulo"]: p for p in self.yt_llamadas}
         self.assertIn("Titulo de Gemini", por_titulo)
         short = por_titulo["Titular del reel"]
-        self.assertIsNone(short["publish_at"])                                 # el Short sale en el momento
+        self.assertTrue(short["publish_at"])                                   # el Short queda programado (14:00 -> el horario de las 17:00)
         self.assertIn("#Shorts", short["descripcion"])
         self.assertNotIn("#Shorts", por_titulo["Titulo de Gemini"]["descripcion"])
         self.assertEqual((len(self.fb_reels), len(self.fb_videos)), (1, 0))
@@ -343,17 +343,46 @@ class PruebasMuse(unittest.TestCase):
         estado = c.get("/api/muse").get_json()
         self.assertEqual(sorted(v["tipo"] for v in estado["videos"]), ["largo", "reel"])
 
-    def test_los_reels_salen_en_el_momento_y_sin_separacion(self):
+    def test_calcular_salida_reel_primer_horario_libre(self):
+        cfg = self.app.config["DK"]
+
+        def d(h, mi=0, dia=1):
+            return datetime(2099, 1, dia, h, mi)
+        self.assertEqual(mp.calcular_salida_reel(cfg, set(), d(3)), d(6))
+        self.assertEqual(mp.calcular_salida_reel(cfg, {d(6)}, d(3)), d(10))
+        self.assertEqual(mp.calcular_salida_reel(cfg, {d(6), d(13)}, d(3)), d(10))              # hueco libre: se usa
+        self.assertEqual(mp.calcular_salida_reel(cfg, set(), d(5, 50)), d(10))                  # faltan menos de 15 min para las 6
+        self.assertEqual(mp.calcular_salida_reel(cfg, set(), d(14, 0)), d(17))
+        self.assertEqual(mp.calcular_salida_reel(cfg, set(), d(20, 30)), d(6, dia=2))           # hoy ya no queda: manana a las 6
+        todos = {d(h) for h in mp.HORAS_REELS}
+        self.assertEqual(mp.calcular_salida_reel(cfg, todos, d(3)), d(6, dia=2))                # los 5 de hoy ocupados
+
+    def test_los_reels_ocupan_los_horarios_en_orden_y_el_sexto_pasa_a_manana(self):
         self.hora = MANANA_3AM
         c, gid = self.listo()
-        for i in range(3):
+        for i in range(6):
             self.video("R%d" % i, "noticia %d.mp4" % i, seg=30, carpeta="REELS")
         mp.tick(self.app)
-        self.assertEqual(len(self.fb_reels), 3)
-        self.assertTrue(all(r["unix"] is None for r in self.fb_reels))
-        self.assertEqual(len(self.yt_llamadas), 3)
-        self.assertTrue(all(p["publish_at"] is None for p in self.yt_llamadas))
-        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM muse_videos WHERE fb_estado = 'publicado' AND yt_estado = 'publicado'")["n"], 3)
+        unix = sorted(r["unix"] for r in self.fb_reels)
+        self.assertEqual(len(unix), 6)
+        self.assertEqual([b - a for a, b in zip(unix, unix[1:])], [14400, 10800, 14400, 10800, 36000])    # 6, 10, 13, 17, 20 y 6 del dia siguiente
+        self.assertEqual(len({p["publish_at"] for p in self.yt_llamadas}), 6)                           # YouTube: seis horas distintas
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM muse_videos WHERE fb_estado = 'programado' AND yt_estado = 'programado'")["n"], 6)
+        self.assertEqual(sorted(publicados.publicadas(self.db, gid, "R0")), ["facebook", "youtube"])    # ya pueden pasar a YA PUBLICADOS
+
+    def test_un_reintento_conserva_el_horario_del_reel(self):
+        self.fb_reel_falla = fbp.FBError("Meta dijo que no")
+        self.fb_video_falla = fbp.FBError("Meta dijo que no")
+        c, gid = self.listo()
+        self.video("R1", "noticia.mp4", seg=30, carpeta="REELS")
+        mp.tick(self.app)
+        f = self.fila("R1")
+        hora0 = f["sale_para"]
+        self.assertTrue(hora0)
+        self.fb_reel_falla = self.fb_video_falla = None
+        r = c.post("/api/muse/videos/%s/publicar" % f["id"], json={"redes": ["facebook"]}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        self.assertEqual(self.fila("R1")["sale_para"], hora0)
 
     def test_la_carpeta_de_reels_nueva_no_publica_sola_lo_que_ya_tenia(self):
         c, gid = self.listo()
@@ -364,7 +393,7 @@ class PruebasMuse(unittest.TestCase):
         self.assertEqual(self.fb_reels + self.fb_videos, [])
         self.video("NUEVO", "reel nuevo.mp4", seg=30, carpeta="REELS")
         mp.tick(self.app)
-        self.assertEqual(self.fila("NUEVO")["fb_estado"], "publicado")
+        self.assertEqual(self.fila("NUEVO")["fb_estado"], "programado")
         self.assertEqual(len(self.fb_reels), 1)
         self.assertEqual(c.get("/api/muse").get_json()["carpeta_reels"]["id"], "REELS")
 
@@ -376,12 +405,12 @@ class PruebasMuse(unittest.TestCase):
         mp.tick(self.app)
         mp.tick(self.app)
         f = self.fila("R1")
-        self.assertEqual((f["yt_estado"], f["fb_estado"]), ("publicado", "fallido"))        # el Short salio aunque Facebook fallo
+        self.assertEqual((f["yt_estado"], f["fb_estado"]), ("programado", "fallido"))        # el Short quedo programado aunque Facebook fallo
         self.fb_reel_falla = self.fb_video_falla = None
         r = c.post("/api/muse/videos/%s/publicar" % f["id"], json={"redes": ["youtube", "facebook"]}, headers=ORIGEN)
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
         f = self.fila("R1")
-        self.assertEqual((f["estado"], f["yt_estado"], f["fb_estado"]), ("listo", "publicado", "publicado"))
+        self.assertEqual((f["estado"], f["yt_estado"], f["fb_estado"]), ("listo", "programado", "programado"))
         self.assertEqual(len(self.yt_llamadas), 1)                                # YouTube no se repite
 
     def test_reel_omitido_se_publica_solo_en_facebook_si_el_admin_lo_pide(self):
@@ -395,7 +424,7 @@ class PruebasMuse(unittest.TestCase):
         r = c.post("/api/muse/videos/%s/publicar" % f["id"], json={}, headers=ORIGEN)
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
         f = self.fila("VR")
-        self.assertEqual((f["estado"], f["yt_estado"], f["fb_estado"]), ("listo", "publicado", "publicado"))
+        self.assertEqual((f["estado"], f["yt_estado"], f["fb_estado"]), ("listo", "programado", "programado"))
         self.assertEqual(len(self.yt_llamadas), 1)                                # YouTube no se repite
 
 
