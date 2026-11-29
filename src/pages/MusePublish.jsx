@@ -82,9 +82,9 @@ function ElegirPagina({ grupoId, onListo, onError }) {
 
 function Video({ v, onReintentar }) {
   const reel = v.tipo === 'reel'
-  // A cada video solo le toca una red: YouTube para el video largo, Facebook para el reel. La otra solo se muestra si ya tiene algo.
+  // El video largo va a YouTube (Facebook solo si ya tiene algo); el reel va a Facebook y a YouTube como Short.
   const redes = [['youtube', 'YouTube', v.youtube], ['facebook', 'Facebook', v.facebook]]
-    .filter(([clave, , r]) => (reel ? clave === 'facebook' : clave === 'youtube') || !['omitido', 'pendiente'].includes(r.estado))
+    .filter(([clave, , r]) => clave === 'youtube' || reel || !['omitido', 'pendiente'].includes(r.estado))
   return (
     <li className={`${TARJETA} flex flex-col gap-3`}>
       <div className="flex flex-wrap items-start gap-3">
@@ -102,7 +102,7 @@ function Video({ v, onReintentar }) {
         {redes.map(([clave, nombre, r]) => (
           <div key={clave} className="rounded-lg bg-canvas p-3">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold">{nombre}{clave === 'facebook' && r.formato ? (r.formato === 'reel' ? ' · Reel' : ' · video') : ''}</span>
+              <span className="text-xs font-semibold">{nombre}{clave === 'facebook' && r.formato ? (r.formato === 'reel' ? ' · Reel' : ' · video') : ''}{clave === 'youtube' && reel ? ' · Short' : ''}</span>
               <Etiqueta estado={r.estado} />
               {r.url && <a href={r.url} target="_blank" rel="noreferrer" aria-label={`Abrir en ${nombre}`} className="ml-auto text-slate hover:text-navy"><ExternalLink size={15} aria-hidden="true" /></a>}
             </div>
@@ -163,7 +163,7 @@ export default function MusePublish({ aviso }) {
         <Clapperboard size={26} strokeWidth={1.8} aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-bold">Muse Publish</h1>
-          <p className="text-sm text-slate">Cada {e.reglas?.cada_min || 10} minutos revisa dos carpetas de Drive: el video largo sale en YouTube y cada reel corto en Facebook.</p>
+          <p className="text-sm text-slate">Cada {e.reglas?.cada_min || 10} minutos revisa dos carpetas de Drive: el video largo sale en YouTube y cada reel corto en Facebook y como Short en YouTube.</p>
         </div>
       </header>
 
@@ -199,9 +199,9 @@ export default function MusePublish({ aviso }) {
                 {e.ultimo_error ? ` · ${e.ultimo_error}` : ''}
               </p>
               <p className="mt-1 text-xs text-slate">Si el video llega entre las 00:00 y las 4:59 (hora de Ciudad Juárez) se programa para las 5:00 en la propia red; si llega después, sale en ese momento. Siempre público.</p>
-              <p className="mt-1 text-xs text-slate">Los reels de una misma tanda se separan {e.reglas?.espacio_reels_min || 30} minutos entre sí.</p>
+              <p className="mt-1 text-xs text-slate">Los reels salen en el momento en que llegan a la carpeta. El video largo, si llega antes de las {e.reglas?.hora_apertura ?? 5}:00, espera a esa hora.</p>
               <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-                {[[e.carpeta, 'video largo → YouTube'], [e.carpeta_reels, 'reels → Facebook']].map(([f, para]) => f && (
+                {[[e.carpeta, 'video largo → YouTube'], [e.carpeta_reels, 'reels → Facebook + YouTube Shorts']].map(([f, para]) => f && (
                   <a key={f.id} href={f.enlace} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold underline">Carpeta «{f.nombre}» ({para}) <ExternalLink size={12} aria-hidden="true" /></a>
                 ))}
               </div>
@@ -210,7 +210,7 @@ export default function MusePublish({ aviso }) {
             <button type="button" disabled={ocupado} onClick={() => accion(() => api.activar(!e.activo))} className={e.activo ? BOTON_LINEA : BOTON_NEGRO}>{e.activo ? 'Pausar' : 'Encender'}</button>
           </section>
 
-          {[['largo', 'Videos largos (YouTube)', 'la carpeta MUSE PUBLISH'], ['reel', 'Reels (Facebook)', 'la carpeta MUSE REELS']].map(([tipo, titulo, carpeta]) => {
+          {[['largo', 'Videos largos (YouTube)', 'la carpeta MUSE PUBLISH'], ['reel', 'Reels (Facebook y YouTube Shorts)', 'la carpeta MUSE REELS']].map(([tipo, titulo, carpeta]) => {
             const lista = (e.videos || []).filter((v) => (v.tipo || 'largo') === tipo)
             return (
               <section key={tipo} aria-label={titulo}>

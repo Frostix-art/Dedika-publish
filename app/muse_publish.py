@@ -1,13 +1,13 @@
-"""Muse Publish (solo administradores): vigila dos carpetas de Drive; el video largo sale en YouTube y los reels cortos en Facebook.
+"""Muse Publish (solo administradores): vigila dos carpetas de Drive; el video largo sale en YouTube y los reels cortos en Facebook (Reel) y YouTube (Short).
 
 Flujo (cada 10 minutos):
 1. Lista las dos carpetas del Drive conectado. Cada video nuevo se registra UNA sola vez (muse_videos, UNIQUE por archivo):
    - MUSE PUBLISH: video largo horizontal (tipo 'largo') -> solo YouTube.
-   - MUSE REELS: noticias cortas verticales, una por video (tipo 'reel') -> solo Facebook, como Reel; separados ESPACIO_REELS_MIN minutos entre si.
-   A cada video solo le toca una red: la otra queda 'omitido' (y cuenta como hecha para pasar a YA PUBLICADOS).
+   - MUSE REELS: noticias cortas verticales, una por video (tipo 'reel') -> Facebook (como Reel) y YouTube (como Short). Salen EN EL MOMENTO en que llegan a la carpeta (sin regla de las 5 am ni separacion).
+   El video largo no va a Facebook: esa red queda 'omitido' y cuenta como hecha para pasar a YA PUBLICADOS.
 2. Gemini recibe el titulo del video (el nombre del archivo) y escribe el titulo/descripcion/etiquetas de YouTube y la descripcion
    de Facebook. Si Gemini falla, se publica igual con el titulo del archivo (lo importante es que se suba).
-3. Hora de salida (APP_TZ, Ciudad Juarez): si el video se procesa antes de las 5:00 am, sale a las 5:00; si es despues, sale ya.
+3. Hora de salida del video largo (APP_TZ, Ciudad Juarez): si el video se procesa antes de las 5:00 am, sale a las 5:00; si es despues, sale ya.
    La programacion es NATIVA: el video se sube en ese momento y queda programado dentro de YouTube (publishAt) y de Facebook
    (scheduled_publish_time). Asi sale a su hora aunque esta app este apagada. Siempre publico.
    Facebook exige que la hora quede al menos 10 min en el futuro cuando TERMINA la subida; si la subida se alargo y ya no alcanza,
@@ -44,8 +44,7 @@ bp = Blueprint("muse", __name__)
 NOMBRE_GRUPO = "MUSE PUBLISH"
 NOMBRE_CARPETA = "MUSE PUBLISH"                 # video largo horizontal -> YouTube
 NOMBRE_CARPETA_REELS = "MUSE REELS"             # reels cortos verticales, una noticia por video -> Facebook
-REDES_DE = {"largo": ("yt",), "reel": ("fb",)}  # red que le toca a cada tipo de video
-ESPACIO_REELS_MIN = 30                          # separacion minima entre dos reels
+REDES_DE = {"largo": ("yt",), "reel": ("fb", "yt")}  # redes de cada tipo: largo -> YouTube; reel -> Facebook (Reel) y YouTube (Short)
 REDES_GRUPO = ["facebook", "youtube", "drive"]      # TikTok no entra
 HORA_APERTURA = 5                # antes de las 5:00 am (hora local) el video espera hasta las 5:00
 MARGEN_MIN = 11                  # Facebook exige al menos 10 min hacia el futuro al programar
@@ -97,41 +96,6 @@ def calcular_salida(cfg, ahora_local=None):
         return None
     apertura = ahora_local.replace(hour=HORA_APERTURA, minute=0, second=0, microsecond=0)
     return max(apertura, ahora_local + timedelta(minutes=MARGEN_MIN))
-
-
-def calcular_salida_reel(cfg, ultimo_local, ahora_local=None):
-    """Como calcular_salida, pero cada reel sale al menos ESPACIO_REELS_MIN minutos despues del anterior.
-    ultimo_local = hora local (sin zona) del ultimo reel que ya salio o quedo programado, o None. Asi varias noticias juntas
-    no se publican todas a la vez."""
-    ahora_local = ahora_local or tp._now(cfg)
-    base = calcular_salida(cfg, ahora_local)
-    if not ultimo_local:
-        return base
-    candidato = ultimo_local + timedelta(minutes=ESPACIO_REELS_MIN)
-    if candidato <= ahora_local:
-        return base
-    return max(base, candidato) if base else candidato
-
-
-def _ultimo_reel(db, cfg, excluir_id):
-    """Hora local (sin zona) del ultimo reel de los ultimos 2 dias que ya salio o quedo programado en Facebook, o None."""
-    desde = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    ultimo = None
-    filas = db.run("SELECT sale_para, actualizado FROM muse_videos WHERE tipo = 'reel' AND id <> %s AND fb_estado IN ('programado', 'publicado') "
-                   "AND actualizado >= %s", (excluir_id, desde))
-    for f in filas:
-        try:
-            if f["sale_para"]:
-                t = tp._parse_cuando(cfg, f["sale_para"])
-            else:
-                utc = datetime.strptime(f["actualizado"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-                tz = tp._tz(cfg)
-                t = (utc.astimezone(tz) if tz else utc.astimezone()).replace(tzinfo=None)
-        except ValueError:
-            continue
-        if ultimo is None or t > ultimo:
-            ultimo = t
-    return ultimo
 
 
 def _a_utc(cfg, local):
@@ -223,7 +187,7 @@ def _prompt_reel(titulo, persona):
         extra += "\nInstrucciones del dueño (síguelas): %s" % persona["instrucciones"]
     return (
         "Eres el editor de redes sociales de un canal de video. Con SOLO el título de una noticia, escribe el texto de su reel vertical "
-        "de Facebook en español natural. No inventes datos concretos (fechas, cifras, nombres) que el título no sugiera.\n"
+        "de Facebook y de YouTube Shorts en español natural. No inventes datos concretos (fechas, cifras, nombres) que el título no sugiera.\n"
         "Título de la noticia: \"%s\"%s\n\n"
         "Responde ÚNICAMENTE un objeto JSON con estas claves:\n"
         "- \"titulo\": titular corto y atractivo para el reel, máximo 90 caracteres, sin comillas.\n"
@@ -246,7 +210,7 @@ def generar_textos(db, usuario_id, archivo, tipo="largo"):
     if reel:        # un reel solo lleva titular y texto de Facebook
         titulo = ytp.limpiar(d.get("titulo") or d.get("yt_titulo"), ytp.TITULO_MAX) or plano["yt_titulo"]
         fb = fbp.limpiar(d.get("fb_descripcion")) or plano["fb_descripcion"]
-        return {"yt_titulo": titulo, "yt_descripcion": "", "yt_tags": [], "fb_descripcion": fb}, True, ""
+        return {"yt_titulo": titulo, "yt_descripcion": fb, "yt_tags": [], "fb_descripcion": fb}, True, ""
     titulo = ytp.limpiar(d.get("yt_titulo"), ytp.TITULO_MAX) or plano["yt_titulo"]
     desc = ytp.limpiar(d.get("yt_descripcion"), ytp.DESC_MAX) or plano["yt_descripcion"]
     fb = fbp.limpiar(d.get("fb_descripcion")) or ytp.limpiar(d.get("yt_descripcion"), 800) or plano["fb_descripcion"]
@@ -311,7 +275,10 @@ def _publicar_youtube(app, v, ruta, salida_utc):
         _set(db, vid_id, yt_estado="fallido", yt_mensaje="Ya se subieron %d videos hoy: es el máximo de la cuota diaria de YouTube. Se reinicia a medianoche (hora del Pacífico)." % usadas)
         return
     cuando = _salida_youtube(salida_utc)
-    p = {"titulo": v["titulo_yt"], "descripcion": v["descripcion_yt"] or "", "tags": v["tags_yt"] or "", "privacidad": "public",
+    titulo_yt, desc_yt = v["titulo_yt"], v["descripcion_yt"] or ""
+    if v["tipo"] == "reel" and "#shorts" not in ("%s %s" % (titulo_yt, desc_yt)).lower():     # el reel vertical sale como Short
+        desc_yt = (desc_yt + "\n\n#Shorts").strip()
+    p = {"titulo": titulo_yt, "descripcion": desc_yt, "tags": v["tags_yt"] or "", "privacidad": "public",
          "publish_at": cuando.strftime("%Y-%m-%dT%H:%M:%SZ") if cuando else None}
     try:
         token = youtube._token(c)
@@ -445,12 +412,13 @@ def _procesar(app, vid_id, redes=None):
         permitidas = REDES_DE.get(v["tipo"], REDES_DE["largo"])          # a cada video solo le toca una red
         redes = [r for r in (redes or permitidas) if r in permitidas]
         # la red que no le toca cuenta como hecha: asi el video pasa a YA PUBLICADOS en cuanto sale en la suya
-        publicados.marcar(db, v["grupo_id"], v["archivo_id"], "youtube" if v["tipo"] == "reel" else "facebook")
+        if v["tipo"] != "reel":
+            publicados.marcar(db, v["grupo_id"], v["archivo_id"], "facebook")
         if not redes:
             _cerrar(db, vid_id)
             return
         # la regla de las 5 am se aplica cada vez que se procesa (tambien en un reintento); los reels ademas se separan entre si
-        salida = calcular_salida_reel(cfg, _ultimo_reel(db, cfg, vid_id)) if v["tipo"] == "reel" else calcular_salida(cfg)
+        salida = None if v["tipo"] == "reel" else calcular_salida(cfg)      # los reels salen en el momento; los largos siguen la regla de las 5 am
         cambios = {"sale_para": tp._iso(salida) if salida else None}
         if not v["titulo_yt"]:                                    # primera vez: textos. En un reintento se conservan.
             textos, con_gemini, nota = generar_textos(db, v["usuario_id"], v["archivo"], v["tipo"])
@@ -529,9 +497,9 @@ def _registrar(db, m, f, tipo="largo", omitido=False):
     ahora_ = ahora()
     vid_id = nuevo_id()
     estado = "omitido" if omitido else "detectado"
-    yt = "pendiente" if (tipo == "largo" and not omitido) else "omitido"
+    yt = "pendiente" if not omitido else "omitido"
     fb = "pendiente" if (tipo == "reel" and not omitido) else "omitido"
-    yt_msg = "Los reels van solo a Facebook." if tipo == "reel" else None
+    yt_msg = None
     fb_msg = "El video largo va solo a YouTube." if tipo != "reel" else None
     filas = db.run(
         "INSERT INTO muse_videos (id, usuario_id, grupo_id, archivo_id, archivo, tamano, duracion_seg, tipo, estado, mensaje, yt_estado, yt_mensaje, "
@@ -653,7 +621,7 @@ def _estado(usuario_id):
             "facebook": {"conectado": bool(f), "nombre": f["nombre"] if f else None, "estado": f["estado"] if f else None},
         },
         "gemini": ajustes.estado_gemini(usuario_id),
-        "reglas": {"cada_min": REVISION_SEG // 60, "hora_apertura": HORA_APERTURA, "espacio_reels_min": ESPACIO_REELS_MIN, "zona": _cfg().get("APP_TZ") or "America/Ciudad_Juarez"},
+        "reglas": {"cada_min": REVISION_SEG // 60, "hora_apertura": HORA_APERTURA, "zona": _cfg().get("APP_TZ") or "America/Ciudad_Juarez"},
         "videos": [_video_publico(v) for v in videos],
     }
 
