@@ -90,7 +90,7 @@ def _voz_activa(db, usuario_id):
 def construir(db, usuario_id):
     """Estructura con todo lo que Gemini debe saber del usuario. Solo lectura, solo datos propios."""
     u = db.uno("SELECT nombre, email FROM usuarios WHERE id = %s", (usuario_id,)) or {}
-    filas = db.run("SELECT id, nombre, redes FROM grupos WHERE usuario_id = %s ORDER BY creado, id", (usuario_id,))
+    filas = db.run("SELECT id, nombre, redes FROM grupos WHERE usuario_id = %s AND interno = 0 ORDER BY creado, id", (usuario_id,))
     grupos, alertas = [], []
     for g in filas:
         elegidas = set(json.loads(g["redes"]))

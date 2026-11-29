@@ -1,0 +1,216 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Clapperboard, ExternalLink, RefreshCw } from 'lucide-react'
+import { museReal as api } from '../api.js'
+
+// Marca que dejamos antes de ir a Google/Facebook a conectar una cuenta: al volver, Inicio abre esta pantalla (y no Mis grupos).
+export const CLAVE_VUELTA_MUSE = 'dk_muse_vuelta'
+
+const BOTON_NEGRO = 'inline-flex h-9 items-center gap-2 bg-black px-4 text-xs font-semibold text-white transition hover:bg-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-40'
+const BOTON_LINEA = 'inline-flex h-9 items-center gap-2 border border-black px-4 text-xs font-semibold transition hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-40'
+const TARJETA = 'rounded-xl border border-edge bg-white p-5'
+
+const MOTIVOS = {
+  cancelado: 'Cancelaste la autorización. Esa cuenta sigue sin conectarse.',
+  estado_invalido: 'El enlace de autorización venció. Vuelve a pulsar Conectar.',
+  faltan_permisos: 'No se entregaron todos los permisos. Al autorizar, deja marcadas todas las casillas.',
+  sin_permiso_offline: 'No se entregó el permiso permanente. Vuelve a intentarlo y acepta todo lo que pide.',
+  cuenta_repetida: 'Esa cuenta ya está conectada en otro de tus grupos.',
+  canal_repetido: 'Ese canal ya está conectado en otro de tus grupos.',
+  sin_canal: 'Esa cuenta de Google no tiene un canal de YouTube. Elige la cuenta o el canal correcto.',
+  sin_paginas: 'Esa cuenta de Facebook no administra ninguna página.',
+  grupo_no_existe: 'Muse Publish no está preparado todavía.',
+  sin_facebook: 'Muse Publish no está preparado todavía.',
+  google_fallo: 'No se pudo completar la autorización. Inténtalo de nuevo.',
+  facebook_fallo: 'Facebook no pudo completar la autorización. Inténtalo de nuevo.',
+  carpetas_fallo: 'Se conectó, pero no pude preparar las carpetas en Drive. Inténtalo de nuevo.',
+}
+const NOMBRE_RED = { drive: 'Google Drive', youtube: 'YouTube', facebook: 'Facebook' }
+const ETIQUETA = { pendiente: 'En espera', subiendo: 'Subiendo…', programado: 'Programado', publicado: 'Publicado', fallido: 'Falló', sin_confirmar: 'Sin confirmar', omitido: 'No se publicó',
+  detectado: 'Detectado', procesando: 'Procesando…', listo: 'Listo', parcial: 'Parcial' }
+const COLOR = { publicado: 'bg-emerald-50 text-emerald-700', listo: 'bg-emerald-50 text-emerald-700', programado: 'bg-sky-50 text-sky-700',
+  subiendo: 'bg-amber-50 text-amber-700', procesando: 'bg-amber-50 text-amber-700', detectado: 'bg-amber-50 text-amber-700',
+  sin_confirmar: 'bg-amber-50 text-amber-700', parcial: 'bg-amber-50 text-amber-700', fallido: 'bg-red-50 text-red-700' }
+
+const Etiqueta = ({ estado }) => (
+  <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${COLOR[estado] || 'bg-canvas text-slate'}`}>{ETIQUETA[estado] || estado}</span>
+)
+
+function duracion(seg) {
+  if (!seg) return null
+  const s = Math.round(seg)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`
+}
+function cuando(iso) {
+  if (!iso) return null
+  const [f, h] = String(iso).replace('Z', '').split('T')
+  return `${f.slice(8, 10)}/${f.slice(5, 7)} ${(h || '').slice(0, 5)}`
+}
+
+function FilaCuenta({ nombre, ok, detalle, avisoReconectar, onConectar, deshabilitado }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-edge py-3 first:border-t-0 first:pt-0 last:pb-0">
+      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${ok ? 'bg-emerald-500' : 'bg-slate/40'}`} aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold">{nombre}</p>
+        <p className="truncate text-xs text-slate">{avisoReconectar || detalle}</p>
+      </div>
+      {onConectar && <button type="button" onClick={onConectar} disabled={deshabilitado} className={ok && !avisoReconectar ? BOTON_LINEA : BOTON_NEGRO}>{ok && !avisoReconectar ? 'Cambiar cuenta' : avisoReconectar ? 'Reconectar' : 'Conectar'}</button>}
+    </div>
+  )
+}
+
+function ElegirPagina({ grupoId, onListo, onError }) {
+  const [paginas, setPaginas] = useState(null)
+  const [ocupado, setOcupado] = useState(null)
+  useEffect(() => { api.paginasFacebook(grupoId).then(setPaginas).catch((e) => { onError(e.message); setPaginas([]) }) }, [grupoId, onError])
+  async function elegir(id) {
+    setOcupado(id)
+    try { await api.elegirPaginaFacebook(grupoId, id); onListo() } catch (e) { onError(e.message) } finally { setOcupado(null) }
+  }
+  if (!paginas) return <p className="text-sm text-slate">Cargando tus páginas de Facebook…</p>
+  return (
+    <div className={`${TARJETA} border-brand`}>
+      <p className="text-sm font-semibold">¿En qué página de Facebook se publica Muse?</p>
+      <ul className="mt-3 flex flex-col gap-2">
+        {paginas.map((p) => (
+          <li key={p.id}><button type="button" disabled={!!ocupado} onClick={() => elegir(p.id)} className={`${BOTON_LINEA} w-full justify-start`}>{ocupado === p.id ? 'Guardando…' : p.nombre}</button></li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function Video({ v, onReintentar }) {
+  const redes = [['youtube', 'YouTube', v.youtube], ['facebook', 'Facebook', v.facebook]]
+  return (
+    <li className={`${TARJETA} flex flex-col gap-3`}>
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold" title={v.archivo}>{v.archivo}</p>
+          <p className="text-xs text-slate">
+            Detectado {cuando(v.detectado)}{duracion(v.duracion_seg) ? ` · ${duracion(v.duracion_seg)}` : ''}{v.sale_para ? ` · sale a las ${cuando(v.sale_para)}` : ''}
+          </p>
+        </div>
+        <Etiqueta estado={v.estado} />
+      </div>
+      {v.titulo && <p className="text-xs text-slate">Título: <span className="text-navy">{v.titulo}</span>{!v.con_gemini && ' (Gemini no respondió: se usó el nombre del archivo)'}</p>}
+      <div className="grid gap-2 sm:grid-cols-2">
+        {redes.map(([clave, nombre, r]) => (
+          <div key={clave} className="rounded-lg bg-canvas p-3">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold">{nombre}{clave === 'facebook' && r.formato ? (r.formato === 'reel' ? ' · Reel' : ' · video') : ''}</span>
+              <Etiqueta estado={r.estado} />
+              {r.url && <a href={r.url} target="_blank" rel="noreferrer" aria-label={`Abrir en ${nombre}`} className="ml-auto text-slate hover:text-navy"><ExternalLink size={15} aria-hidden="true" /></a>}
+            </div>
+            {r.mensaje && <p className="mt-1.5 text-xs text-slate">{r.mensaje}</p>}
+            {['fallido', 'omitido', 'pendiente'].includes(r.estado) && v.estado !== 'procesando' && v.estado !== 'detectado' && (
+              <button type="button" onClick={() => onReintentar(v.id, clave, false)} className={`${BOTON_LINEA} mt-2`}>{r.estado === 'fallido' ? 'Reintentar' : 'Publicar'}</button>
+            )}
+            {r.estado === 'sin_confirmar' && (
+              <button type="button" onClick={() => onReintentar(v.id, clave, true)} className={`${BOTON_LINEA} mt-2`}>Ya revisé: reintentar</button>
+            )}
+          </div>
+        ))}
+      </div>
+    </li>
+  )
+}
+
+// Muse Publish (solo administradores): Drive -> Gemini -> Facebook y YouTube, sin tocar los grupos normales.
+export default function MusePublish({ aviso }) {
+  const [e, setE] = useState(null)
+  const [error, setError] = useState(null)
+  const [msg, setMsg] = useState(null)
+  const [ocupado, setOcupado] = useState(false)
+
+  const cargar = useCallback(async () => {
+    try { setE(await api.estado()); setError((x) => (x && x.fatal ? null : x)) } catch (err) { setError({ texto: err.message || 'No pude leer Muse Publish.', fatal: true }) }
+  }, [])
+  useEffect(() => { cargar() }, [cargar])
+  useEffect(() => { const t = setInterval(cargar, 15000); return () => clearInterval(t) }, [cargar])
+  useEffect(() => {
+    if (!aviso) return
+    if (aviso.tipo === 'ok') setMsg({ tipo: 'ok', texto: `${NOMBRE_RED[aviso.red] || 'La cuenta'} conectado.` })
+    else if (aviso.tipo === 'error') setMsg({ tipo: 'error', texto: MOTIVOS[aviso.motivo] || MOTIVOS.google_fallo })
+  }, [aviso])
+
+  async function accion(fn) {
+    setOcupado(true); setError(null)
+    try { setE(await fn()) } catch (err) { setError({ texto: err.message || 'No se pudo completar.' }) } finally { setOcupado(false) }
+  }
+  function conectar(red) {
+    try { window.sessionStorage.setItem(CLAVE_VUELTA_MUSE, '1') } catch { /* sin almacenamiento: al volver abrirá Mis grupos */ }
+    window.location.href = `/api/${red}/conectar/${encodeURIComponent(e.grupo_id)}`
+  }
+  function reintentar(id, red, forzar) {
+    if (forzar && !window.confirm('Antes de reintentar revisa en la red que el video NO haya salido; si ya salió se duplicaría. ¿Reintentar de todos modos?')) return
+    accion(() => api.publicar(id, [red], forzar).then(() => api.estado()))
+  }
+  const falloElegir = useCallback((t) => setError({ texto: t }), [])
+
+  if (!e) return <div className="p-8 text-sm text-slate">{error ? error.texto : 'Cargando…'}</div>
+  const c = e.cuentas || {}
+  const sana = (x) => x?.conectado && x.estado === 'conectado'
+  const elegirFb = aviso?.red === 'facebook' && aviso.tipo === 'elegir' && !sana(c.facebook)
+
+  return (
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-8">
+      <header className="flex flex-wrap items-center gap-3">
+        <Clapperboard size={26} strokeWidth={1.8} aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-bold">Muse Publish</h1>
+          <p className="text-sm text-slate">Cada {e.reglas?.cada_min || 10} minutos revisa la carpeta de Drive y publica cada video nuevo en YouTube y Facebook.</p>
+        </div>
+      </header>
+
+      {msg && <p role="status" className={`rounded-lg px-4 py-3 text-sm ${msg.tipo === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>{msg.texto}</p>}
+      {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error.texto}</p>}
+
+      {!e.preparado ? (
+        <section className={TARJETA}>
+          <h2 className="text-base font-semibold">Primero, prepara Muse Publish</h2>
+          <p className="mt-1 text-sm text-slate">Crea tu espacio propio de Muse (aparte de tus grupos normales) para conectar su Drive, su YouTube y su Facebook.</p>
+          <button type="button" disabled={ocupado} onClick={() => accion(api.preparar)} className={`${BOTON_NEGRO} mt-4`}>{ocupado ? 'Preparando…' : 'Preparar Muse Publish'}</button>
+        </section>
+      ) : (
+        <>
+          <section className={TARJETA} aria-label="Cuentas de Muse">
+            <h2 className="mb-3 text-base font-semibold">Cuentas</h2>
+            <FilaCuenta nombre="Google Drive" ok={sana(c.drive)} detalle={c.drive?.conectado ? c.drive.email : 'Sin conectar'}
+              avisoReconectar={c.drive?.conectado && c.drive.estado !== 'conectado' ? 'Hay que volver a autorizar.' : null} onConectar={() => conectar('drive')} deshabilitado={ocupado} />
+            <FilaCuenta nombre="YouTube" ok={sana(c.youtube)} detalle={c.youtube?.conectado ? c.youtube.nombre : 'Sin conectar'}
+              avisoReconectar={c.youtube?.conectado && c.youtube.estado !== 'conectado' ? 'Hay que volver a autorizar.' : null} onConectar={() => conectar('youtube')} deshabilitado={ocupado} />
+            <FilaCuenta nombre="Facebook" ok={sana(c.facebook)} detalle={c.facebook?.conectado ? c.facebook.nombre : 'Sin conectar'}
+              avisoReconectar={c.facebook?.conectado && c.facebook.estado !== 'conectado' ? 'Hay que volver a autorizar.' : null} onConectar={() => conectar('facebook')} deshabilitado={ocupado} />
+            <FilaCuenta nombre="Gemini" ok={!!e.gemini?.configurada} detalle={e.gemini?.configurada ? `API key terminada en ${e.gemini.ultimos4}` : 'Sin API key: se guarda en Configuración'} />
+          </section>
+
+          {elegirFb && <ElegirPagina grupoId={e.grupo_id} onListo={() => { setMsg({ tipo: 'ok', texto: 'Facebook conectado.' }); cargar() }} onError={falloElegir} />}
+
+          <section className={`${TARJETA} flex flex-wrap items-center gap-4`} aria-label="Estado del reloj">
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-2 text-sm font-semibold">{e.activo ? 'Encendido' : 'Apagado'} <Etiqueta estado={e.activo ? 'listo' : 'pendiente'} /></p>
+              <p className="text-xs text-slate">
+                {e.ultima_revision ? `Última revisión: ${cuando(e.ultima_revision)} (UTC)` : 'Todavía no ha revisado la carpeta.'}
+                {e.ultimo_error ? ` · ${e.ultimo_error}` : ''}
+              </p>
+              <p className="mt-1 text-xs text-slate">Si el video llega entre las 00:00 y las 4:59 (hora de Ciudad Juárez) se programa para las 5:00 en la propia red; si llega después, sale en ese momento. Siempre público.</p>
+              {e.carpeta && <a href={e.carpeta.enlace} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-semibold underline">Carpeta «{e.carpeta.nombre}» en Drive <ExternalLink size={12} aria-hidden="true" /></a>}
+            </div>
+            {e.activo && <button type="button" disabled={ocupado} onClick={() => accion(api.revisar)} className={BOTON_LINEA}><RefreshCw size={14} aria-hidden="true" />Revisar ahora</button>}
+            <button type="button" disabled={ocupado} onClick={() => accion(() => api.activar(!e.activo))} className={e.activo ? BOTON_LINEA : BOTON_NEGRO}>{e.activo ? 'Pausar' : 'Encender'}</button>
+          </section>
+
+          <section aria-label="Videos">
+            <h2 className="mb-3 text-base font-semibold">Videos</h2>
+            {e.videos?.length ? (
+              <ul className="flex flex-col gap-3">{e.videos.map((v) => <Video key={v.id} v={v} onReintentar={reintentar} />)}</ul>
+            ) : (
+              <p className={`${TARJETA} text-sm text-slate`}>Todavía no hay videos. Cuando pongas uno en la carpeta de Drive, aparecerá aquí.</p>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  )
+}

@@ -138,3 +138,16 @@ export const recordatoriosReal = {
 }
 export const calendarioReal = (desde, hasta) => pedir(`/api/calendario?desde=${encodeURIComponent(desde)}&hasta=${encodeURIComponent(hasta)}`)
 export const estadisticasReal = () => pedir('/api/estadisticas')
+
+
+// Muse Publish (solo administradores): vigila una carpeta de Drive y publica cada video nuevo en Facebook y YouTube.
+export const museReal = {
+  estado: () => pedir('/api/muse'),
+  preparar: () => pedir('/api/muse/preparar', { method: 'POST' }),
+  activar: (activo) => pedir('/api/muse/activar', enJson('POST', { activo })),
+  revisar: () => pedir('/api/muse/revisar', { method: 'POST' }),
+  publicar: (id, redes, forzar = false) => pedir(`/api/muse/videos/${encodeURIComponent(id)}/publicar`, enJson('POST', { redes, forzar })),
+  // Facebook con varias paginas: la persona elige cual (mismos pasos que en Mis grupos).
+  paginasFacebook: (gid) => pedir(`/api/facebook/oauth/paginas/${encodeURIComponent(gid)}`).then((j) => j.paginas),
+  elegirPaginaFacebook: (gid, paginaId) => pedir(`/api/facebook/oauth/elegir/${encodeURIComponent(gid)}`, enJson('POST', { pagina_id: paginaId })),
+}

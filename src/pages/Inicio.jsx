@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarDays, ChartColumn, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Send, Settings, Sparkles, Sun, Users } from 'lucide-react'
+import { CalendarDays, ChartColumn, Clapperboard, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Send, Settings, Sparkles, Sun, Users } from 'lucide-react'
 import { guardarTema } from '../api.js'
 import { aplicarTema, leerTema } from '../tema.js'
 import { calendarioReal, cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, estadisticasReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
@@ -28,6 +28,7 @@ import MisGrupos from './MisGrupos.jsx'
 import TiktokConfig from './TiktokConfig.jsx'
 import YoutubeConfig from './YoutubeConfig.jsx'
 import CrearGrupo from './CrearGrupo.jsx'
+import MusePublish, { CLAVE_VUELTA_MUSE } from './MusePublish.jsx'
 
 // Google devuelve al usuario a /?youtube=ok&grupo=... o /?youtube=error&motivo=... al terminar de conectar un canal.
 function leerRetornoYoutube() {
@@ -71,7 +72,7 @@ import { ES_PUBLICADOR as EN_PUBLICADOR } from '../modoPublicador.js'
 // Al recargar la página la app se queda en la vista donde estabas (por pestaña). Solo se restauran las vistas que se pueden
 // abrir sin contexto previo; facebook/youtube/tiktok/crear dependen de un grupo elegido y vuelven a Inicio.
 const CLAVE_VISTA = `dk_vista:${window.location.pathname}`
-const VISTAS_RESTAURABLES = ['home', 'grupos', 'calendario', 'estadisticas', 'drive', 'gemini', 'ajustes', ...(EN_PUBLICADOR ? ['publicar'] : [])]
+const VISTAS_RESTAURABLES = ['home', 'grupos', 'calendario', 'estadisticas', 'drive', 'gemini', 'ajustes', 'muse', ...(EN_PUBLICADOR ? ['publicar'] : [])]
 function leerVistaGuardada() {
   try {
     const v = window.sessionStorage.getItem(CLAVE_VISTA)
@@ -125,7 +126,15 @@ export default function Inicio({ usuario, onSalir }) {
   const [driveRetorno] = useState(leerRetornoDrive) // al volver de Google con la cuenta de Drive conectada
   const [ytRetorno] = useState(leerRetornoYoutube)   // al volver de Google con el canal de YouTube conectado
   const [fbRetorno] = useState(leerRetornoFacebook) // al volver de Facebook
-  const [vista, setVista] = useState(driveRetorno ? 'drive' : ytRetorno ? 'youtube' : fbRetorno ? 'facebook' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube'
+  // Muse Publish: si la persona salió a conectar una cuenta DESDE esa pantalla, al volver se abre de nuevo (no Mis grupos).
+  const [vueltaMuse] = useState(() => {
+    try { return window.sessionStorage.getItem(CLAVE_VUELTA_MUSE) === '1' && !!(driveRetorno || ytRetorno || fbRetorno) } catch { return false }
+  })
+  useEffect(() => { try { window.sessionStorage.removeItem(CLAVE_VUELTA_MUSE) } catch { /* sin almacenamiento */ } }, [])
+  const avisoMuse = vueltaMuse
+    ? (driveRetorno && { ...driveRetorno, red: 'drive' }) || (ytRetorno && { ...ytRetorno, red: 'youtube' }) || (fbRetorno && { ...fbRetorno, red: 'facebook' })
+    : null
+  const [vista, setVista] = useState(vueltaMuse ? 'muse' : driveRetorno ? 'drive' : ytRetorno ? 'youtube' : fbRetorno ? 'facebook' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube' | 'muse'
   useEffect(() => { try { window.sessionStorage.setItem(CLAVE_VISTA, vista) } catch { /* sin almacenamiento: no se recuerda la vista */ } }, [vista])
   const [gemini, setGemini] = useState({ configurada: false, ultimos4: null })
   const [voz, setVoz] = useState({ configurada: false, ultimos4: null, activa: true })
@@ -328,6 +337,11 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             <Cloud size={20} strokeWidth={1.8} aria-hidden="true" /><span>Drive</span>
             {faltaDrive && <span role="img" aria-label="Hay grupos sin Drive conectado" title="Hay grupos sin Drive conectado" className="ml-auto h-2 w-2 rounded-full bg-brand" />}
           </button>
+          {usuario.rol === 'admin' && !usuario.demo && (
+            <button type="button" onClick={() => setVista('muse')} aria-current={vista === 'muse' ? 'page' : undefined} className={itemMenu(vista === 'muse')}>
+              <Clapperboard size={20} strokeWidth={1.8} aria-hidden="true" /><span>Muse Publish</span>
+            </button>
+          )}
           {/* Gemini: despierto si hay API key; "fantasmita" apagado si no (al pulsarlo pide la clave). */}
           <button type="button" onClick={() => setVista('gemini')} aria-current={vista === 'gemini' ? 'page' : undefined}
             className={`${itemMenu(vista === 'gemini')} ${gemini.configurada ? '' : 'opacity-60'}`}>
@@ -411,6 +425,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
               <Drive grupos={grupos} cuentas={cuentasDrive} listo={driveListo && !cargando} onCuentas={setCuentasDrive} api={driveApi} fotoPagina={fotoPagina}
                 abrir={driveAbrir} aviso={driveRetorno} onNuevo={() => setVista('crear')} />
             )}
+            {vista === 'muse' && usuario.rol === 'admin' && !usuario.demo && <MusePublish aviso={avisoMuse} />}
             {vista === 'facebook' && (
               <FacebookConfig grupos={grupos} cuentas={cuentasFb} listo={fbListo && !cargando} onCuentas={setCuentasFb} api={facebookApi}
                 igApi={instagramApi} cuentasIg={cuentasIg} onCuentasIg={setCuentasIg} onRedesInstagram={ponerRedInstagram}

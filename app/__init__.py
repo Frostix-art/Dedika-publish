@@ -4,7 +4,7 @@ from pathlib import Path
 from flask import Flask, Response, jsonify, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import acceso, ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, grupos, instagram, legal, planes, publicados, recordatorios, tiktok, tiktok_oficial, tiktok_publicar, voz, youtube, youtube_publicar
+from . import acceso, ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, grupos, instagram, legal, muse_publish, planes, publicados, recordatorios, tiktok, tiktok_oficial, tiktok_publicar, voz, youtube, youtube_publicar
 from .db import Database
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -50,6 +50,7 @@ def create_app(extra=None, db=None):
     app.register_blueprint(gemini.bp)
     app.register_blueprint(voz.bp)
     app.register_blueprint(legal.bp)
+    app.register_blueprint(muse_publish.bp)
     if db is None and cfg.get("PUBLICADOR"):   # solo en la app real (las pruebas pasan su propia base y llaman a tick() a mano)
         tiktok_publicar.iniciar(app)
         youtube_publicar.iniciar(app)
@@ -57,6 +58,7 @@ def create_app(extra=None, db=None):
         facebook_historias.iniciar(app)
         estadisticas.iniciar(app)
         facebook_imagenes.iniciar(app)
+        muse_publish.iniciar(app)
 
     @app.get("/healthz")
     def salud():

@@ -124,7 +124,7 @@ class _Ctx:
         self.app, self.db, self.cfg = app, app.config["DB"], app.config["DK"]
         self.tz = gema.zona_de(zona)
         self.usuario_id = usuario_id
-        self.grupos = self.db.run("SELECT id, nombre, redes FROM grupos WHERE usuario_id = %s ORDER BY creado, id", (usuario_id,))
+        self.grupos = self.db.run("SELECT id, nombre, redes FROM grupos WHERE usuario_id = %s AND interno = 0 ORDER BY creado, id", (usuario_id,))
         self.problemas = []
         self._videos = {}
         self._bancos = {}
@@ -1253,7 +1253,7 @@ def texto_cola(app, usuario_id, zona=None):
     db, cfg = app.config["DB"], app.config["DK"]
     tz = gema.zona_de(zona)
     lineas = []
-    for g in db.run("SELECT id, nombre FROM grupos WHERE usuario_id = %s ORDER BY creado, id LIMIT " + str(GRUPOS_EN_CONTEXTO), (usuario_id,)):
+    for g in db.run("SELECT id, nombre FROM grupos WHERE usuario_id = %s AND interno = 0 ORDER BY creado, id LIMIT " + str(GRUPOS_EN_CONTEXTO), (usuario_id,)):
         c = db.uno("SELECT * FROM drive_cuentas WHERE grupo_id = %s", (g["id"],))
         if not c:
             continue

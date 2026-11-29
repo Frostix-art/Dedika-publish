@@ -64,7 +64,7 @@ def _nombre_repetido(usuario_id, nombre, excepto_id=None):
 
 @bp.get("/api/grupos")
 def listar():
-    filas = _db().run("SELECT * FROM grupos WHERE usuario_id = %s ORDER BY creado, id", (current_user()["id"],))
+    filas = _db().run("SELECT * FROM grupos WHERE usuario_id = %s AND interno = 0 ORDER BY creado, id", (current_user()["id"],))
     return jsonify({"grupos": [_publico(f) for f in filas]})
 
 
@@ -77,7 +77,7 @@ def crear():
     if redes is None:
         return jsonify({"error": "Elige al menos una cuenta (y solo redes que existan)."}), 400
     db = _db()
-    if db.uno("SELECT COUNT(*) AS n FROM grupos WHERE usuario_id = %s", (u["id"],))["n"] >= MAX_GRUPOS:
+    if db.uno("SELECT COUNT(*) AS n FROM grupos WHERE usuario_id = %s AND interno = 0", (u["id"],))["n"] >= MAX_GRUPOS:
         return jsonify({"error": f"Llegaste al máximo de {MAX_GRUPOS} grupos."}), 400
     if _nombre_repetido(u["id"], nombre):
         return jsonify({"error": "Ya tienes un grupo con ese nombre."}), 409

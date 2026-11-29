@@ -314,6 +314,49 @@ ESQUEMA = (
         conectado TEXT NOT NULL,
         verificado TEXT
     )""",
+    # Muse Publish (solo administradores): cada admin tiene UN grupo interno (grupos.interno = 1, oculto en las listas normales) que
+    # guarda sus cuentas de Drive, Facebook y YouTube con los mismos flujos de conexion de siempre. carpeta_id = carpeta de Drive que se vigila.
+    """CREATE TABLE IF NOT EXISTS muse_config (
+        usuario_id TEXT PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+        grupo_id TEXT NOT NULL REFERENCES grupos(id) ON DELETE CASCADE,
+        carpeta_id TEXT,
+        activo INTEGER NOT NULL DEFAULT 0,
+        ultima_revision TEXT,
+        ultimo_error TEXT,
+        creado TEXT NOT NULL
+    )""",
+    # Un video detectado en la carpeta: una fila, con el estado de cada red por separado (pendiente, subiendo, programado, publicado,
+    # fallido, sin_confirmar, omitido). UNIQUE (grupo_id, archivo_id): un video nunca se procesa dos veces.
+    """CREATE TABLE IF NOT EXISTS muse_videos (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        grupo_id TEXT NOT NULL REFERENCES grupos(id) ON DELETE CASCADE,
+        archivo_id TEXT NOT NULL,
+        archivo TEXT NOT NULL,
+        tamano BIGINT,
+        duracion_seg REAL,
+        estado TEXT NOT NULL DEFAULT 'detectado',
+        mensaje TEXT,
+        titulo_yt TEXT,
+        descripcion_yt TEXT,
+        tags_yt TEXT,
+        descripcion_fb TEXT,
+        con_gemini INTEGER NOT NULL DEFAULT 0,
+        sale_para TEXT,
+        yt_estado TEXT NOT NULL DEFAULT 'pendiente',
+        yt_mensaje TEXT,
+        yt_video_id TEXT,
+        yt_url TEXT,
+        fb_estado TEXT NOT NULL DEFAULT 'pendiente',
+        fb_mensaje TEXT,
+        fb_video_id TEXT,
+        fb_url TEXT,
+        fb_formato TEXT,
+        detectado TEXT NOT NULL,
+        actualizado TEXT NOT NULL,
+        UNIQUE (grupo_id, archivo_id)
+    )""",
+    "CREATE INDEX IF NOT EXISTS muse_videos_usuario ON muse_videos (usuario_id, detectado)",
 )
 
 
@@ -363,6 +406,8 @@ class Database:
         # Foto de la cuenta conectada (URL publica de Google); las tablas que ya existian la reciben aqui.
         for tabla in ("drive_cuentas", "youtube_cuentas"):
             self._agregar_columna(tabla, "foto", "TEXT")
+        # Grupo interno de Muse Publish: no aparece en las listas del usuario (ver grupos.py y los listados de cuentas).
+        self._agregar_columna("grupos", "interno", "INTEGER NOT NULL DEFAULT 0")
         self._quitar_instagram_elegido()
 
     def _agregar_columna(self, tabla, columna, tipo):

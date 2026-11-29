@@ -344,7 +344,7 @@ def leer():
     app = current_app._get_current_object()
     ahora = tp._now(cfg)
     hoy, ahora_iso = ahora.date(), tp._iso(ahora)
-    grupos = db.run("SELECT id, nombre FROM grupos WHERE usuario_id = %s ORDER BY creado, id", (current_user()["id"],))
+    grupos = db.run("SELECT id, nombre FROM grupos WHERE usuario_id = %s AND interno = 0 ORDER BY creado, id", (current_user()["id"],))
     salida, avisos = [], []
     for g in grupos:
         gid, redes = g["id"], []

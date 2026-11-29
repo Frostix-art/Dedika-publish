@@ -129,16 +129,18 @@ def _subir(upload_url, token, video_id, ruta):
     raise FBError(ultimo)    # no se llego a 'finish': no salio nada
 
 
-def _reel(pagina_id, token, ruta, descripcion):
-    """start -> subida -> finish. Devuelve el video_id del Reel publicado."""
+def _reel(pagina_id, token, ruta, descripcion, programar_unix=None):
+    """start -> subida -> finish. Devuelve el video_id del Reel publicado.
+    programar_unix (solo Muse Publish): el Reel queda PROGRAMADO en Facebook para esa hora (UNIX); Meta pide entre 10 min y 29 dias."""
     ini = _graph_post("%s/%s/video_reels" % (GRAPH, pagina_id), {"upload_phase": "start", "access_token": token}, 60, "inicio")
     vid, url = ini.get("video_id"), ini.get("upload_url")
     if not vid or not url:
         raise FBError("Facebook no devolvió el id ni la dirección de subida del Reel.")
     _subir(url, token, vid, ruta)
-    fin = _graph_post("%s/%s/video_reels" % (GRAPH, pagina_id), {
-        "upload_phase": "finish", "video_id": vid, "description": descripcion, "video_state": "PUBLISHED",
-        "access_token": token}, 120, "final")
+    datos = {"upload_phase": "finish", "video_id": vid, "description": descripcion, "video_state": "PUBLISHED", "access_token": token}
+    if programar_unix:
+        datos.update({"video_state": "SCHEDULED", "scheduled_publish_time": int(programar_unix)})
+    fin = _graph_post("%s/%s/video_reels" % (GRAPH, pagina_id), datos, 120, "final")
     if not fin.get("success", True):
         raise FBError("Facebook no confirmó la publicación del Reel.", ambiguo=True)
     return vid

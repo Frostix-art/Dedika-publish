@@ -133,6 +133,9 @@ def _subir(token, ruta, p):
     tags = [t for t in (p["tags"] or "").split(",") if t]
     cuerpo = {"snippet": {"title": p["titulo"], "description": p["descripcion"] or "", "tags": tags, "categoryId": "22"},
               "status": {"privacyStatus": p["privacidad"], "selfDeclaredMadeForKids": False}}
+    if p.get("publish_at"):   # programacion NATIVA en YouTube (solo la usa Muse Publish): privado hasta esa hora UTC (RFC 3339), luego publico
+        cuerpo["status"]["privacyStatus"] = "private"
+        cuerpo["status"]["publishAt"] = p["publish_at"]
     try:
         r = _http("POST", UPLOAD_URL, params={"uploadType": "resumable", "part": "snippet,status"}, json=cuerpo, timeout=60,
                   headers={"Authorization": "Bearer " + token, "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": mime})

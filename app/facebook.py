@@ -158,7 +158,7 @@ def _limpiar_nombre(valor):
 @bp.get("/api/facebook/cuentas")
 def cuentas():
     u = current_user()
-    mios = _db().run("SELECT id FROM grupos WHERE usuario_id = %s ORDER BY creado, id", (u["id"],))
+    mios = _db().run("SELECT id FROM grupos WHERE usuario_id = %s AND interno = 0 ORDER BY creado, id", (u["id"],))
     filas = {f["grupo_id"]: f for f in _db().run(
         "SELECT x.* FROM facebook_cuentas x JOIN grupos g ON g.id = x.grupo_id WHERE g.usuario_id = %s", (u["id"],))}
     return jsonify({"cuentas": [_publica(filas.get(g["id"]), g["id"]) for g in mios]})

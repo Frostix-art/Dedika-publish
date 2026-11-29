@@ -180,7 +180,7 @@ def _volver(motivo, grupo_id=None):
 @bp.get("/api/youtube/cuentas")
 def cuentas():
     u = current_user()
-    grupos = _db().run("SELECT id FROM grupos WHERE usuario_id = %s ORDER BY creado, id", (u["id"],))
+    grupos = _db().run("SELECT id FROM grupos WHERE usuario_id = %s AND interno = 0 ORDER BY creado, id", (u["id"],))
     filas = {f["grupo_id"]: f for f in _db().run(
         "SELECT y.* FROM youtube_cuentas y JOIN grupos g ON g.id = y.grupo_id WHERE g.usuario_id = %s", (u["id"],))}
     return jsonify({"cuentas": [dict(_publica(filas.get(g["id"])), grupo_id=g["id"]) for g in grupos]})
