@@ -276,6 +276,16 @@ def _publicar_youtube(app, v, ruta, salida_utc):
 
 
 # ---------------------------------------------------------------- Facebook
+def _texto_facebook(titulo, descripcion):
+    """Facebook muestra un solo campo de texto: el titulo arriba y la descripcion debajo (sin repetir el titulo)."""
+    titulo, desc = (titulo or "").strip(), (descripcion or "").strip()
+    if not desc or desc == titulo:
+        return titulo
+    if desc.startswith(titulo):
+        return desc
+    return (titulo + "\n\n" + desc)[:2000]
+
+
 def _video_pagina(pagina_id, token, ruta, titulo, descripcion, programar_unix=None):
     """Video normal de pagina (para los de mas de 90 s): subida por partes en graph-video, start -> transfer -> finish."""
     url = "%s/%s/videos" % (GRAPH_VIDEO, pagina_id)
@@ -304,7 +314,7 @@ def _video_pagina(pagina_id, token, ruta, titulo, descripcion, programar_unix=No
                     time.sleep(ESPERA_TROZO)
             else:
                 raise fbp.FBError(ultimo)         # no se llego a 'finish': no salio nada
-    datos = {"upload_phase": "finish", "upload_session_id": sesion, "access_token": token, "title": titulo, "description": descripcion}
+    datos = {"upload_phase": "finish", "upload_session_id": sesion, "access_token": token, "description": descripcion}
     if programar_unix:
         datos.update({"published": "false", "scheduled_publish_time": int(programar_unix)})
     else:
@@ -330,7 +340,8 @@ def _publicar_facebook(app, v, ruta, salida_utc):
     unix = _salida_facebook(salida_utc)            # se calcula AHORA (ya termino la descarga/subida a YouTube): Meta exige >= 10 min
     dur = v["duracion_seg"]
     formato = "reel" if dur and dur <= REEL_MAX_SEG else "video"
-    desc = v["descripcion_fb"] or ""
+    titulo_fb = v["titulo_yt"] or _titulo_base(v["archivo"])
+    desc = _texto_facebook(titulo_fb, v["descripcion_fb"])     # Facebook muestra un solo campo: titulo y descripcion juntos
     try:
         fid = None
         if formato == "reel":
@@ -341,7 +352,7 @@ def _publicar_facebook(app, v, ruta, salida_utc):
                     raise
                 formato = "video"      # Meta no acepto el Reel (resolucion, formato...): se sube como video normal de pagina
         if fid is None:
-            fid = _video_pagina(c["pagina_id"], token, ruta, v["titulo_yt"] or _titulo_base(v["archivo"]), desc, programar_unix=unix)
+            fid = _video_pagina(c["pagina_id"], token, ruta, titulo_fb, desc, programar_unix=unix)
         url = ("https://www.facebook.com/reel/%s" % fid) if formato == "reel" else ("https://www.facebook.com/watch/?v=%s" % fid)
         publicados.marcar(db, v["grupo_id"], v["archivo_id"], "facebook")
         nombre = "Reel" if formato == "reel" else "video de página"
