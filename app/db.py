@@ -408,6 +408,9 @@ class Database:
             self._agregar_columna(tabla, "foto", "TEXT")
         # Grupo interno de Muse Publish: no aparece en las listas del usuario (ver grupos.py y los listados de cuentas).
         self._agregar_columna("grupos", "interno", "INTEGER NOT NULL DEFAULT 0")
+        # Muse Publish con dos carpetas: MUSE PUBLISH (video largo -> YouTube) y MUSE REELS (reels cortos -> Facebook).
+        self._agregar_columna("muse_config", "carpeta_reels_id", "TEXT")
+        self._agregar_columna("muse_videos", "tipo", "TEXT NOT NULL DEFAULT 'largo'")
         self._quitar_instagram_elegido()
 
     def _agregar_columna(self, tabla, columna, tipo):

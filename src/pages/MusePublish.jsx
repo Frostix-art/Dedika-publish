@@ -81,7 +81,10 @@ function ElegirPagina({ grupoId, onListo, onError }) {
 }
 
 function Video({ v, onReintentar }) {
+  const reel = v.tipo === 'reel'
+  // A cada video solo le toca una red: YouTube para el video largo, Facebook para el reel. La otra solo se muestra si ya tiene algo.
   const redes = [['youtube', 'YouTube', v.youtube], ['facebook', 'Facebook', v.facebook]]
+    .filter(([clave, , r]) => (reel ? clave === 'facebook' : clave === 'youtube') || !['omitido', 'pendiente'].includes(r.estado))
   return (
     <li className={`${TARJETA} flex flex-col gap-3`}>
       <div className="flex flex-wrap items-start gap-3">
@@ -91,10 +94,11 @@ function Video({ v, onReintentar }) {
             Detectado {cuando(v.detectado)}{duracion(v.duracion_seg) ? ` · ${duracion(v.duracion_seg)}` : ''}{v.sale_para ? ` · sale a las ${cuando(v.sale_para)}` : ''}
           </p>
         </div>
+        <span className="inline-flex shrink-0 items-center rounded-full border border-edge px-2.5 py-0.5 text-xs font-semibold text-slate">{reel ? 'Reel' : 'Video largo'}</span>
         <Etiqueta estado={v.estado} />
       </div>
       {v.titulo && <p className="text-xs text-slate">Título: <span className="text-navy">{v.titulo}</span>{!v.con_gemini && ' (Gemini no respondió: se usó el nombre del archivo)'}</p>}
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className={`grid gap-2 ${redes.length > 1 ? 'sm:grid-cols-2' : ''}`}>
         {redes.map(([clave, nombre, r]) => (
           <div key={clave} className="rounded-lg bg-canvas p-3">
             <div className="flex items-center gap-2">
@@ -159,7 +163,7 @@ export default function MusePublish({ aviso }) {
         <Clapperboard size={26} strokeWidth={1.8} aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-bold">Muse Publish</h1>
-          <p className="text-sm text-slate">Cada {e.reglas?.cada_min || 10} minutos revisa la carpeta de Drive y publica cada video nuevo en YouTube y Facebook.</p>
+          <p className="text-sm text-slate">Cada {e.reglas?.cada_min || 10} minutos revisa dos carpetas de Drive: el video largo sale en YouTube y cada reel corto en Facebook.</p>
         </div>
       </header>
 
@@ -195,20 +199,30 @@ export default function MusePublish({ aviso }) {
                 {e.ultimo_error ? ` · ${e.ultimo_error}` : ''}
               </p>
               <p className="mt-1 text-xs text-slate">Si el video llega entre las 00:00 y las 4:59 (hora de Ciudad Juárez) se programa para las 5:00 en la propia red; si llega después, sale en ese momento. Siempre público.</p>
-              {e.carpeta && <a href={e.carpeta.enlace} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-semibold underline">Carpeta «{e.carpeta.nombre}» en Drive <ExternalLink size={12} aria-hidden="true" /></a>}
+              <p className="mt-1 text-xs text-slate">Los reels de una misma tanda se separan {e.reglas?.espacio_reels_min || 30} minutos entre sí.</p>
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                {[[e.carpeta, 'video largo → YouTube'], [e.carpeta_reels, 'reels → Facebook']].map(([f, para]) => f && (
+                  <a key={f.id} href={f.enlace} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold underline">Carpeta «{f.nombre}» ({para}) <ExternalLink size={12} aria-hidden="true" /></a>
+                ))}
+              </div>
             </div>
             {e.activo && <button type="button" disabled={ocupado} onClick={() => accion(api.revisar)} className={BOTON_LINEA}><RefreshCw size={14} aria-hidden="true" />Revisar ahora</button>}
             <button type="button" disabled={ocupado} onClick={() => accion(() => api.activar(!e.activo))} className={e.activo ? BOTON_LINEA : BOTON_NEGRO}>{e.activo ? 'Pausar' : 'Encender'}</button>
           </section>
 
-          <section aria-label="Videos">
-            <h2 className="mb-3 text-base font-semibold">Videos</h2>
-            {e.videos?.length ? (
-              <ul className="flex flex-col gap-3">{e.videos.map((v) => <Video key={v.id} v={v} onReintentar={reintentar} />)}</ul>
-            ) : (
-              <p className={`${TARJETA} text-sm text-slate`}>Todavía no hay videos. Cuando pongas uno en la carpeta de Drive, aparecerá aquí.</p>
-            )}
-          </section>
+          {[['largo', 'Videos largos (YouTube)', 'la carpeta MUSE PUBLISH'], ['reel', 'Reels (Facebook)', 'la carpeta MUSE REELS']].map(([tipo, titulo, carpeta]) => {
+            const lista = (e.videos || []).filter((v) => (v.tipo || 'largo') === tipo)
+            return (
+              <section key={tipo} aria-label={titulo}>
+                <h2 className="mb-3 text-base font-semibold">{titulo}</h2>
+                {lista.length ? (
+                  <ul className="flex flex-col gap-3">{lista.map((v) => <Video key={v.id} v={v} onReintentar={reintentar} />)}</ul>
+                ) : (
+                  <p className={`${TARJETA} text-sm text-slate`}>Todavía no hay videos. Cuando pongas uno en {carpeta} de Drive, aparecerá aquí.</p>
+                )}
+              </section>
+            )
+          })}
         </>
       )}
     </div>

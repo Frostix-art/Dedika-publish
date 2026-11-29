@@ -1,7 +1,10 @@
-"""Muse Publish (solo administradores): vigila una carpeta de Drive y publica cada video nuevo en Facebook y YouTube.
+"""Muse Publish (solo administradores): vigila dos carpetas de Drive; el video largo sale en YouTube y los reels cortos en Facebook.
 
 Flujo (cada 10 minutos):
-1. Lista la carpeta MUSE PUBLISH del Drive conectado. Cada video nuevo se registra UNA sola vez (muse_videos, UNIQUE por archivo).
+1. Lista las dos carpetas del Drive conectado. Cada video nuevo se registra UNA sola vez (muse_videos, UNIQUE por archivo):
+   - MUSE PUBLISH: video largo horizontal (tipo 'largo') -> solo YouTube.
+   - MUSE REELS: noticias cortas verticales, una por video (tipo 'reel') -> solo Facebook, como Reel; separados ESPACIO_REELS_MIN minutos entre si.
+   A cada video solo le toca una red: la otra queda 'omitido' (y cuenta como hecha para pasar a YA PUBLICADOS).
 2. Gemini recibe el titulo del video (el nombre del archivo) y escribe el titulo/descripcion/etiquetas de YouTube y la descripcion
    de Facebook. Si Gemini falla, se publica igual con el titulo del archivo (lo importante es que se suba).
 3. Hora de salida (APP_TZ, Ciudad Juarez): si el video se procesa antes de las 5:00 am, sale a las 5:00; si es despues, sale ya.
@@ -39,7 +42,10 @@ from .db import ahora, nuevo_id
 bp = Blueprint("muse", __name__)
 
 NOMBRE_GRUPO = "MUSE PUBLISH"
-NOMBRE_CARPETA = "MUSE PUBLISH"
+NOMBRE_CARPETA = "MUSE PUBLISH"                 # video largo horizontal -> YouTube
+NOMBRE_CARPETA_REELS = "MUSE REELS"             # reels cortos verticales, una noticia por video -> Facebook
+REDES_DE = {"largo": ("yt",), "reel": ("fb",)}  # red que le toca a cada tipo de video
+ESPACIO_REELS_MIN = 30                          # separacion minima entre dos reels
 REDES_GRUPO = ["facebook", "youtube", "drive"]      # TikTok no entra
 HORA_APERTURA = 5                # antes de las 5:00 am (hora local) el video espera hasta las 5:00
 MARGEN_MIN = 11                  # Facebook exige al menos 10 min hacia el futuro al programar
@@ -91,6 +97,41 @@ def calcular_salida(cfg, ahora_local=None):
         return None
     apertura = ahora_local.replace(hour=HORA_APERTURA, minute=0, second=0, microsecond=0)
     return max(apertura, ahora_local + timedelta(minutes=MARGEN_MIN))
+
+
+def calcular_salida_reel(cfg, ultimo_local, ahora_local=None):
+    """Como calcular_salida, pero cada reel sale al menos ESPACIO_REELS_MIN minutos despues del anterior.
+    ultimo_local = hora local (sin zona) del ultimo reel que ya salio o quedo programado, o None. Asi varias noticias juntas
+    no se publican todas a la vez."""
+    ahora_local = ahora_local or tp._now(cfg)
+    base = calcular_salida(cfg, ahora_local)
+    if not ultimo_local:
+        return base
+    candidato = ultimo_local + timedelta(minutes=ESPACIO_REELS_MIN)
+    if candidato <= ahora_local:
+        return base
+    return max(base, candidato) if base else candidato
+
+
+def _ultimo_reel(db, cfg, excluir_id):
+    """Hora local (sin zona) del ultimo reel de los ultimos 2 dias que ya salio o quedo programado en Facebook, o None."""
+    desde = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ultimo = None
+    filas = db.run("SELECT sale_para, actualizado FROM muse_videos WHERE tipo = 'reel' AND id <> %s AND fb_estado IN ('programado', 'publicado') "
+                   "AND actualizado >= %s", (excluir_id, desde))
+    for f in filas:
+        try:
+            if f["sale_para"]:
+                t = tp._parse_cuando(cfg, f["sale_para"])
+            else:
+                utc = datetime.strptime(f["actualizado"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                tz = tp._tz(cfg)
+                t = (utc.astimezone(tz) if tz else utc.astimezone()).replace(tzinfo=None)
+        except ValueError:
+            continue
+        if ultimo is None or t > ultimo:
+            ultimo = t
+    return ultimo
 
 
 def _a_utc(cfg, local):
@@ -174,7 +215,22 @@ def _prompt(titulo, persona):
         "- \"fb_descripcion\": texto para Facebook de 2 o 3 líneas y de 3 a 5 hashtags. Máximo 800 caracteres." % (titulo, extra))
 
 
-def generar_textos(db, usuario_id, archivo):
+def _prompt_reel(titulo, persona):
+    extra = ""
+    if persona.get("nombre"):
+        extra += "\nCanal o marca: %s." % persona["nombre"]
+    if persona.get("instrucciones"):
+        extra += "\nInstrucciones del dueño (síguelas): %s" % persona["instrucciones"]
+    return (
+        "Eres el editor de redes sociales de un canal de video. Con SOLO el título de una noticia, escribe el texto de su reel vertical "
+        "de Facebook en español natural. No inventes datos concretos (fechas, cifras, nombres) que el título no sugiera.\n"
+        "Título de la noticia: \"%s\"%s\n\n"
+        "Responde ÚNICAMENTE un objeto JSON con estas claves:\n"
+        "- \"titulo\": titular corto y atractivo para el reel, máximo 90 caracteres, sin comillas.\n"
+        "- \"fb_descripcion\": texto de 1 a 3 líneas que NO repita el titular y de 3 a 5 hashtags. Máximo 600 caracteres." % (titulo, extra))
+
+
+def generar_textos(db, usuario_id, archivo, tipo="largo"):
     """Textos de publicacion. Devuelve (dict, con_gemini, nota). Si Gemini no esta o falla, usa el titulo del archivo."""
     base = _titulo_base(archivo)
     plano = {"yt_titulo": base[:ytp.TITULO_MAX], "yt_descripcion": base, "yt_tags": [], "fb_descripcion": base}
@@ -182,10 +238,15 @@ def generar_textos(db, usuario_id, archivo):
     if not clave:
         return plano, False, "Sin API key de Gemini: se usó el título del archivo."
     persona = gemini.contexto_guardado(db, usuario_id)
-    texto, problema = _gemini_json(clave, _prompt(base, persona))
+    reel = tipo == "reel"
+    texto, problema = _gemini_json(clave, (_prompt_reel if reel else _prompt)(base, persona))
     d = _leer_json(texto) if texto else None
     if not d:
         return plano, False, "%s Se usó el título del archivo." % (problema or "Gemini no devolvió un JSON válido.")
+    if reel:        # un reel solo lleva titular y texto de Facebook
+        titulo = ytp.limpiar(d.get("titulo") or d.get("yt_titulo"), ytp.TITULO_MAX) or plano["yt_titulo"]
+        fb = fbp.limpiar(d.get("fb_descripcion")) or plano["fb_descripcion"]
+        return {"yt_titulo": titulo, "yt_descripcion": "", "yt_tags": [], "fb_descripcion": fb}, True, ""
     titulo = ytp.limpiar(d.get("yt_titulo"), ytp.TITULO_MAX) or plano["yt_titulo"]
     desc = ytp.limpiar(d.get("yt_descripcion"), ytp.DESC_MAX) or plano["yt_descripcion"]
     fb = fbp.limpiar(d.get("fb_descripcion")) or ytp.limpiar(d.get("yt_descripcion"), 800) or plano["fb_descripcion"]
@@ -374,17 +435,25 @@ def _publicar_facebook(app, v, ruta, salida_utc):
 
 
 # ---------------------------------------------------------------- un video, de punta a punta
-def _procesar(app, vid_id, redes=("yt", "fb")):
+def _procesar(app, vid_id, redes=None):
     """Textos (Gemini) -> hora de salida -> baja el video UNA vez -> lo sube a cada red pedida. Ya viene 'procesando' (_tomar)."""
     db, cfg = app.config["DB"], app.config["DK"]
     with app.app_context():
         v = db.uno("SELECT * FROM muse_videos WHERE id = %s", (vid_id,))
         if not v:
             return
-        salida = calcular_salida(cfg)                              # la regla se aplica cada vez que se procesa (tambien en un reintento)
+        permitidas = REDES_DE.get(v["tipo"], REDES_DE["largo"])          # a cada video solo le toca una red
+        redes = [r for r in (redes or permitidas) if r in permitidas]
+        # la red que no le toca cuenta como hecha: asi el video pasa a YA PUBLICADOS en cuanto sale en la suya
+        publicados.marcar(db, v["grupo_id"], v["archivo_id"], "youtube" if v["tipo"] == "reel" else "facebook")
+        if not redes:
+            _cerrar(db, vid_id)
+            return
+        # la regla de las 5 am se aplica cada vez que se procesa (tambien en un reintento); los reels ademas se separan entre si
+        salida = calcular_salida_reel(cfg, _ultimo_reel(db, cfg, vid_id)) if v["tipo"] == "reel" else calcular_salida(cfg)
         cambios = {"sale_para": tp._iso(salida) if salida else None}
         if not v["titulo_yt"]:                                    # primera vez: textos. En un reintento se conservan.
-            textos, con_gemini, nota = generar_textos(db, v["usuario_id"], v["archivo"])
+            textos, con_gemini, nota = generar_textos(db, v["usuario_id"], v["archivo"], v["tipo"])
             cambios.update(titulo_yt=textos["yt_titulo"], descripcion_yt=textos["yt_descripcion"], tags_yt=",".join(textos["yt_tags"]),
                            descripcion_fb=textos["fb_descripcion"], con_gemini=1 if con_gemini else 0, mensaje=nota or "Textos listos.")
         _set(db, vid_id, **cambios)
@@ -429,8 +498,8 @@ def _hilo(app, vid_id, redes):
                 pass
 
 
-def _lanzar(app, vid_id, redes=("yt", "fb")):
-    threading.Thread(target=_hilo, args=(app, vid_id, tuple(redes)), daemon=True).start()
+def _lanzar(app, vid_id, redes=None):
+    threading.Thread(target=_hilo, args=(app, vid_id, tuple(redes) if redes else None), daemon=True).start()
 
 
 # ---------------------------------------------------------------- vigilar la carpeta
@@ -455,30 +524,36 @@ def _quieto(f):
     return (datetime.now(timezone.utc) - mod).total_seconds() >= EDAD_MIN_SEG
 
 
-def _registrar(db, m, f, omitido=False):
-    """Inserta el video si es nuevo. Devuelve su id, o None si ya estaba."""
+def _registrar(db, m, f, tipo="largo", omitido=False):
+    """Inserta el video si es nuevo. Devuelve su id, o None si ya estaba. tipo: 'largo' (YouTube) o 'reel' (Facebook)."""
     ahora_ = ahora()
     vid_id = nuevo_id()
     estado = "omitido" if omitido else "detectado"
-    red = "omitido" if omitido else "pendiente"
+    yt = "pendiente" if (tipo == "largo" and not omitido) else "omitido"
+    fb = "pendiente" if (tipo == "reel" and not omitido) else "omitido"
+    yt_msg = "Los reels van solo a Facebook." if tipo == "reel" else None
+    fb_msg = "El video largo va solo a YouTube." if tipo != "reel" else None
     filas = db.run(
-        "INSERT INTO muse_videos (id, usuario_id, grupo_id, archivo_id, archivo, tamano, duracion_seg, estado, mensaje, yt_estado, fb_estado, detectado, actualizado) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (grupo_id, archivo_id) DO NOTHING RETURNING id",
-        (vid_id, m["usuario_id"], m["grupo_id"], f["id"], f.get("name") or "video", int(f["size"]) if f.get("size") else None, _duracion(f), estado,
+        "INSERT INTO muse_videos (id, usuario_id, grupo_id, archivo_id, archivo, tamano, duracion_seg, tipo, estado, mensaje, yt_estado, yt_mensaje, "
+        "fb_estado, fb_mensaje, detectado, actualizado) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (grupo_id, archivo_id) DO NOTHING RETURNING id",
+        (vid_id, m["usuario_id"], m["grupo_id"], f["id"], f.get("name") or "video", int(f["size"]) if f.get("size") else None, _duracion(f), tipo, estado,
          "Ya estaba en la carpeta al activar Muse: no se publica sola. Usa «Publicar» si la quieres." if omitido else "Detectado en la carpeta.",
-         red, red, ahora_, ahora_))
+         yt, yt_msg, fb, fb_msg, ahora_, ahora_))
     return vid_id if filas else None
 
 
-def _videos_de_la_carpeta(m):
+def _videos_de_la_carpeta(m, tipo="largo"):
+    """Videos de una de las dos carpetas: 'largo' (MUSE PUBLISH) o 'reel' (MUSE REELS)."""
     c = _db().uno("SELECT * FROM drive_cuentas WHERE grupo_id = %s", (m["grupo_id"],))
-    if not c or not m["carpeta_id"]:
+    carpeta = m["carpeta_reels_id"] if tipo == "reel" else m["carpeta_id"]
+    if not c or not carpeta:
         return []
-    return [f for f in drive._hijos(c, m["carpeta_id"]) if _es_video(f)]
+    return [f for f in drive._hijos(c, carpeta) if _es_video(f)]
 
 
 def revisar(app, usuario_id):
-    """Una revision de la carpeta de este administrador. Devuelve cuantos videos nuevos encontro."""
+    """Una revision de las dos carpetas de este administrador. Devuelve cuantos videos nuevos encontro."""
     db = app.config["DB"]
     nuevos = 0
     with app.app_context():
@@ -486,11 +561,16 @@ def revisar(app, usuario_id):
         if not m or not m["activo"]:
             return 0
         try:
-            for f in _videos_de_la_carpeta(m):
-                if not (f.get("size") and int(f["size"]) > 0) or not _quieto(f):
-                    continue
-                if _registrar(db, m, f):
-                    nuevos += 1
+            if not m["carpeta_reels_id"]:
+                # Muse ya estaba encendido cuando se agrego MUSE REELS: se crea y lo que ya tenga dentro queda 'omitido' (no se publica solo)
+                _asegurar_carpeta(m)
+                m = db.uno("SELECT * FROM muse_config WHERE usuario_id = %s", (usuario_id,))
+            for tipo in ("largo", "reel"):
+                for f in _videos_de_la_carpeta(m, tipo):
+                    if not (f.get("size") and int(f["size"]) > 0) or not _quieto(f):
+                        continue
+                    if _registrar(db, m, f, tipo):
+                        nuevos += 1
             db.run("UPDATE muse_config SET ultima_revision = %s, ultimo_error = NULL WHERE usuario_id = %s", (ahora(), usuario_id))
         except drive.DriveError as exc:
             db.run("UPDATE muse_config SET ultima_revision = %s, ultimo_error = %s WHERE usuario_id = %s", (ahora(), exc.mensaje[:300], usuario_id))
@@ -548,7 +628,7 @@ def _config(usuario_id):
 
 def _video_publico(v):
     return {"id": v["id"], "archivo": v["archivo"], "estado": v["estado"], "mensaje": v["mensaje"], "duracion_seg": v["duracion_seg"],
-            "tamano": v["tamano"], "titulo": v["titulo_yt"], "con_gemini": bool(v["con_gemini"]), "sale_para": v["sale_para"],
+            "tamano": v["tamano"], "tipo": v["tipo"], "titulo": v["titulo_yt"], "con_gemini": bool(v["con_gemini"]), "sale_para": v["sale_para"],
             "detectado": v["detectado"],
             "youtube": {"estado": v["yt_estado"], "mensaje": v["yt_mensaje"], "url": v["yt_url"]},
             "facebook": {"estado": v["fb_estado"], "mensaje": v["fb_mensaje"], "url": v["fb_url"], "formato": v["fb_formato"]}}
@@ -566,26 +646,34 @@ def _estado(usuario_id):
     return {
         "preparado": True, "grupo_id": m["grupo_id"], "activo": bool(m["activo"]), "ultima_revision": m["ultima_revision"], "ultimo_error": m["ultimo_error"],
         "carpeta": {"id": m["carpeta_id"], "nombre": NOMBRE_CARPETA, "enlace": "https://drive.google.com/drive/folders/%s" % m["carpeta_id"]} if m["carpeta_id"] else None,
+        "carpeta_reels": {"id": m["carpeta_reels_id"], "nombre": NOMBRE_CARPETA_REELS, "enlace": "https://drive.google.com/drive/folders/%s" % m["carpeta_reels_id"]} if m["carpeta_reels_id"] else None,
         "cuentas": {
             "drive": {"conectado": bool(d), "email": d["email"] if d else None, "estado": d["estado"] if d else None},
             "youtube": {"conectado": bool(y), "nombre": y["titulo"] if y else None, "estado": y["estado"] if y else None},
             "facebook": {"conectado": bool(f), "nombre": f["nombre"] if f else None, "estado": f["estado"] if f else None},
         },
         "gemini": ajustes.estado_gemini(usuario_id),
-        "reglas": {"cada_min": REVISION_SEG // 60, "hora_apertura": HORA_APERTURA, "zona": _cfg().get("APP_TZ") or "America/Ciudad_Juarez"},
+        "reglas": {"cada_min": REVISION_SEG // 60, "hora_apertura": HORA_APERTURA, "espacio_reels_min": ESPACIO_REELS_MIN, "zona": _cfg().get("APP_TZ") or "America/Ciudad_Juarez"},
         "videos": [_video_publico(v) for v in videos],
     }
 
 
 def _asegurar_carpeta(m):
-    """Crea (o encuentra) la carpeta MUSE PUBLISH dentro de DEDIKA APP si el Drive ya esta conectado. Devuelve su id o None."""
-    if m["carpeta_id"]:
-        return m["carpeta_id"]
+    """Crea (o encuentra) MUSE PUBLISH (video largo) y MUSE REELS (reels cortos) dentro de DEDIKA APP si el Drive ya esta conectado.
+    Devuelve el id de MUSE PUBLISH, o None si falta. Si MUSE REELS es nueva, lo que ya tenga dentro queda 'omitido' (no se publica solo)."""
     c = _db().uno("SELECT * FROM drive_cuentas WHERE grupo_id = %s", (m["grupo_id"],))
+    cid = m["carpeta_id"]
     if not c:
-        return None
-    cid = drive._buscar_o_crear(drive._token(c), NOMBRE_CARPETA, c["root_id"])
-    _db().run("UPDATE muse_config SET carpeta_id = %s WHERE usuario_id = %s", (cid, m["usuario_id"]))
+        return cid
+    if not cid:
+        cid = drive._buscar_o_crear(drive._token(c), NOMBRE_CARPETA, c["root_id"])
+        _db().run("UPDATE muse_config SET carpeta_id = %s WHERE usuario_id = %s", (cid, m["usuario_id"]))
+    if not m["carpeta_reels_id"]:
+        rid = drive._buscar_o_crear(drive._token(c), NOMBRE_CARPETA_REELS, c["root_id"])
+        _db().run("UPDATE muse_config SET carpeta_reels_id = %s WHERE usuario_id = %s", (rid, m["usuario_id"]))
+        for f in drive._hijos(c, rid):
+            if _es_video(f):
+                _registrar(_db(), m, f, "reel", omitido=True)
     return cid
 
 
@@ -638,7 +726,7 @@ def activar():
     m = _config(u["id"])
     if not m["ultima_revision"]:        # primera vez: lo que ya hay en la carpeta no se publica de golpe
         for fl in _videos_de_la_carpeta(m):
-            _registrar(db, m, fl, omitido=True)
+            _registrar(db, m, fl, "largo", omitido=True)
     db.run("UPDATE muse_config SET activo = 1, ultima_revision = COALESCE(ultima_revision, %s), ultimo_error = NULL WHERE usuario_id = %s", (ahora(), u["id"]))
     return jsonify(_estado(u["id"]))
 
@@ -669,7 +757,7 @@ def publicar_o_reintentar(vid_id):
     permitidos = ("fallido", "omitido", "pendiente") + (("sin_confirmar",) if forzar else ())
     redes = []
     for nombre, pref in (("youtube", "yt"), ("facebook", "fb")):
-        if nombre in pedidas and v[pref + "_estado"] in permitidos:
+        if nombre in pedidas and pref in REDES_DE.get(v["tipo"], REDES_DE["largo"]) and v[pref + "_estado"] in permitidos:
             redes.append(pref)
     if not redes:
         return jsonify({"error": "No hay nada que reintentar en este video (o hay que confirmar primero en Facebook/YouTube que no salió)."}), 409
