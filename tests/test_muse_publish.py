@@ -341,7 +341,28 @@ class PruebasMuse(unittest.TestCase):
         self.assertEqual(sorted(publicados.publicadas(self.db, gid, "LARGO")), ["facebook", "youtube"])
         self.assertEqual(sorted(publicados.publicadas(self.db, gid, "REEL1")), ["facebook", "youtube"])
         estado = c.get("/api/muse").get_json()
-        self.assertEqual(sorted(v["tipo"] for v in estado["videos"]), ["largo", "reel"])
+        self.assertEqual([v["tipo"] for v in estado["videos"]], ["reel"])      # el largo ya salio: se oculta; lo programado se queda
+        self.assertEqual(estado["ya_publicados"], 1)
+
+    def test_lo_programado_pasa_a_publicado_al_llegar_su_hora_y_queda_en_el_calendario(self):
+        self.hora = MANANA_3AM
+        c, gid = self.listo()
+        self.video("N1", "largo.mp4")
+        self.video("N2", "reel.mp4", seg=30, carpeta="REELS")
+        mp.tick(self.app)
+        estado = c.get("/api/muse").get_json()
+        self.assertEqual((len(estado["videos"]), estado["ya_publicados"]), (2, 0))
+        self.hora = datetime(2099, 1, 1, 5, 30)                  # ya paso la hora del largo (5:00), no la del reel (6:00)
+        estado = c.get("/api/muse").get_json()
+        self.assertEqual(([v["tipo"] for v in estado["videos"]], estado["ya_publicados"]), (["reel"], 1))
+        self.hora = TARDE_2PM
+        mp.tick(self.app)
+        estado = c.get("/api/muse").get_json()
+        self.assertEqual((estado["videos"], estado["ya_publicados"]), ([], 2))
+        cal = c.get("/api/calendario?desde=2099-01-01&hasta=2099-01-02").get_json()
+        self.assertEqual([p["estado"] for p in cal["publicaciones"]], ["publicada"] * 3)
+        self.assertEqual(cal["grupos_extra"], [{"id": gid, "nombre": "Muse Publish"}])
+        self.assertEqual(len(self.yt_llamadas), 2)               # pasar a publicado no vuelve a subir nada
 
     def test_calcular_salida_reel_primer_horario_libre(self):
         cfg = self.app.config["DK"]

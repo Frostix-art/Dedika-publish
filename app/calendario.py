@@ -4,11 +4,11 @@ Solo lee (TikTok, YouTube, Reels, historias e imagenes de Facebook). La programa
 Estados que se muestran: programada (programado, subiendo, publicando), publicada y con problema (fallido, vencido,
 sin_confirmar). Lo cancelado no aparece. Las horas son las locales de las programaciones (APP_TZ).
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from flask import Blueprint, current_app, jsonify, request
 
-from . import tiktok_publicar as tp
+from . import muse_publish as mp, tiktok_publicar as tp
 from .auth import current_user
 
 bp = Blueprint("calendario", __name__)
@@ -57,6 +57,33 @@ def _fila(red, tipo, f):
             "titulo": _titulo(f["archivo"]), "cuando": f["programada_para"], "estado": estado}
 
 
+def _hora_local(cfg, utc_txt):
+    """'2026-11-30T17:04:00Z' (UTC) -> hora local ISO sin zona (APP_TZ)."""
+    try:
+        dt = datetime.strptime(str(utc_txt), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    tz = tp._tz(cfg)
+    return tp._iso((dt.astimezone(tz) if tz else dt.astimezone()).replace(tzinfo=None))
+
+
+def _filas_muse(db, cfg, uid):
+    """Muse Publish: cada red de cada video (YouTube y Facebook) como una fila del calendario, programada o ya publicada.
+    La hora es la de salida programada; si salio de inmediato, la de su ultima actualizacion."""
+    filas = []
+    for v in db.run("SELECT id, grupo_id, archivo_id, archivo, titulo_yt, sale_para, actualizado, yt_estado, fb_estado FROM muse_videos WHERE usuario_id = %s", (uid,)):
+        cuando = v["sale_para"] or _hora_local(cfg, v["actualizado"])
+        if not cuando:
+            continue
+        for red, col in (("youtube", "yt_estado"), ("facebook", "fb_estado")):
+            estado = _estado(v[col])
+            if estado is None:
+                continue
+            filas.append({"id": "%s-%s" % (v["id"], red[:2]), "grupo_id": v["grupo_id"], "red": red, "historia": False, "imagen": False, "archivo_id": v["archivo_id"],
+                          "titulo": v["titulo_yt"] or _titulo(v["archivo"]), "cuando": cuando, "estado": estado})
+    return filas
+
+
 def _fecha(valor):
     try:
         return date.fromisoformat(str(valor))
@@ -73,6 +100,8 @@ def leer():
     ini = desde.isoformat() + "T00:00:00"
     fin = (hasta + timedelta(days=1)).isoformat() + "T00:00:00"
     db = _db()
+    cfg = current_app.config["DK"]
+    mp.promover_vencidos(db, cfg, uid)       # lo programado cuya hora ya paso cuenta como publicado
     propios = "grupo_id IN (SELECT id FROM grupos WHERE usuario_id = %s)"
     cols = "id, grupo_id, archivo_id, archivo, programada_para, estado"
 
@@ -91,6 +120,14 @@ def leer():
         for f in db.run("SELECT %s FROM %s WHERE %s AND estado IN ('programado', 'subiendo', 'publicando') AND programada_para >= %%s "
                         "ORDER BY programada_para LIMIT %d" % (cols, tabla, propios, MAX_PROXIMAS), (uid, ahora)):
             futuras.append(_fila(red, tipo, f))
+    for fila in _filas_muse(db, cfg, uid):
+        resumen[{"programada": "programadas", "publicada": "publicadas", "problema": "problemas"}[fila["estado"]]] += 1
+        if ini <= fila["cuando"] < fin:
+            publicaciones.append(fila)
+        if fila["estado"] == "programada" and fila["cuando"] >= ahora:
+            futuras.append(fila)
+    muse = db.uno("SELECT grupo_id FROM muse_config WHERE usuario_id = %s", (uid,))
+    grupos_extra = [{"id": muse["grupo_id"], "nombre": "Muse Publish"}] if muse else []     # su grupo es interno (no sale en Mis grupos)
     publicaciones.sort(key=lambda p: (p["cuando"], p["grupo_id"], p["red"]))
     futuras.sort(key=lambda p: (p["cuando"], p["grupo_id"], p["red"]))
-    return jsonify({"publicaciones": publicaciones, "resumen": resumen, "proximas": futuras[:MAX_PROXIMAS]})
+    return jsonify({"publicaciones": publicaciones, "resumen": resumen, "proximas": futuras[:MAX_PROXIMAS], "grupos_extra": grupos_extra})

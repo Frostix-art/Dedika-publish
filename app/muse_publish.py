@@ -17,6 +17,9 @@ Flujo (cada 10 minutos):
    Facebook: Reel si dura 90 s o menos (limite de Meta: 3 a 90 s); si dura mas, video normal de pagina (/videos, subida por partes).
    Si Meta rechaza el Reel (resolucion, formato), se sube como video normal de pagina.
 5. Cuando sale en todas sus redes, el video pasa a YA PUBLICADOS (publicados.py).
+6. Lo 'programado' cuya hora ya paso pasa a 'publicado' (promover_vencidos: lo hace el reloj y tambien cada vez que se lee Muse o el Calendario).
+   Un video que ya salio en todas sus redes se oculta de la lista de Muse; lo programado y lo que necesita revision se queda visible.
+   Programados y publicados se consultan juntos en el Calendario (calendario.py).
 
 Reglas del proyecto que se conservan: nunca se reintenta solo (un reintento podria duplicar el video); si no se sabe si la red lo
 recibio queda 'sin_confirmar'; un video se procesa de uno en uno. TikTok no entra en Muse.
@@ -290,6 +293,36 @@ def _cerrar(db, vid_id):
     msg = {"listo": "Listo en todas sus redes.", "parcial": "Salió en una red; la otra necesita revisión.",
            "fallido": "No se pudo publicar. Revisa el detalle de cada red.", "omitido": "No se publicó."}[estado]
     _set(db, vid_id, estado=estado, mensaje=msg)
+
+
+# ---------------------------------------------------------------- programado -> publicado
+GRACIA_PUBLICAR_MIN = {"yt": 2, "fb": MARGEN_MIN + 1}      # holgura tras la hora programada (Facebook puede correrla hasta ~11 min)
+NOMBRE_RED = {"yt": "YouTube", "fb": "Facebook"}
+
+
+def promover_vencidos(db, cfg, usuario_id=None):
+    """Lo 'programado' cuya hora ya paso pasa a 'publicado': la red lo publica sola a esa hora (programacion nativa).
+    No toca 'actualizado' (la cuota diaria de YouTube se cuenta con esa fecha). Devuelve cuantas redes cambio."""
+    sql = "SELECT id, sale_para, yt_estado, fb_estado FROM muse_videos WHERE sale_para IS NOT NULL AND (yt_estado = 'programado' OR fb_estado = 'programado')"
+    params = []
+    if usuario_id:
+        sql += " AND usuario_id = %s"
+        params.append(usuario_id)
+    ahora_local = tp._now(cfg)
+    cambiadas = 0
+    for f in db.run(sql, params):
+        try:
+            t = tp._parse_cuando(cfg, f["sale_para"])
+        except ValueError:
+            continue
+        for pref in ("yt", "fb"):
+            if f[pref + "_estado"] != "programado" or ahora_local < t + timedelta(minutes=GRACIA_PUBLICAR_MIN[pref]):
+                continue
+            msg = "Publicado en %s a la hora programada (%s)." % (NOMBRE_RED[pref], t.strftime("%d/%m %H:%M"))
+            hechas = db.run("UPDATE muse_videos SET %s_estado = 'publicado', %s_mensaje = %%s WHERE id = %%s AND %s_estado = 'programado' RETURNING id" % (pref, pref, pref),
+                            (msg, f["id"]))
+            cambiadas += len(hechas)
+    return cambiadas
 
 
 # ---------------------------------------------------------------- YouTube
@@ -612,6 +645,10 @@ def tick(app):
     """Una vuelta del reloj: revisa la carpeta de cada administrador con Muse activo."""
     db = app.config["DB"]
     _recuperar_interrumpidos(app)
+    try:
+        promover_vencidos(db, app.config["DK"])
+    except Exception as exc:  # noqa: BLE001
+        print("[muse] no pude pasar lo programado a publicado: %s" % exc)
     for m in db.run("SELECT usuario_id FROM muse_config WHERE activo = 1"):
         try:
             revisar(app, m["usuario_id"])
@@ -653,9 +690,13 @@ def _estado(usuario_id):
     d = db.uno("SELECT * FROM drive_cuentas WHERE grupo_id = %s", (m["grupo_id"],))
     y = db.uno("SELECT * FROM youtube_cuentas WHERE grupo_id = %s", (m["grupo_id"],))
     f = db.uno("SELECT * FROM facebook_cuentas WHERE grupo_id = %s", (m["grupo_id"],))
-    videos = db.run("SELECT * FROM muse_videos WHERE usuario_id = %s ORDER BY detectado DESC, id LIMIT %s", (usuario_id, MAX_VIDEOS_VISTOS))
+    promover_vencidos(db, _cfg(), usuario_id)
+    # Un video que ya salio en todas sus redes (nada programado) se oculta: queda en el Calendario. Lo programado y lo que pide revision se queda.
+    ya_salio = "estado = 'listo' AND yt_estado <> 'programado' AND fb_estado <> 'programado'"
+    videos = db.run("SELECT * FROM muse_videos WHERE usuario_id = %s AND NOT (" + ya_salio + ") ORDER BY detectado DESC, id LIMIT %s", (usuario_id, MAX_VIDEOS_VISTOS))
+    ya = db.uno("SELECT COUNT(*) AS n FROM muse_videos WHERE usuario_id = %s AND " + ya_salio, (usuario_id,))["n"]
     return {
-        "preparado": True, "grupo_id": m["grupo_id"], "activo": bool(m["activo"]), "ultima_revision": m["ultima_revision"], "ultimo_error": m["ultimo_error"],
+        "preparado": True, "grupo_id": m["grupo_id"], "activo": bool(m["activo"]), "ya_publicados": ya, "ultima_revision": m["ultima_revision"], "ultimo_error": m["ultimo_error"],
         "carpeta": {"id": m["carpeta_id"], "nombre": NOMBRE_CARPETA, "enlace": "https://drive.google.com/drive/folders/%s" % m["carpeta_id"]} if m["carpeta_id"] else None,
         "carpeta_reels": {"id": m["carpeta_reels_id"], "nombre": NOMBRE_CARPETA_REELS, "enlace": "https://drive.google.com/drive/folders/%s" % m["carpeta_reels_id"]} if m["carpeta_reels_id"] else None,
         "cuentas": {

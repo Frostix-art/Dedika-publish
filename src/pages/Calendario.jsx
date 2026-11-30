@@ -140,7 +140,9 @@ export default function Calendario({ grupos, cargando: cargandoGrupos = false, l
     return () => { vivo = false }
   }, [leer, desdeIso, hastaIso])
 
-  const porGrupo = useMemo(() => new Map(grupos.map((g) => [g.id, g])), [grupos])
+  // Muse Publish tiene su propio grupo interno (no sale en Mis grupos): la API lo manda aparte para que sus publicaciones tambien se vean aquí.
+  const todosGrupos = useMemo(() => [...grupos, ...(datos.grupos_extra || [])], [grupos, datos.grupos_extra])
+  const porGrupo = useMemo(() => new Map(todosGrupos.map((g) => [g.id, g])), [todosGrupos])
   const q = texto.trim().toLowerCase()
   const coincide = (p) => porGrupo.has(p.grupo_id) && (cuenta === 'todas' || p.grupo_id === cuenta)
     && (!q || p.titulo.toLowerCase().includes(q) || porGrupo.get(p.grupo_id).nombre.toLowerCase().includes(q))
@@ -209,7 +211,7 @@ export default function Calendario({ grupos, cargando: cargandoGrupos = false, l
               className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold transition ${cuenta === 'todas' ? 'bg-brand-soft text-brand' : 'text-navy hover:bg-canvas'} ${FOCO}`}>Todas las cuentas</button>
             <span className="h-7 w-px shrink-0 bg-edge" aria-hidden="true" />
             <div className="flex flex-1 items-center gap-2 overflow-x-auto py-0.5">
-              {grupos.map((g) => (
+              {todosGrupos.map((g) => (
                 <button key={g.id} type="button" onClick={() => setCuenta(cuenta === g.id ? 'todas' : g.id)} aria-pressed={cuenta === g.id}
                   className={`inline-flex shrink-0 items-center gap-2 rounded-full py-1 pl-1.5 pr-3 text-[13px] font-medium transition ${cuenta === g.id ? 'bg-brand-soft text-brand ring-1 ring-brand/30' : 'bg-[#f4f3ff] text-navy hover:bg-brand-soft'} ${FOCO}`}>
                   <GrupoTile grupo={g} size={24} foto={fotoPagina(g.id)} />{g.nombre}
@@ -262,7 +264,7 @@ export default function Calendario({ grupos, cargando: cargandoGrupos = false, l
             <select value={cuenta} onChange={(e) => setCuenta(e.target.value)}
               className={`h-12 w-full appearance-none rounded-xl border border-edge bg-white pl-11 pr-10 text-sm font-semibold text-navy ${FOCO}`}>
               <option value="todas">Todas las cuentas</option>
-              {grupos.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
+              {todosGrupos.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
             </select>
             <ChevronDown size={18} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate" />
           </label>

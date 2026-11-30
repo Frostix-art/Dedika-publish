@@ -121,7 +121,7 @@ function Video({ v, onReintentar }) {
 }
 
 // Muse Publish (solo administradores): Drive -> Gemini -> Facebook y YouTube, sin tocar los grupos normales.
-export default function MusePublish({ aviso }) {
+export default function MusePublish({ aviso, onCalendario }) {
   const [e, setE] = useState(null)
   const [error, setError] = useState(null)
   const [msg, setMsg] = useState(null)
@@ -210,6 +210,13 @@ export default function MusePublish({ aviso }) {
             <button type="button" disabled={ocupado} onClick={() => accion(() => api.activar(!e.activo))} className={e.activo ? BOTON_LINEA : BOTON_NEGRO}>{e.activo ? 'Pausar' : 'Encender'}</button>
           </section>
 
+          {e.ya_publicados > 0 && (
+            <p className="text-xs text-slate">
+              {e.ya_publicados === 1 ? '1 video ya se publicó y salió de esta lista' : `${e.ya_publicados} videos ya se publicaron y salieron de esta lista`}. Aquí solo queda lo programado o lo que necesita revisión; todo lo demás lo ves en el Calendario.
+              {onCalendario && <> <button type="button" onClick={onCalendario} className="font-semibold underline">Ver calendario</button></>}
+            </p>
+          )}
+
           {[['largo', 'Videos largos (YouTube)', 'la carpeta MUSE PUBLISH'], ['reel', 'Reels (Facebook y YouTube Shorts)', 'la carpeta MUSE REELS']].map(([tipo, titulo, carpeta]) => {
             const lista = (e.videos || []).filter((v) => (v.tipo || 'largo') === tipo)
             return (
@@ -218,7 +225,7 @@ export default function MusePublish({ aviso }) {
                 {lista.length ? (
                   <ul className="flex flex-col gap-3">{lista.map((v) => <Video key={v.id} v={v} onReintentar={reintentar} />)}</ul>
                 ) : (
-                  <p className={`${TARJETA} text-sm text-slate`}>Todavía no hay videos. Cuando pongas uno en {carpeta} de Drive, aparecerá aquí.</p>
+                  <p className={`${TARJETA} text-sm text-slate`}>No hay videos programados ni pendientes. Cuando pongas uno en {carpeta} de Drive, aparecerá aquí.</p>
                 )}
               </section>
             )
