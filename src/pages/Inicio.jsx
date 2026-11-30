@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, ChartColumn, Clapperboard, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Send, Settings, Sparkles, Sun, Users } from 'lucide-react'
 import { guardarTema } from '../api.js'
 import { aplicarTema, leerTema } from '../tema.js'
-import { calendarioReal, cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, estadisticasReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
+import { calendarioReal, cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, eliminarGrupo, estadisticasReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
 import { crearDriveDemo } from '../driveDemo.js'
 import { calendarioDemo } from '../calendarioDemo.js'
 import { estadisticasDemo } from '../estadisticasDemo.js'
@@ -271,6 +271,18 @@ export default function Inicio({ usuario, onSalir }) {
     setGrupos((v) => v.map((x) => (x.id === id ? g : x)))
   }
 
+  // Elimina el grupo y todo lo suyo. En el servidor ya se borraron sus conexiones; aquí se limpia lo que la pantalla tenía de ese grupo.
+  async function borrarGrupo(id, confirmarNombre) {
+    if (!usuario.demo) await eliminarGrupo(id, confirmarNombre)
+    const fuera = (v) => v.filter((x) => x.grupo_id !== id)
+    setCuentasDrive(fuera)
+    setCuentasFb(fuera)
+    setCuentasIg(fuera)
+    setCuentasYt(fuera)
+    setCuentasTt(fuera)
+    setGrupos((v) => v.filter((x) => x.id !== id))
+  }
+
   const itemMenu = (activo) => `relative flex shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-4 py-3 text-left text-[15px] transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand lg:w-full ${activo ? 'bg-brand-soft font-semibold text-brand before:absolute before:inset-y-2.5 before:left-0 before:w-1 before:rounded-full before:bg-brand' : 'text-slate hover:bg-canvas hover:text-navy'}`
   const [busqueda, setBusqueda] = useState('')
   const alBuscar = (texto) => { setBusqueda(texto); if (texto.trim() && vista !== 'grupos') setVista('grupos') }
@@ -440,7 +452,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
                 puedeConectar={String(usuario.email || '').trim().toLowerCase() === 'multicu3ntas1@gmail.com'}
                 abrir={ttAbrir} onVolver={() => setVista('grupos')} />
             )}
-            {vista === 'grupos' && <MisGrupos grupos={grupos} cargando={cargando} errorCarga={errorCarga} onNuevo={() => setVista('crear')} onGuardar={guardarGrupo}
+            {vista === 'grupos' && <MisGrupos grupos={grupos} cargando={cargando} errorCarga={errorCarga} onNuevo={() => setVista('crear')} onGuardar={guardarGrupo} onEliminar={borrarGrupo}
               driveConectado={driveConectado} onDrive={irADrive} facebookConectado={facebookConectado} onFacebook={irAFacebook} instagramConectado={instagramConectado}
               youtubeConectado={youtubeConectado} onYoutube={irAYoutube} tiktokConectado={tiktokConectado} onTiktok={irATiktok} fotoDe={fotoDe} fotoPagina={fotoPagina} busqueda={busqueda} onBusqueda={setBusqueda} />}
         </main>

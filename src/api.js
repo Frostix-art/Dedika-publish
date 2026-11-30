@@ -32,6 +32,8 @@ export const ignorarSolicitud = (email) => pedir(`/api/acceso/solicitudes/${enco
 export const listarGrupos = () => pedir('/api/grupos').then((j) => j.grupos)
 export const crearGrupo = (nombre, redes) => pedir('/api/grupos', enJson('POST', { nombre, redes })).then((j) => j.grupo)
 export const cambiarGrupo = (id, cambios) => pedir(`/api/grupos/${encodeURIComponent(id)}`, enJson('PATCH', cambios)).then((j) => j.grupo)
+// Elimina el grupo y todas sus conexiones. El servidor exige el nombre exacto (segunda confirmación).
+export const eliminarGrupo = (id, confirmarNombre) => pedir(`/api/grupos/${encodeURIComponent(id)}`, enJson('DELETE', { confirmar_nombre: confirmarNombre }))
 
 // Ajustes de la cuenta: la API key de Gemini es opcional y nunca vuelve completa (solo los ultimos 4).
 export const leerAjustes = () => pedir('/api/ajustes')

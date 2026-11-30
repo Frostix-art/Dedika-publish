@@ -75,6 +75,49 @@ class PruebasGrupos(unittest.TestCase):
         self.assertEqual(b.get("/api/grupos").get_json()["grupos"], [])
         self.assertEqual(self.crear(b, nombre="De Ana", redes=["facebook"]).status_code, 201)
 
+    def borrar(self, c, gid, nombre):
+        return c.delete(f"/api/grupos/{gid}", json={"confirmar_nombre": nombre}, headers=ORIGEN)
+
+    def sembrar_tiktok(self, gid):
+        self.db.run("INSERT INTO tiktok_cuentas (grupo_id, canal_id, usuario, key_enc, key_hash, ultimos4, conectado) "
+                    "VALUES (%s, 'c', 'u', 'k', 'h', '1234', 'hoy')", (gid,))
+
+    def test_eliminar_exige_el_nombre_exacto(self):
+        c = self.cliente("s1", "ana@gmail.com")
+        g = self.crear(c, nombre="Cine", redes=["tiktok"]).get_json()["grupo"]
+        self.assertEqual(self.borrar(c, g["id"], "otro").status_code, 400)
+        self.assertEqual(c.delete(f"/api/grupos/{g['id']}", headers=ORIGEN).status_code, 400)
+        self.assertEqual(len(c.get("/api/grupos").get_json()["grupos"]), 1)
+
+    def test_eliminar_borra_el_grupo_y_todas_sus_conexiones(self):
+        c = self.cliente("s1", "ana@gmail.com")
+        g = self.crear(c, nombre="Cine", redes=["tiktok"]).get_json()["grupo"]
+        otro = self.crear(c, nombre="Otro", redes=["tiktok"]).get_json()["grupo"]
+        self.sembrar_tiktok(g["id"])
+        self.sembrar_tiktok(otro["id"])
+        r = self.borrar(c, g["id"], "Cine")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["eliminado"], g["id"])
+        self.assertEqual([x["id"] for x in c.get("/api/grupos").get_json()["grupos"]], [otro["id"]])
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM tiktok_cuentas WHERE grupo_id = %s", (g["id"],))["n"], 0)
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM tiktok_cuentas WHERE grupo_id = %s", (otro["id"],))["n"], 1)
+
+    def test_no_se_elimina_el_grupo_de_otro_usuario_ni_uno_inexistente(self):
+        a = self.cliente("s1", "ana@gmail.com")
+        b = self.cliente("s2", "beto@gmail.com")
+        g = self.crear(a, nombre="De Ana", redes=["tiktok"]).get_json()["grupo"]
+        self.assertEqual(self.borrar(b, g["id"], "De Ana").status_code, 404)
+        self.assertEqual(self.borrar(a, "no-existe", "x").status_code, 404)
+        self.assertEqual(len(a.get("/api/grupos").get_json()["grupos"]), 1)
+
+    def test_no_se_elimina_mientras_publica(self):
+        c = self.cliente("s1", "ana@gmail.com")
+        g = self.crear(c, nombre="Cine", redes=["youtube"]).get_json()["grupo"]
+        self.db.run("INSERT INTO youtube_posts (id, grupo_id, archivo_id, archivo, titulo, privacidad, programada_para, estado, creada, actualizada) "
+                    "VALUES ('p1', %s, 'a', 'a.mp4', 't', 'private', '2026-12-01 10:00', 'subiendo', 'hoy', 'hoy')", (g["id"],))
+        self.assertEqual(self.borrar(c, g["id"], "Cine").status_code, 409)
+        self.assertEqual(len(c.get("/api/grupos").get_json()["grupos"]), 1)
+
     def test_rechaza_escrituras_de_otro_origen(self):
         c = self.cliente("s1", "ana@gmail.com")
         r = c.post("/api/grupos", json={"nombre": "a", "redes": ["facebook"]}, headers={"Origin": "https://malo.com"})

@@ -59,7 +59,7 @@ function Adorno() {
   )
 }
 
-export default function MisGrupos({ grupos, cargando, errorCarga, onNuevo, onGuardar, driveConectado = () => false, onDrive, facebookConectado = () => false, onFacebook, instagramConectado = () => false, youtubeConectado = () => false, onYoutube, tiktokConectado = () => false, onTiktok, fotoDe = () => null, fotoPagina = () => null, busqueda = '', onBusqueda = () => {} }) {
+export default function MisGrupos({ grupos, cargando, errorCarga, onNuevo, onGuardar, onEliminar, driveConectado = () => false, onDrive, facebookConectado = () => false, onFacebook, instagramConectado = () => false, youtubeConectado = () => false, onYoutube, tiktokConectado = () => false, onTiktok, fotoDe = () => null, fotoPagina = () => null, busqueda = '', onBusqueda = () => {} }) {
   const [aviso, setAviso] = useState(null)
   const [configId, setConfigId] = useState(null)
   const alPulsar = (red, g) => {
@@ -87,7 +87,7 @@ export default function MisGrupos({ grupos, cargando, errorCarga, onNuevo, onGua
   if (enConfig) {
     return (
       <div className="mx-auto w-full max-w-md px-6 py-12 sm:py-16">
-        <ConfigGrupo key={enConfig.id} grupo={enConfig} onGuardar={(c) => onGuardar(enConfig.id, c)} onCerrar={() => setConfigId(null)} />
+        <ConfigGrupo key={enConfig.id} grupo={enConfig} onGuardar={(c) => onGuardar(enConfig.id, c)} onEliminar={onEliminar ? (nombre) => onEliminar(enConfig.id, nombre) : null} onCerrar={() => setConfigId(null)} />
       </div>
     )
   }
