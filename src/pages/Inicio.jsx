@@ -54,6 +54,14 @@ function leerRetornoFacebook() {
   return { tipo: estado, grupo: p.get('grupo') || null, motivo: p.get('motivo') || null }
 }
 
+// TikTok devuelve al usuario a /cuenta?tiktok=ok o /cuenta?tiktok=<motivo> al terminar (o cancelar) de conectar la cuenta de un grupo.
+function leerRetornoTiktok() {
+  const p = new URLSearchParams(window.location.search)
+  const estado = p.get('tiktok')
+  if (!estado) return null
+  return estado === 'ok' ? { tipo: 'ok' } : { tipo: 'error', motivo: estado }
+}
+
 // Solo en `npm run dev` (entrando con el botón de demo): grupos y cuentas de ejemplo para ver Inicio lleno.
 // Para probar la pantalla sin grupos, entra con /?demo=vacio.
 const muestraPanel = (usuario) => {
@@ -126,13 +134,14 @@ export default function Inicio({ usuario, onSalir }) {
   const [driveRetorno] = useState(leerRetornoDrive) // al volver de Google con la cuenta de Drive conectada
   const [ytRetorno] = useState(leerRetornoYoutube)   // al volver de Google con el canal de YouTube conectado
   const [fbRetorno] = useState(leerRetornoFacebook) // al volver de Facebook
+  const [ttRetorno] = useState(leerRetornoTiktok)   // al volver de TikTok (solo lo usa Muse Publish)
   // Muse Publish: si la persona salió a conectar una cuenta DESDE esa pantalla, al volver se abre de nuevo (no Mis grupos).
   const [vueltaMuse] = useState(() => {
-    try { return window.sessionStorage.getItem(CLAVE_VUELTA_MUSE) === '1' && !!(driveRetorno || ytRetorno || fbRetorno) } catch { return false }
+    try { return window.sessionStorage.getItem(CLAVE_VUELTA_MUSE) === '1' && !!(driveRetorno || ytRetorno || fbRetorno || ttRetorno) } catch { return false }
   })
   useEffect(() => { try { window.sessionStorage.removeItem(CLAVE_VUELTA_MUSE) } catch { /* sin almacenamiento */ } }, [])
   const avisoMuse = vueltaMuse
-    ? (driveRetorno && { ...driveRetorno, red: 'drive' }) || (ytRetorno && { ...ytRetorno, red: 'youtube' }) || (fbRetorno && { ...fbRetorno, red: 'facebook' })
+    ? (driveRetorno && { ...driveRetorno, red: 'drive' }) || (ytRetorno && { ...ytRetorno, red: 'youtube' }) || (fbRetorno && { ...fbRetorno, red: 'facebook' }) || (ttRetorno && { ...ttRetorno, red: 'tiktok' })
     : null
   const [vista, setVista] = useState(vueltaMuse ? 'muse' : driveRetorno ? 'drive' : ytRetorno ? 'youtube' : fbRetorno ? 'facebook' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube' | 'muse'
   useEffect(() => { try { window.sessionStorage.setItem(CLAVE_VISTA, vista) } catch { /* sin almacenamiento: no se recuerda la vista */ } }, [vista])

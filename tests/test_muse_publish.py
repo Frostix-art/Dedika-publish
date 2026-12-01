@@ -3,15 +3,16 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from app import ajustes, auth, cifrado, create_app, drive, facebook_publicar as fbp, muse_publish as mp, publicados, tiktok_publicar as tp, youtube, youtube_publicar as ytp  # noqa: E402
+from app import ajustes, auth, cifrado, create_app, drive, facebook_publicar as fbp, muse_publish as mp, publicados, tiktok_oficial as tto, tiktok_publicar as tp, youtube, youtube_publicar as ytp  # noqa: E402
 from app.db import Database, ahora  # noqa: E402
 from test_tiktok_publicar import CFG, DriveFalso, ORIGEN, VIDEO  # noqa: E402
 
@@ -29,10 +30,12 @@ class PruebasMuse(unittest.TestCase):
         self.drive = DriveFalso()
         self.drive.archivos["MUSE"] = {"name": "MUSE PUBLISH", "parents": ["ROOT"], "mimeType": drive.CARPETA}
         self.drive.archivos["REELS"] = {"name": "MUSE REELS", "parents": ["ROOT"], "mimeType": drive.CARPETA}
+        self.drive.archivos["VERT"] = {"name": "MUSE PUBLISH VERTICAL", "parents": ["ROOT"], "mimeType": drive.CARPETA}
         self.gemini_resp = (TEXTOS, None)
         self.yt_llamadas, self.fb_reels, self.fb_videos = [], [], []
         self.yt_falla = self.fb_reel_falla = self.fb_video_falla = None
         self.hora = TARDE_2PM
+        self.movidos = []                      # archivos que Muse mando a YA PUBLICADOS
 
         def yt_subir(token, ruta, p):
             self.yt_llamadas.append(dict(p))
@@ -59,16 +62,17 @@ class PruebasMuse(unittest.TestCase):
 
         parches = [
             mock.patch.object(drive, "_http", self.drive),
-            mock.patch.object(drive, "_buscar_o_crear", lambda token, nombre, padre: "REELS" if nombre == mp.NOMBRE_CARPETA_REELS else "MUSE"),
+            mock.patch.object(drive, "_buscar_o_crear", lambda token, nombre, padre: {mp.NOMBRE_CARPETA_REELS: "REELS", mp.NOMBRE_CARPETA_VERTICAL: "VERT"}.get(nombre, "MUSE")),
             mock.patch.object(mp, "_gemini_json", lambda clave, prompt: self.gemini_resp),
             mock.patch.object(ytp, "_subir", yt_subir),
             mock.patch.object(youtube, "_token", lambda c: "tok"),
             mock.patch.object(fbp, "_reel", reel),
             mock.patch.object(mp, "_video_pagina", video_pagina),
             mock.patch.object(tp, "_bajar", bajar),
-            mock.patch.object(publicados, "intentar_mover", lambda app, g, a: ("faltan", [])),
+            mock.patch.object(publicados, "intentar_mover", lambda app, g, a: (self.movidos.append(a), ("faltan", []))[1]),
             mock.patch.object(tp, "_now", lambda cfg: self.hora),
             mock.patch.object(mp, "_lanzar", lambda app, vid, redes=None: mp._procesar(app, vid, tuple(redes) if redes else None)),
+            mock.patch.object(mp, "_lanzar_tiktok", lambda app, vid: mp._hilo_tiktok(app, vid)),
             mock.patch.object(ajustes, "_probar_clave_gemini", return_value=None),
         ]
         for p in parches:
@@ -447,6 +451,313 @@ class PruebasMuse(unittest.TestCase):
         f = self.fila("VR")
         self.assertEqual((f["estado"], f["yt_estado"], f["fb_estado"]), ("listo", "programado", "programado"))
         self.assertEqual(len(self.yt_llamadas), 1)                                # YouTube no se repite
+
+    # ------------------------------------------------------------ TikTok (Direct Post oficial, solo reels)
+    def conectar_tiktok(self, gid):
+        """Cuenta oficial de TikTok ya conectada al grupo de Muse (tokens cifrados, como los deja el Login Kit)."""
+        uid = self.db.uno("SELECT usuario_id FROM grupos WHERE id = %s", (gid,))["usuario_id"]
+        self.db.run("INSERT INTO tiktok_oficial_cuentas (grupo_id, usuario_id, open_id, nombre, avatar, access_enc, refresh_enc, vence, conectado) "
+                    "VALUES (%s, %s, 'oid1', 'Cuenta TT', NULL, %s, %s, %s, %s)",
+                    (gid, uid, cifrado.cifrar(CFG, "acc"), cifrado.cifrar(CFG, "ref"), str(time.time() + 86400), ahora()))
+
+    def tiktok_falso(self):
+        """Sustituye la publicacion real en TikTok: anota lo que se enviaria. self.tt_falla (una excepcion) hace que falle."""
+        self.tt_llamadas, self.tt_falla = [], None
+
+        def publicar(s, total, leer, mime, ajustes, duracion_seg=None):
+            self.tt_llamadas.append({"ajustes": ajustes, "total": total, "mime": mime, "duracion": duracion_seg, "cuenta": s["nombre"], "bytes": leer(0, total)})
+            if self.tt_falla:
+                raise self.tt_falla
+            return "pub%d" % len(self.tt_llamadas), "ok"
+        p = mock.patch.object(tto, "publicar_video", publicar)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def llega_la_hora(self, archivo_id):
+        """Adelanta el reloj (simulado) a un minuto despues de la hora que Muse le dio al reel y pasa el reloj de TikTok. Devuelve cuantos envio."""
+        t = tp._parse_cuando(self.app.config["DK"], self.fila(archivo_id)["sale_para"])
+        self.hora = t + timedelta(minutes=1)
+        return mp.publicar_tiktok_vencidos(self.app)
+
+    def test_el_reel_queda_programado_en_tiktok_y_sale_a_su_hora(self):
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.video("R1", "noticia.mp4", seg=40, carpeta="REELS")
+        mp.tick(self.app)
+        mp.tick(self.app)                                                      # el reloj no lo repite
+        f = self.fila("R1")
+        self.assertEqual((f["estado"], f["yt_estado"], f["fb_estado"], f["tt_estado"]), ("listo", "programado", "programado", "programado"))
+        self.assertIn("Programado", f["tt_mensaje"])
+        self.assertEqual(self.tt_llamadas, [])                                 # todavia no es su hora: nada sale a TikTok
+        self.assertNotIn("R1", self.movidos)                                   # el archivo sigue en su carpeta hasta que TikTok salga
+        self.assertEqual(mp.publicar_tiktok_vencidos(self.app), 0)             # a las 14:00 aun faltan horas para el horario de las 17
+        self.assertEqual(c.get("/api/muse").get_json()["videos"][0]["tiktok"]["estado"], "programado")
+        self.assertEqual(self.llega_la_hora("R1"), 1)
+        self.assertEqual(mp.publicar_tiktok_vencidos(self.app), 0)             # el reloj no lo vuelve a enviar
+        self.assertEqual(len(self.tt_llamadas), 1)
+        t = self.tt_llamadas[0]
+        self.assertEqual(t["ajustes"]["privacy_level"], "SELF_ONLY")           # arranca en privado: son pruebas
+        self.assertEqual(t["ajustes"]["title"], "Titulo de Gemini\n\nTexto para Facebook #bts")
+        self.assertFalse(t["ajustes"]["disable_comment"])
+        self.assertEqual((t["bytes"], t["duracion"], t["cuenta"]), (VIDEO, 40.0, "Cuenta TT"))
+        f = self.fila("R1")
+        self.assertEqual((f["estado"], f["tt_estado"], f["tt_publish_id"]), ("listo", "publicado", "pub1"))
+        self.assertIn("solo tú lo ves", f["tt_mensaje"])
+        self.assertEqual(self.movidos, ["R1"])                                 # ya salio en TikTok: ahora si pasa a YA PUBLICADOS
+        self.assertEqual(c.get("/api/muse").get_json()["videos"][0]["tiktok"]["estado"], "publicado")
+
+    def test_tiktok_aparece_en_el_calendario_con_su_propia_hora(self):
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.video("R1", "noticia.mp4", seg=40, carpeta="REELS")
+        mp.tick(self.app)
+        cal = c.get("/api/calendario?desde=2099-01-01&hasta=2099-01-02").get_json()
+        self.assertEqual(cal["resumen"], {"programadas": 3, "publicadas": 0, "problemas": 0})       # las tres redes programadas a la misma hora
+        self.assertEqual(sorted(p["red"] for p in cal["publicaciones"]), ["facebook", "tiktok", "youtube"])
+
+    def test_el_video_largo_no_va_a_tiktok(self):
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.video("L1", "noticiero completo.mp4", seg=330)
+        mp.tick(self.app)
+        self.assertEqual(self.tt_llamadas, [])
+        self.assertEqual((self.fila("L1")["estado"], self.fila("L1")["tt_estado"]), ("listo", "omitido"))
+
+    def test_sin_tiktok_conectado_el_reel_sale_igual_en_las_otras_dos_redes(self):
+        c, gid = self.listo()
+        self.tiktok_falso()
+        self.video("R1", "noticia.mp4", seg=40, carpeta="REELS")
+        mp.tick(self.app)
+        f = self.fila("R1")
+        self.assertEqual((f["estado"], f["yt_estado"], f["fb_estado"], f["tt_estado"]), ("listo", "programado", "programado", "omitido"))
+        self.assertIn("no está conectado", f["tt_mensaje"])
+        self.assertEqual(self.tt_llamadas, [])
+
+    def test_si_tiktok_falla_el_reel_queda_parcial_y_el_reintento_solo_toca_tiktok(self):
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.tt_falla = tto.TikTokError("TikTok dijo que no", 502)
+        self.video("R1", "noticia.mp4", seg=40, carpeta="REELS")
+        mp.tick(self.app)
+        self.assertEqual(self.llega_la_hora("R1"), 1)
+        self.assertEqual(mp.publicar_tiktok_vencidos(self.app), 0)
+        mp.tick(self.app)
+        f = self.fila("R1")
+        self.assertEqual((f["estado"], f["yt_estado"], f["fb_estado"], f["tt_estado"]), ("parcial", "programado", "programado", "fallido"))
+        self.assertEqual(len(self.tt_llamadas), 1)                             # no se reintento solo
+        self.assertEqual(self.movidos, [])                                     # fallo en TikTok: el archivo NO pasa a YA PUBLICADOS
+        self.assertEqual(len(c.get("/api/muse").get_json()["videos"]), 1)      # sigue visible: pide revision
+        hora0 = f["sale_para"]
+        self.tt_falla = None
+        r = c.post("/api/muse/videos/%s/publicar" % f["id"], json={"redes": ["tiktok"]}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        f = self.fila("R1")
+        self.assertEqual((f["estado"], f["tt_estado"]), ("listo", "publicado"))
+        self.assertEqual((len(self.yt_llamadas), len(self.fb_reels), len(self.tt_llamadas)), (1, 1, 2))     # YouTube y Facebook no se repiten
+        self.assertEqual(f["sale_para"], hora0)                                # la hora de las otras dos redes no se toca
+        self.assertEqual(self.movidos, ["R1"])                                 # con el reintento ya salio: pasa a YA PUBLICADOS
+
+    def test_la_privacidad_de_tiktok_se_guarda_y_se_usa(self):
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.assertEqual(c.get("/api/muse").get_json()["tiktok"]["privacidad"], "privado")
+        self.assertEqual(c.post("/api/muse/tiktok/privacidad", json={"privacidad": "cualquiera"}, headers=ORIGEN).status_code, 400)
+        r = c.post("/api/muse/tiktok/privacidad", json={"privacidad": "publico"}, headers=ORIGEN)
+        self.assertEqual((r.status_code, r.get_json()["tiktok"]["privacidad"]), (200, "publico"))
+        self.video("R1", "noticia.mp4", seg=40, carpeta="REELS")
+        mp.tick(self.app)
+        self.llega_la_hora("R1")
+        self.assertEqual(self.tt_llamadas[0]["ajustes"]["privacy_level"], "PUBLIC_TO_EVERYONE")
+        self.assertIn("público", self.fila("R1")["tt_mensaje"])
+
+    def test_la_privacidad_de_tiktok_es_solo_para_administradores(self):
+        self.admin()
+        otro = self.entrar("s2", "otro@gmail.com")
+        self.assertEqual(otro.post("/api/muse/tiktok/privacidad", json={"privacidad": "publico"}, headers=ORIGEN).status_code, 403)
+
+    def test_estado_muestra_la_cuenta_de_tiktok(self):
+        c, gid = self.listo()
+        e = c.get("/api/muse").get_json()
+        self.assertEqual(e["cuentas"]["tiktok"], {"conectado": False, "nombre": None, "estado": None})
+        self.assertIn("configurado", e["tiktok"])
+        self.conectar_tiktok(gid)
+        e = c.get("/api/muse").get_json()
+        self.assertEqual(e["cuentas"]["tiktok"], {"conectado": True, "nombre": "Cuenta TT", "estado": "conectado"})
+        self.assertNotIn("acc", json.dumps(e))                                # nunca salen los tokens
+
+    def test_tiktok_pide_reconectar_si_el_acceso_ya_no_sirve(self):
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.tt_falla = tto.TikTokError("TikTok no renovo el acceso. Vuelve a conectar la cuenta.", 401, reautorizar=True)
+        self.video("R1", "noticia.mp4", seg=40, carpeta="REELS")
+        mp.tick(self.app)
+        self.llega_la_hora("R1")
+        f = self.fila("R1")
+        self.assertEqual(f["tt_estado"], "fallido")
+        self.assertIn("volver a conectar", f["tt_mensaje"])
+
+    def test_privacidad_no_permitida_por_tiktok_dice_donde_cambiarla(self):
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.tt_falla = tto.TikTokError("TikTok no permite esa opcion de privacidad para esta cuenta. Elige otra.", 400)
+        self.video("R1", "noticia.mp4", seg=40, carpeta="REELS")
+        mp.tick(self.app)
+        self.llega_la_hora("R1")
+        self.assertIn("Quién ve los videos en TikTok", self.fila("R1")["tt_mensaje"])
+
+    def test_si_se_desconecta_tiktok_antes_de_su_hora_queda_omitido_y_pasa_a_ya_publicados(self):
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.video("R1", "noticia.mp4", seg=40, carpeta="REELS")
+        mp.tick(self.app)
+        self.db.run("DELETE FROM tiktok_oficial_cuentas WHERE grupo_id = %s", (gid,))
+        self.llega_la_hora("R1")
+        f = self.fila("R1")
+        self.assertEqual(f["tt_estado"], "omitido")
+        self.assertEqual(self.tt_llamadas, [])
+        self.assertEqual(self.movidos, ["R1"])
+
+    def test_tiktok_interrumpido_queda_sin_confirmar(self):
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.video("R1", "noticia.mp4", seg=40, carpeta="REELS")
+        mp.tick(self.app)
+        f = self.fila("R1")
+        self.db.run("UPDATE muse_videos SET estado = 'procesando', tt_estado = 'subiendo', actualizado = '2000-01-01T00:00:00Z' WHERE id = %s", (f["id"],))
+        mp.tick(self.app)
+        f = self.fila("R1")
+        self.assertEqual((f["tt_estado"], f["estado"]), ("sin_confirmar", "parcial"))
+        self.assertEqual(len(self.tt_llamadas), 0)                             # no se subio solo
+
+    def test_envio_a_tiktok_interrumpido_queda_sin_confirmar_y_no_se_repite(self):
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.video("R1", "noticia.mp4", seg=40, carpeta="REELS")
+        mp.tick(self.app)
+        f = self.fila("R1")
+        self.db.run("UPDATE muse_videos SET tt_estado = 'subiendo', actualizado = '2000-01-01T00:00:00Z' WHERE id = %s", (f["id"],))   # la app se reinicio a medio envio
+        self.llega_la_hora("R1")
+        f = self.fila("R1")
+        self.assertEqual((f["tt_estado"], f["estado"]), ("sin_confirmar", "parcial"))
+        self.assertIn("Revisa TikTok", f["tt_mensaje"])
+        self.assertEqual(self.tt_llamadas, [])
+        self.assertEqual(self.movidos, [])
+
+    def test_un_envio_que_espero_en_la_cola_y_quedo_sin_confirmar_ya_no_se_manda(self):
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.video("R1", "noticia.mp4", seg=40, carpeta="REELS")
+        mp.tick(self.app)
+        f = self.fila("R1")
+        self.db.run("UPDATE muse_videos SET tt_estado = 'sin_confirmar' WHERE id = %s", (f["id"],))
+        mp._enviar_tiktok_programado(self.app, f["id"])                        # el hilo por fin toma su turno
+        self.assertEqual(self.fila("R1")["tt_estado"], "sin_confirmar")
+        self.assertEqual((self.tt_llamadas, self.movidos), ([], []))
+
+    def test_reel_omitido_se_publica_en_las_tres_redes_si_el_admin_lo_pide(self):
+        self.video("VR", "reel viejo.mp4", seg=30, carpeta="REELS")
+        c = self.admin()
+        gid = c.post("/api/muse/preparar", headers=ORIGEN).get_json()["grupo_id"]
+        self.conectar(gid)
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        c.post("/api/muse/activar", json={"activo": True}, headers=ORIGEN)
+        f = self.fila("VR")
+        self.assertEqual((f["estado"], f["tt_estado"]), ("omitido", "omitido"))
+        r = c.post("/api/muse/videos/%s/publicar" % f["id"], json={}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        f = self.fila("VR")
+        self.assertEqual((f["estado"], f["yt_estado"], f["fb_estado"], f["tt_estado"]), ("listo", "programado", "programado", "programado"))
+        self.assertEqual(self.llega_la_hora("VR"), 1)
+        self.assertEqual(self.fila("VR")["tt_estado"], "publicado")
+
+    # ------------------------------------------------------------ MUSE PUBLISH VERTICAL (el largo en vertical -> Facebook y TikTok)
+    def test_el_vertical_antes_de_las_5_queda_programado_en_facebook_y_tiktok_y_no_va_a_youtube(self):
+        self.hora = MANANA_3AM
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.video("V1", "noticiero vertical.mp4", seg=330, carpeta="VERT")
+        mp.tick(self.app)
+        f = self.fila("V1")
+        self.assertEqual((f["tipo"], f["estado"], f["yt_estado"], f["fb_estado"], f["tt_estado"]), ("vertical", "listo", "omitido", "programado", "programado"))
+        self.assertEqual(f["sale_para"], tp._iso(datetime(2099, 1, 1, 5, 0)))
+        self.assertEqual(self.yt_llamadas, [])                                 # en YouTube sale su version horizontal
+        self.assertEqual(len(self.fb_videos), 1)                               # 330 s: video normal de pagina, programado en Facebook
+        self.assertIsNotNone(self.fb_videos[0]["unix"])
+        self.assertEqual(self.tt_llamadas, [])                                 # TikTok espera sus 5:00
+        self.assertEqual(self.movidos, [])                                     # y el archivo no se mueve hasta que TikTok salga
+        self.assertEqual(self.llega_la_hora("V1"), 1)
+        self.assertEqual(len(self.tt_llamadas), 1)
+        self.assertEqual(self.tt_llamadas[0]["ajustes"]["title"], "Titulo de Gemini\n\nTexto para Facebook #bts")
+        self.assertEqual(self.fila("V1")["tt_estado"], "publicado")
+        self.assertEqual(self.movidos, ["V1"])
+
+    def test_el_vertical_que_llega_despues_de_las_5_sale_ya_en_facebook_y_tiktok(self):
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.video("V1", "noticiero vertical.mp4", seg=330, carpeta="VERT")
+        mp.tick(self.app)
+        f = self.fila("V1")
+        self.assertEqual((f["estado"], f["yt_estado"], f["fb_estado"], f["tt_estado"], f["sale_para"]), ("listo", "omitido", "publicado", "publicado", None))
+        self.assertIsNone(self.fb_videos[0]["unix"])
+        self.assertEqual((len(self.tt_llamadas), len(self.yt_llamadas)), (1, 0))
+        self.assertEqual(self.movidos, ["V1"])
+
+    def test_el_vertical_sin_tiktok_conectado_sale_en_facebook_y_pasa_a_ya_publicados(self):
+        c, gid = self.listo()
+        self.tiktok_falso()
+        self.video("V1", "noticiero vertical.mp4", seg=330, carpeta="VERT")
+        mp.tick(self.app)
+        f = self.fila("V1")
+        self.assertEqual((f["estado"], f["fb_estado"], f["tt_estado"]), ("listo", "publicado", "omitido"))
+        self.assertEqual((self.tt_llamadas, self.movidos), ([], ["V1"]))
+
+    def test_la_carpeta_vertical_se_crea_y_lo_que_ya_tiene_queda_omitido(self):
+        self.video("VV", "vertical viejo.mp4", seg=300, carpeta="VERT")
+        c = self.admin()
+        gid = c.post("/api/muse/preparar", headers=ORIGEN).get_json()["grupo_id"]
+        self.conectar(gid)
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        e = c.post("/api/muse/activar", json={"activo": True}, headers=ORIGEN).get_json()
+        self.assertEqual(e["carpeta_vertical"]["nombre"], "MUSE PUBLISH VERTICAL")
+        f = self.fila("VV")
+        self.assertEqual((f["tipo"], f["estado"], f["fb_estado"], f["tt_estado"]), ("vertical", "omitido", "omitido", "omitido"))
+        mp.tick(self.app)
+        self.assertEqual((self.fb_videos, self.tt_llamadas), ([], []))         # lo que ya estaba no se publica solo
+
+    def test_reintento_de_facebook_del_vertical_no_borra_la_hora_de_tiktok(self):
+        self.hora = MANANA_3AM
+        c, gid = self.listo()
+        self.conectar_tiktok(gid)
+        self.tiktok_falso()
+        self.fb_video_falla = fbp.FBError("Facebook dijo que no")
+        self.video("V1", "noticiero vertical.mp4", seg=330, carpeta="VERT")
+        mp.tick(self.app)
+        f = self.fila("V1")
+        self.assertEqual((f["fb_estado"], f["tt_estado"]), ("fallido", "programado"))
+        hora5 = f["sale_para"]
+        self.fb_video_falla = None
+        self.hora = TARDE_2PM                                                  # el reintento llega despues de las 5: Facebook saldria ya
+        r = c.post("/api/muse/videos/%s/publicar" % f["id"], json={"redes": ["facebook"]}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        f = self.fila("V1")
+        self.assertEqual((f["fb_estado"], f["tt_estado"], f["sale_para"]), ("publicado", "programado", hora5))
+        self.assertEqual(self.llega_la_hora("V1"), 1)                          # TikTok sigue enviandose a su hora
+        self.assertEqual(self.fila("V1")["tt_estado"], "publicado")
 
 
 if __name__ == "__main__":

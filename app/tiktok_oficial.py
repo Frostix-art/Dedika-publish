@@ -10,6 +10,7 @@ Reglas de seguridad de este modulo:
   (SELF_ONLY) y la cuenta debe estar en privado; antes de publicar se consultan las opciones del creador (creator_info).
 - El navegador solo recibe una cookie aleatoria; los tokens nunca salen del servidor.
 - Rutas: /api/tiktok/oauth/{iniciar,callback,estado,subir,desconectar}. El callback es el Redirect URI guardado en el portal.
+- cuenta_de_grupo() y publicar_video() no necesitan una peticion: tambien las usa el reloj de Muse Publish (app/muse_publish.py).
 """
 import hashlib
 import secrets
@@ -37,6 +38,14 @@ COOKIE_SESION = "dk_tt_sesion"
 MAX_BYTES = 50 * 1024 * 1024          # el demo no necesita mas (limite del video de revision)
 CHUNK = 10 * 1024 * 1024              # TikTok: partes de 5 a 64 MB (la ultima puede ser mayor)
 SESION_SEG = 6 * 3600                 # vida de la cookie y de la fila en Postgres (igual que antes)
+
+
+class TikTokError(Exception):
+    """Fallo al publicar en TikTok. estado = codigo HTTP que usan las rutas; reautorizar = hay que volver a conectar la cuenta."""
+    def __init__(self, mensaje, estado=502, reautorizar=False):
+        super().__init__(mensaje)
+        self.estado = estado
+        self.reautorizar = reautorizar
 
 
 def _cfg():
@@ -110,12 +119,12 @@ def _guardar(s):
          s.get("creada") or ahora()))
 
 
-def _cuenta_grupo(grupo_id):
-    """Cuenta oficial de TikTok de un grupo del usuario con sesion abierta (o None). Los tokens se descifran aqui y no salen del servidor."""
-    u = current_user()
-    if not u or not grupo_id:
+def cuenta_de_grupo(grupo_id, usuario_id):
+    """Cuenta oficial de TikTok de un grupo de ese usuario (o None). No necesita peticion: tambien la usa el reloj de Muse.
+    Los tokens se descifran aqui y no salen del servidor."""
+    if not usuario_id or not grupo_id:
         return None
-    f = _db().uno("SELECT * FROM tiktok_oficial_cuentas WHERE grupo_id = %s AND usuario_id = %s", (grupo_id, u["id"]))
+    f = _db().uno("SELECT * FROM tiktok_oficial_cuentas WHERE grupo_id = %s AND usuario_id = %s", (grupo_id, usuario_id))
     if not f:
         return None
     cfg = _cfg()
@@ -125,6 +134,12 @@ def _cuenta_grupo(grupo_id):
     return {"grupo_id": f["grupo_id"], "usuario_id": f["usuario_id"], "open_id": f["open_id"], "nombre": f["nombre"],
             "avatar": f["avatar"], "access": access, "refresh": refresh or "", "vence": float(f["vence"]),
             "conectado": f["conectado"]}
+
+
+def _cuenta_grupo(grupo_id):
+    """Cuenta oficial de TikTok de un grupo del usuario con sesion abierta (o None)."""
+    u = current_user()
+    return cuenta_de_grupo(grupo_id, u["id"]) if u else None
 
 
 def _sesion():
@@ -418,18 +433,31 @@ def subir():
     return _enviar(s, len(datos), lambda a, b: datos[a:b], mime, ajustes)
 
 
-def _enviar(s, total, leer, mime, ajustes):
-    """Publica el video en TikTok (Direct Post). leer(ini, fin) devuelve esos bytes del video."""
+def publicar_video(s, total, leer, mime, ajustes, duracion_seg=None):
+    """Publica el video en TikTok (Direct Post). leer(ini, fin) devuelve esos bytes del video.
+    Devuelve (publish_id, mensaje); si algo falla lanza TikTokError (estado = codigo HTTP que usan las rutas).
+    La usan la pantalla Publicar (por _enviar) y el reloj de Muse."""
     partes = max(1, total // CHUNK)          # la ultima parte absorbe el resto, como pide TikTok
     tam_parte = total if partes == 1 else CHUNK
     try:
-        # TikTok exige consultar al creador antes de publicar y respetar las opciones de privacidad que devuelve.
+        # TikTok exige consultar al creador antes de publicar y respetar lo que devuelve (privacidad, comentarios, duo, stitch, duracion).
         try:
-            opciones = _creador(s).get("privacy_level_options") or []
+            creador = _creador(s)
         except ValueError as e:
-            return jsonify({"error": str(e)}), 502
+            raise TikTokError(str(e), 502)
+        opciones = creador.get("privacy_level_options") or []
         if opciones and ajustes["privacy_level"] not in opciones:
-            return jsonify({"error": "TikTok no permite esa opcion de privacidad para esta cuenta. Elige otra."}), 400
+            raise TikTokError("TikTok no permite esa opcion de privacidad para esta cuenta. Elige otra.", 400)
+        try:
+            maximo = int(creador.get("max_video_post_duration_sec") or 0)
+        except (TypeError, ValueError):
+            maximo = 0
+        if duracion_seg and maximo and duracion_seg > maximo:
+            raise TikTokError("El video dura %d s y esta cuenta de TikTok permite hasta %d s." % (round(duracion_seg), maximo), 400)
+        ajustes = dict(ajustes)
+        for bloqueado, campo in (("comment_disabled", "disable_comment"), ("duet_disabled", "disable_duet"), ("stitch_disabled", "disable_stitch")):
+            if creador.get(bloqueado):
+                ajustes[campo] = True
         r = _http("POST", API + "/post/publish/video/init/",
                   headers={"Authorization": "Bearer " + _token(s), "Content-Type": "application/json; charset=UTF-8"},
                   json={"post_info": ajustes,
@@ -439,7 +467,7 @@ def _enviar(s, total, leer, mime, ajustes):
         info = j.get("data") or {}
         if r.status_code != 200 or not info.get("upload_url"):
             print("[tiktok-oauth] init fallo:", r.status_code, str(j)[:300], flush=True)
-            return jsonify({"error": _error_tiktok(r, "TikTok no acepto iniciar la subida.")}), 502
+            raise TikTokError(_error_tiktok(r, "TikTok no acepto iniciar la subida."), 502)
         for i in range(partes):
             ini = i * tam_parte
             fin = total if i == partes - 1 else ini + tam_parte
@@ -448,15 +476,24 @@ def _enviar(s, total, leer, mime, ajustes):
                                "Content-Range": "bytes %d-%d/%d" % (ini, fin - 1, total)})
             if p.status_code not in (200, 201, 206):
                 print("[tiktok-oauth] parte %d fallo: %s %s" % (i, p.status_code, p.text[:200]), flush=True)
-                return jsonify({"error": "TikTok no recibio el video (parte %d)." % (i + 1)}), 502
+                raise TikTokError("TikTok no recibio el video (parte %d)." % (i + 1), 502)
     except RuntimeError as e:
-        return jsonify({"error": str(e)}), 401
+        raise TikTokError(str(e), 401, reautorizar=True)
     except (requests.RequestException, ValueError):
-        return jsonify({"error": "No pude comunicarme con TikTok. Intentalo de nuevo."}), 502
+        raise TikTokError("No pude comunicarme con TikTok. Intentalo de nuevo.", 502)
     ok, mensaje = _esperar_resultado(s, info.get("publish_id"))
     if not ok:
-        return jsonify({"error": mensaje}), 502
-    return jsonify({"ok": True, "publish_id": info.get("publish_id"), "mensaje": mensaje})
+        raise TikTokError(mensaje, 502)
+    return info.get("publish_id"), mensaje
+
+
+def _enviar(s, total, leer, mime, ajustes):
+    """Publica el video en TikTok (Direct Post) y responde a la pagina Publicar."""
+    try:
+        publish_id, mensaje = publicar_video(s, total, leer, mime, ajustes)
+    except TikTokError as e:
+        return jsonify({"error": str(e)}), e.estado
+    return jsonify({"ok": True, "publish_id": publish_id, "mensaje": mensaje})
 
 
 @bp.post("/api/tiktok/oauth/subir-drive")

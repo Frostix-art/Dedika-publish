@@ -410,7 +410,14 @@ class Database:
         self._agregar_columna("grupos", "interno", "INTEGER NOT NULL DEFAULT 0")
         # Muse Publish con dos carpetas: MUSE PUBLISH (video largo -> YouTube) y MUSE REELS (reels cortos -> Facebook).
         self._agregar_columna("muse_config", "carpeta_reels_id", "TEXT")
+        self._agregar_columna("muse_config", "carpeta_vertical_id", "TEXT")
         self._agregar_columna("muse_videos", "tipo", "TEXT NOT NULL DEFAULT 'largo'")
+        # TikTok oficial en Muse (solo reels): estado por video y quien puede ver lo que se publica (arranca en privado para las pruebas).
+        # Los videos que ya existian quedan 'omitido': nunca pasaron por TikTok.
+        self._agregar_columna("muse_videos", "tt_estado", "TEXT NOT NULL DEFAULT 'omitido'")
+        self._agregar_columna("muse_videos", "tt_mensaje", "TEXT")
+        self._agregar_columna("muse_videos", "tt_publish_id", "TEXT")
+        self._agregar_columna("muse_config", "tt_privacidad", "TEXT NOT NULL DEFAULT 'privado'")
         self._quitar_instagram_elegido()
 
     def _agregar_columna(self, tabla, columna, tipo):

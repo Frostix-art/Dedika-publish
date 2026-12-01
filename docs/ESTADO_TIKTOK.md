@@ -136,7 +136,7 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Pendiente: CONTACTO_EMAIL, error ffmpeg (pedir mensaje nuevo), regenerar client secret Sandbox, decidir registro abierto vs invitacion, grabar demo y reemplazar video provisional, Submit for review.
 
 ## 2026-10-26 - Login de /publicador
-- /publicador siempre pide Google al abrir una pestaña nueva (marca en sessionStorage dk_publicador_entrado; no toca la sesion de la app principal).
+- /publicador siempre pide Google al abrir una pestaï¿½a nueva (marca en sessionStorage dk_publicador_entrado; no toca la sesion de la app principal).
 - Google start acepta ?volver=/publicador (lista cerrada); el callback regresa a /publicador?entrado=1 y cae en la home. Errores tambien regresan a /publicador.
 - Salir en /publicador borra la marca y vuelve al login (no cierra la sesion real).
 - No probado en navegador; Python solo py_compile.
@@ -253,3 +253,33 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - app/grupos.py: al quitar TikTok de un grupo (PATCH) tambien se borra tiktok_oficial_cuentas.
 - Pruebas: tests/test_tiktok_oficial.py 19 -> 25 (clase PruebasTikTokPorGrupo: conectar/cifrado, otro usuario, callback con otra sesion, desconectar+revocar, quitar TikTok del grupo, sin sesion). Suite completa: 471 OK.
 - PENDIENTE: commit y push (Railway redespliega); bloque 4 = interfaz en /cuenta (boton Conectar/Desconectar por grupo en TiktokConfig.jsx y Publicar con la cuenta del grupo; hoy _enviar/subir/subir-drive solo usan la sesion de navegador del demo); variables TIKTOK_CLIENT_KEY/SECRET de produccion en Railway; sin publicar real en grupos hasta que TikTok apruebe el audit.
+
+
+## 2026-11-29 - Guerra Z (Roblox): animacion del stickman verde (Stickman_N2_v3) - en Studio "nuevo intento", SIN guardar
+- Hecho: el verde ya camina, apunta, dispara y baja el arma en Play, con los datos reales de Blender (anim_N2_blender.json: 168 fotogramas a 24 fps). Pies sin hundirse (y >= 0.16) y manos pegadas al M4.
+- Como esta armado: ModuleScript Workspace.Stickman_N2_v3.AnimData (66 poses unicas + secuencia) y LocalScript StarterPlayer.StarterPlayerScripts.AnimarStickmanN2. El arma Arma_M4 ya no esta soldada: va anclada y el script la mueve cada fotograma con el hueso antebrazo.R + atributo WeaponOffset del modelo.
+- CLAVE de la conversion Blender -> Roblox: los ejes de cada hueso en Roblox estan girados 180 grados sobre Y. Para cada cuaternion de Blender (w,x,y,z) se usa CFrame.new(0, loc_y*1.69, 0, -x, y, -z, w). Escala de posiciones: 1.69. Validado: posiciones coinciden con la cinematica de Blender (error ~0.01 studs).
+- Errores a evitar: (1) NO mover el arma con CFrame mientras siga soldada al cuerpo (arrastra y gira el modelo); (2) NO usar WaitForChild(nombre) para huesos anidados (solo "cadera" es hijo directo del MeshPart: espera 10 s por hueso); (3) Bone.Transform puesto en modo edicion NO se guarda, solo vale con script en Play.
+- Falta: hacer lo mismo con el negro (Stickman_N1_v3, MPX; usar anim_N1_blender.json y su propio offset del arma); hoy en Play el negro se ve rigido con el arma flotando. Guardar el lugar (Ctrl+S). Opcional: que el verde avance por el mapa (en Blender camina en el sitio).
+- Los datos (JSON) estan en C:\Users\la_co\Documents\Stickman_Roblox. Se uso un servidor local en el puerto 8765 solo para probar; Studio lo bloquea (lista de dominios), ya esta apagado.
+
+
+## 2026-11-30 - Muse Publish publica tambien en TikTok (Direct Post oficial) - SIN commit ni push todavia
+- Contexto: el portal de TikTok muestra Direct Post "Approved". Muse ya publicaba solo en YouTube y Facebook; ahora los REELS salen en las tres redes. El video largo sigue yendo solo a YouTube.
+- Backend: app/tiktok_oficial.py ahora tiene cuenta_de_grupo(grupo_id, usuario_id) (sin peticion) y publicar_video(...) que lanza TikTokError; _enviar (pantalla Publicar) usa lo mismo y responde igual que antes. publicar_video ademas respeta lo que dice creator_info: comentarios/duo/stitch bloqueados y duracion maxima.
+- app/muse_publish.py: REDES_DE["reel"] = ("fb","yt","tt"); _publicar_tiktok baja el video una sola vez (el mismo archivo temporal de YouTube/Facebook); estado propio tt_estado/tt_mensaje/tt_publish_id; _cerrar y _recuperar_interrumpidos cuentan TikTok; un reintento SOLO de TikTok no recalcula la hora de YouTube/Facebook.
+- Privacidad: muse_config.tt_privacidad arranca en 'privado' (SELF_ONLY) para las pruebas. Se cambia desde Muse (selector "Quien ve los reels en TikTok") o con POST /api/muse/tiktok/privacidad {privacidad: privado|amigos|publico}. 'publico' solo funciona si TikTok lo permite a la cuenta; si no, el reel queda 'fallido' con el aviso y se reintenta con su boton.
+- Base de datos: columnas nuevas (se agregan solas al arrancar): muse_videos.tt_estado (default 'omitido'), tt_mensaje, tt_publish_id; muse_config.tt_privacidad.
+- Frontend: MusePublish.jsx tiene fila TikTok con Conectar / Cambiar cuenta / Desconectar (Conectar usa /api/tiktok/cuenta/iniciar?grupo=<grupo de Muse>; Desconectar usa /api/tiktok/cuenta/desconectar y borra los tokens) y una tarjeta de TikTok por reel. Inicio.jsx lee el regreso /cuenta?tiktok=ok|<motivo> y reabre Muse. api.js: privacidadTiktok y desconectarTiktok.
+- Pruebas: tests/test_muse_publish.py +11 (TikTok simulado en publicar_video); Muse + TikTok oficial = 61 OK. npm run build OK. Suite completa: 511 OK. Calendario: TikTok aparece como fila propia con su hora real de salida (app/calendario.py, +1 prueba).
+- DECISIONES (cambiables en una linea): TikTok solo en REELS (REDES_DE en muse_publish.py); TikTok NO programa: el reel sale en cuanto Muse lo procesa, no a las 6/10/13/17/20 (fase 2 posible: guardarlo y publicarlo en el tick cuando llegue su hora).
+- PENDIENTE (lo hace Francisco / siguiente sesion): (1) commit y push (Railway redespliega); (2) confirmar en Railway que TIKTOK_CLIENT_KEY y TIKTOK_CLIENT_SECRET (produccion) estan puestas; si no, cae a las de Sandbox y solo funciona con la cuenta de prueba; (3) Muse > TikTok > Conectar con la cuenta real; (4) primera prueba en 'Solo yo' con un reel en MUSE REELS y mirar el resultado; (5) pasar a 'Publico' cuando funcione; (6) el texto de exito de _esperar_resultado (pantalla Publicar) aun habla de "mientras la app no pase la auditoria": revisarlo si el audit ya esta aprobado.
+
+
+## 2026-11-30 (cont.) - TikTok programado por Muse + carpeta MUSE PUBLISH VERTICAL - SIN commit ni push todavia
+- Sustituye la decision anterior "solo reels, sale de inmediato": ahora Muse programa TikTok por su cuenta. Queda 'programado' con la misma hora que YouTube/Facebook y un reloj de 1 minuto (publicar_tiktok_vencidos) lo baja de Drive y lo publica a su hora. El archivo pasa a YA PUBLICADOS solo cuando TikTok sale (o no aplica).
+- Carpeta nueva MUSE PUBLISH VERTICAL (tipo 'vertical'): el video largo en vertical -> Facebook y TikTok (NO YouTube), regla de las 5 am del largo (si llega despues de las 5, sale en ese momento). Columna nueva muse_config.carpeta_vertical_id. La carpeta se crea sola en la siguiente revision; lo que ya tenga dentro al crearse queda 'omitido'.
+- Un envio que espero en la cola y ya quedo 'sin_confirmar' no se manda (evita duplicados).
+- Frontend: MusePublish.jsx muestra tres listas y las redes propias de cada tipo; npm run build hecho (static_dist actualizado).
+- Ojo: la duracion maxima del video en TikTok la dice creator_info de cada cuenta; si el vertical la supera, queda 'fallido' con el aviso.
+- Sin probar contra TikTok real. PENDIENTE: commit y push, variables TIKTOK_CLIENT_KEY/SECRET de produccion en Railway, conectar la cuenta en Muse y primera prueba en 'Solo yo'.

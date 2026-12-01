@@ -68,19 +68,21 @@ def _hora_local(cfg, utc_txt):
 
 
 def _filas_muse(db, cfg, uid):
-    """Muse Publish: cada red de cada video (YouTube y Facebook) como una fila del calendario, programada o ya publicada.
-    La hora es la de salida programada; si salio de inmediato, la de su ultima actualizacion."""
+    """Muse Publish: cada red de cada video (YouTube, Facebook y TikTok) como una fila del calendario, programada o ya publicada.
+    La hora es la de salida programada; si salio de inmediato, la de su ultima actualizacion.
+    TikTok tambien queda programado a esa hora (lo envia Muse); ya publicado o con problema, su hora es la de su ultima actualizacion."""
     filas = []
-    for v in db.run("SELECT id, grupo_id, archivo_id, archivo, titulo_yt, sale_para, actualizado, yt_estado, fb_estado FROM muse_videos WHERE usuario_id = %s", (uid,)):
+    for v in db.run("SELECT id, grupo_id, archivo_id, archivo, titulo_yt, sale_para, actualizado, yt_estado, fb_estado, tt_estado FROM muse_videos WHERE usuario_id = %s", (uid,)):
         cuando = v["sale_para"] or _hora_local(cfg, v["actualizado"])
         if not cuando:
             continue
-        for red, col in (("youtube", "yt_estado"), ("facebook", "fb_estado")):
+        for red, col in (("youtube", "yt_estado"), ("facebook", "fb_estado"), ("tiktok", "tt_estado")):
             estado = _estado(v[col])
             if estado is None:
                 continue
             filas.append({"id": "%s-%s" % (v["id"], red[:2]), "grupo_id": v["grupo_id"], "red": red, "historia": False, "imagen": False, "archivo_id": v["archivo_id"],
-                          "titulo": v["titulo_yt"] or _titulo(v["archivo"]), "cuando": cuando, "estado": estado})
+                          "titulo": v["titulo_yt"] or _titulo(v["archivo"]),
+                          "cuando": (_hora_local(cfg, v["actualizado"]) or cuando) if (red == "tiktok" and v[col] != "programado") else cuando, "estado": estado})
     return filas
 
 

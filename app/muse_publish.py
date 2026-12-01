@@ -1,8 +1,9 @@
-"""Muse Publish (solo administradores): vigila dos carpetas de Drive; el video largo sale en YouTube y los reels cortos en Facebook (Reel) y YouTube (Short).
+"""Muse Publish (solo administradores): vigila tres carpetas de Drive; el video largo sale en YouTube, su version vertical en Facebook y TikTok, y los reels cortos en Facebook (Reel), YouTube (Short) y TikTok.
 
 Flujo (cada 10 minutos):
-1. Lista las dos carpetas del Drive conectado. Cada video nuevo se registra UNA sola vez (muse_videos, UNIQUE por archivo):
+1. Lista las tres carpetas del Drive conectado. Cada video nuevo se registra UNA sola vez (muse_videos, UNIQUE por archivo):
    - MUSE PUBLISH: video largo horizontal (tipo 'largo') -> solo YouTube.
+   - MUSE PUBLISH VERTICAL: el mismo video largo en version vertical (tipo 'vertical') -> Facebook y TikTok, con la misma regla de las 5 am del largo. No va a YouTube (ahi sale el horizontal): esa red queda 'omitido' y cuenta como hecha.
    - MUSE REELS: noticias cortas verticales, una por video (tipo 'reel') -> Facebook (como Reel) y YouTube (como Short). Salen en 5 horarios fijos al dia (6, 10, 13, 17 y 20 h): cada reel toma la primera hora libre y se programa dentro de YouTube y Facebook.
    El video largo no va a Facebook: esa red queda 'omitido' y cuenta como hecha para pasar a YA PUBLICADOS.
 2. Gemini recibe el titulo del video (el nombre del archivo) y escribe el titulo/descripcion/etiquetas de YouTube y la descripcion
@@ -22,7 +23,12 @@ Flujo (cada 10 minutos):
    Programados y publicados se consultan juntos en el Calendario (calendario.py).
 
 Reglas del proyecto que se conservan: nunca se reintenta solo (un reintento podria duplicar el video); si no se sabe si la red lo
-recibio queda 'sin_confirmar'; un video se procesa de uno en uno. TikTok no entra en Muse.
+recibio queda 'sin_confirmar'; un video se procesa de uno en uno.
+TikTok (Direct Post oficial, cuenta conectada al grupo de Muse) entra en los reels y en el largo vertical. La API de TikTok no programa, asi que Muse lo hace
+por su cuenta: el reel queda 'programado' en TikTok con la misma hora que YouTube y Facebook (6, 10, 13, 17, 20 h) y un reloj de 1 minuto
+(publicar_tiktok_vencidos) lo baja de Drive y lo publica cuando llega su hora, con la privacidad de muse_config.tt_privacidad (arranca en
+'privado' para las pruebas). Mientras TikTok este pendiente el archivo NO se mueve; pasa a YA PUBLICADOS cuando TikTok lo publica.
+Si TikTok falla, el reel queda 'parcial' y se reintenta a mano con su boton (sale ya); la hora de YouTube y Facebook no se toca.
 Cada administrador tiene su propio grupo interno (grupos.interno = 1, oculto en las listas) con sus cuentas de Drive, Facebook y YouTube.
 """
 import json
@@ -38,7 +44,7 @@ from pathlib import Path
 import requests
 from flask import Blueprint, current_app, jsonify, request
 
-from . import ajustes, cifrado, drive, facebook_publicar as fbp, gemini, publicados, tiktok_publicar as tp, youtube, youtube_publicar as ytp
+from . import ajustes, cifrado, drive, facebook_publicar as fbp, gemini, publicados, tiktok_oficial as tto, tiktok_publicar as tp, youtube, youtube_publicar as ytp
 from .auth import admin_requerido, current_user
 from .db import ahora, nuevo_id
 
@@ -47,8 +53,11 @@ bp = Blueprint("muse", __name__)
 NOMBRE_GRUPO = "MUSE PUBLISH"
 NOMBRE_CARPETA = "MUSE PUBLISH"                 # video largo horizontal -> YouTube
 NOMBRE_CARPETA_REELS = "MUSE REELS"             # reels cortos verticales, una noticia por video -> Facebook
-REDES_DE = {"largo": ("yt",), "reel": ("fb", "yt")}  # redes de cada tipo: largo -> YouTube; reel -> Facebook (Reel) y YouTube (Short)
-REDES_GRUPO = ["facebook", "youtube", "drive"]      # TikTok no entra
+NOMBRE_CARPETA_VERTICAL = "MUSE PUBLISH VERTICAL"   # el mismo video largo, en version vertical -> Facebook y TikTok (regla de las 5 am)
+REDES_DE = {"largo": ("yt",), "reel": ("fb", "yt", "tt"), "vertical": ("fb", "tt")}  # redes de cada tipo: largo -> YouTube; reel -> Facebook (Reel), YouTube (Short) y TikTok; vertical -> Facebook y TikTok
+REDES_GRUPO = ["facebook", "youtube", "drive"]      # TikTok oficial no usa grupos.redes: su cuenta vive en tiktok_oficial_cuentas
+PRIVACIDADES_TT = ("privado", "amigos", "publico")  # valores de muse_config.tt_privacidad (mismos nombres que tiktok_oficial.PRIVACIDAD)
+TEXTO_PRIVACIDAD_TT = {"privado": "solo tú lo ves", "amigos": "solo amigos", "publico": "público"}
 HORAS_REELS = (6, 10, 13, 17, 20)   # horarios fijos de los reels/shorts (hora local de APP_TZ)
 MARGEN_REEL_MIN = 15             # un horario solo se usa si faltan al menos 15 min (da tiempo de subir y de programar)
 HORA_APERTURA = 5                # antes de las 5:00 am (hora local) el video espera hasta las 5:00
@@ -121,7 +130,8 @@ def _horas_ocupadas(db, cfg, excluir_id):
     """Horarios que otros reels ya tienen programados o publicados."""
     ocupados = set()
     filas = db.run("SELECT sale_para FROM muse_videos WHERE tipo = 'reel' AND id <> %s AND sale_para IS NOT NULL AND "
-                   "(yt_estado IN ('programado', 'publicado', 'subiendo', 'sin_confirmar') OR fb_estado IN ('programado', 'publicado', 'subiendo', 'sin_confirmar'))",
+                   "(yt_estado IN ('programado', 'publicado', 'subiendo', 'sin_confirmar') OR fb_estado IN ('programado', 'publicado', 'subiendo', 'sin_confirmar') "
+                   "OR tt_estado IN ('programado', 'publicado', 'subiendo', 'sin_confirmar'))",
                    (excluir_id,))
     for f in filas:
         try:
@@ -279,8 +289,8 @@ def _tomar(db, vid_id, desde):
 
 def _cerrar(db, vid_id):
     """Estado general del video segun el de sus redes."""
-    v = db.uno("SELECT yt_estado, fb_estado FROM muse_videos WHERE id = %s", (vid_id,))
-    redes = [v["yt_estado"], v["fb_estado"]]
+    v = db.uno("SELECT yt_estado, fb_estado, tt_estado FROM muse_videos WHERE id = %s", (vid_id,))
+    redes = [v["yt_estado"], v["fb_estado"], v["tt_estado"]]
     activas = [e for e in redes if e != "omitido"]
     if activas and all(e in BUENOS for e in activas):
         estado = "listo"
@@ -477,6 +487,127 @@ def _publicar_facebook(app, v, ruta, salida_utc):
         _set(db, vid_id, fb_estado="fallido", fb_mensaje=("Error: %s" % exc)[:300])
 
 
+# ---------------------------------------------------------------- TikTok (Direct Post oficial: reels y largo vertical)
+def _programar_tiktok(app, v, salida_utc):
+    """TikTok no programa por su API: Muse guarda el reel como 'programado' y lo envia el mismo a su hora
+    (publicar_tiktok_vencidos, cada minuto). Hasta entonces el archivo se queda en su carpeta de Drive."""
+    db, cfg = app.config["DB"], app.config["DK"]
+    if not tto.cuenta_de_grupo(v["grupo_id"], v["usuario_id"]):
+        _set(db, v["id"], tt_estado="omitido", tt_mensaje="TikTok no está conectado.")
+        return
+    _set(db, v["id"], tt_estado="programado", tt_mensaje="Programado: Muse lo enviará a TikTok el %s." % _txt_local(cfg, salida_utc))
+
+
+def _publicar_tiktok(app, v, ruta):
+    """Publica YA el reel en la cuenta de TikTok conectada al grupo de Muse, con la privacidad que el administrador dejo
+    elegida (arranca en 'privado'). Lo llama publicar_tiktok_vencidos cuando llega la hora del reel, o un reintento. Nunca se reintenta solo."""
+    db = app.config["DB"]
+    vid_id = v["id"]
+    cuenta = tto.cuenta_de_grupo(v["grupo_id"], v["usuario_id"])
+    if not cuenta:
+        _set(db, vid_id, tt_estado="omitido", tt_mensaje="TikTok no está conectado.")
+        return
+    m = db.uno("SELECT tt_privacidad FROM muse_config WHERE usuario_id = %s", (v["usuario_id"],))
+    privacidad = (m or {}).get("tt_privacidad") or "privado"
+    if privacidad not in PRIVACIDADES_TT:
+        privacidad = "privado"
+    titulo = _texto_facebook(v["titulo_yt"] or _titulo_base(v["archivo"]), v["descripcion_fb"])     # titular + texto + hashtags
+    try:
+        ajustes = tto._ajustes({"privacidad": privacidad, "descripcion": titulo, "comentarios": True, "duo": True, "stitch": True})
+        total = Path(ruta).stat().st_size
+        mime = {".mov": "video/quicktime", ".webm": "video/webm"}.get(Path(ruta).suffix.lower(), "video/mp4")
+        with open(ruta, "rb") as fh:
+            def leer(ini, fin):
+                fh.seek(ini)
+                return fh.read(fin - ini)
+            publish_id, _mensaje = tto.publicar_video(cuenta, total, leer, mime, ajustes, duracion_seg=v["duracion_seg"])
+        _set(db, vid_id, tt_estado="publicado", tt_publish_id=publish_id,
+             tt_mensaje="Enviado a TikTok (%s). TikTok puede tardar unos minutos en procesarlo." % TEXTO_PRIVACIDAD_TT[privacidad])
+        publicados.marcar(db, v["grupo_id"], v["archivo_id"], "tiktok")
+    except tto.TikTokError as exc:
+        msg = "Hay que volver a conectar TikTok: pulsa Reconectar." if exc.reautorizar else str(exc)
+        if exc.estado == 400 and "privacidad" in msg:
+            msg += " Cámbiala en «Quién ve los videos en TikTok»."
+        _set(db, vid_id, tt_estado="fallido", tt_mensaje=msg[:300])
+    except Exception as exc:  # noqa: BLE001
+        _set(db, vid_id, tt_estado="fallido", tt_mensaje=("Error: %s" % exc)[:300])
+
+
+def _enviar_tiktok_programado(app, vid_id):
+    """Llego la hora de un reel con TikTok 'programado': baja el video de Drive, lo publica y, si todo salio, lo manda a YA PUBLICADOS."""
+    db = app.config["DB"]
+    with app.app_context():
+        v = db.uno("SELECT * FROM muse_videos WHERE id = %s", (vid_id,))
+        if not v:
+            return
+        # Pudo esperar turno en la cola: solo se envia si sigue 'subiendo'. Si ya se marco 'sin_confirmar', enviarlo podria duplicar un reintento.
+        if not db.run("UPDATE muse_videos SET actualizado = %s WHERE id = %s AND tt_estado = 'subiendo' RETURNING id", (ahora(), vid_id)):
+            return
+        tmp = None
+        try:
+            tmp = tempfile.mkdtemp(prefix="dk_muse_")
+            try:
+                ruta, _n = tp._bajar(app, v["grupo_id"], v["archivo_id"], tmp)
+            except (tp.BPError, drive.DriveError) as exc:
+                texto = str(exc) if isinstance(exc, tp.BPError) else exc.mensaje
+                _set(db, vid_id, tt_estado="fallido", tt_mensaje=texto[:300])
+                return
+            _publicar_tiktok(app, v, ruta)
+        finally:
+            if tmp:
+                shutil.rmtree(tmp, ignore_errors=True)
+            _cerrar(db, vid_id)
+            if (db.uno("SELECT tt_estado FROM muse_videos WHERE id = %s", (vid_id,)) or {}).get("tt_estado") in ("publicado", "omitido"):
+                try:
+                    publicados.intentar_mover(app, v["grupo_id"], v["archivo_id"])      # ya salio en TikTok: a YA PUBLICADOS
+                except Exception as exc:  # noqa: BLE001
+                    print("[muse] no pude mover a YA PUBLICADOS: %s" % exc)
+
+
+def _hilo_tiktok(app, vid_id):
+    with _COLA:
+        try:
+            _enviar_tiktok_programado(app, vid_id)
+        except Exception as exc:  # noqa: BLE001
+            print("[muse] error enviando a TikTok %s: %s" % (vid_id, exc))
+            try:
+                _set(app.config["DB"], vid_id, tt_estado="fallido", tt_mensaje=("Error: %s" % exc)[:300])
+                _cerrar(app.config["DB"], vid_id)
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def _lanzar_tiktok(app, vid_id):
+    threading.Thread(target=_hilo_tiktok, args=(app, vid_id), daemon=True).start()
+
+
+def publicar_tiktok_vencidos(app):
+    """Reels con TikTok 'programado' cuya hora ya llego: los envia a TikTok (uno a la vez, en segundo plano). Devuelve cuantos lanzo.
+    Se toma cada reel de forma atomica ('programado' -> 'subiendo'), asi dos vueltas del reloj nunca lo publican dos veces.
+    Un envio que quedo 'subiendo' sin avance (la app se reinicio) pasa a 'sin_confirmar': nunca se reintenta solo."""
+    db, cfg = app.config["DB"], app.config["DK"]
+    corte = (datetime.now(timezone.utc) - timedelta(minutes=INTERRUMPIDO_MIN)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for r in db.run("SELECT id FROM muse_videos WHERE tt_estado = 'subiendo' AND estado <> 'procesando' AND actualizado < %s", (corte,)):
+        db.run("UPDATE muse_videos SET tt_estado = 'sin_confirmar', tt_mensaje = %s WHERE id = %s AND tt_estado = 'subiendo'",
+               ("Se interrumpió al enviar. Revisa TikTok antes de reintentar (podría haberse publicado).", r["id"]))
+        _cerrar(db, r["id"])
+    ahora_local = tp._now(cfg)
+    lanzados = 0
+    for f in db.run("SELECT id, sale_para FROM muse_videos WHERE tt_estado = 'programado' AND sale_para IS NOT NULL ORDER BY sale_para"):
+        try:
+            t = tp._parse_cuando(cfg, f["sale_para"])
+        except ValueError:
+            continue
+        if ahora_local < t:
+            continue
+        tomado = db.run("UPDATE muse_videos SET tt_estado = 'subiendo', tt_mensaje = %s, actualizado = %s WHERE id = %s AND tt_estado = 'programado' RETURNING id",
+                        ("Enviando a TikTok...", ahora(), f["id"]))
+        if tomado:
+            _lanzar_tiktok(app, f["id"])
+            lanzados += 1
+    return lanzados
+
+
 # ---------------------------------------------------------------- un video, de punta a punta
 def _procesar(app, vid_id, redes=None):
     """Textos (Gemini) -> hora de salida -> baja el video UNA vez -> lo sube a cada red pedida. Ya viene 'procesando' (_tomar)."""
@@ -488,14 +619,21 @@ def _procesar(app, vid_id, redes=None):
         permitidas = REDES_DE.get(v["tipo"], REDES_DE["largo"])          # a cada video solo le toca una red
         redes = [r for r in (redes or permitidas) if r in permitidas]
         # la red que no le toca cuenta como hecha: asi el video pasa a YA PUBLICADOS en cuanto sale en la suya
-        if v["tipo"] != "reel":
+        if v["tipo"] == "largo":
             publicados.marcar(db, v["grupo_id"], v["archivo_id"], "facebook")
+        elif v["tipo"] == "vertical":               # el vertical no va a YouTube (ahi sale su version horizontal)
+            publicados.marcar(db, v["grupo_id"], v["archivo_id"], "youtube")
         if not redes:
             _cerrar(db, vid_id)
             return
         # la regla de las 5 am se aplica cada vez que se procesa (tambien en un reintento); los reels ademas se separan entre si
-        salida = _salida_reel(db, cfg, v) if v["tipo"] == "reel" else calcular_salida(cfg)      # reels: primer horario libre; largos: regla de las 5 am
-        cambios = {"sale_para": tp._iso(salida) if salida else None}
+        if list(redes) == ["tt"]:
+            salida, cambios = None, {}      # reintento solo de TikTok: YouTube y Facebook ya estan programados a su hora, no se toca
+        else:
+            salida = _salida_reel(db, cfg, v) if v["tipo"] == "reel" else calcular_salida(cfg)      # reels: primer horario libre; largos: regla de las 5 am
+            cambios = {"sale_para": tp._iso(salida) if salida else None}
+            if not salida and v["tt_estado"] == "programado":
+                cambios = {}                # un reintento sin hora no debe borrar la hora a la que TikTok sigue esperando
         if not v["titulo_yt"]:                                    # primera vez: textos. En un reintento se conservan.
             textos, con_gemini, nota = generar_textos(db, v["usuario_id"], v["archivo"], v["tipo"])
             cambios.update(titulo_yt=textos["yt_titulo"], descripcion_yt=textos["yt_descripcion"], tags_yt=",".join(textos["yt_tags"]),
@@ -503,7 +641,7 @@ def _procesar(app, vid_id, redes=None):
         _set(db, vid_id, **cambios)
         v = db.uno("SELECT * FROM muse_videos WHERE id = %s", (vid_id,))
         salida_utc = _a_utc(cfg, salida) if salida else None
-        marcas = {"yt": "yt_estado", "fb": "fb_estado"}
+        marcas = {"yt": "yt_estado", "fb": "fb_estado", "tt": "tt_estado"}
         for r in redes:
             _set(db, vid_id, **{marcas[r]: "subiendo"})
         tmp = None
@@ -520,14 +658,21 @@ def _procesar(app, vid_id, redes=None):
                 _publicar_youtube(app, v, ruta, salida_utc)
             if "fb" in redes:
                 _publicar_facebook(app, v, ruta, salida_utc)
+            if "tt" in redes:
+                if salida_utc and salida_utc.timestamp() > time.time() + 60:
+                    _programar_tiktok(app, v, salida_utc)       # sale a su hora, lo envia Muse (publicar_tiktok_vencidos)
+                else:
+                    _publicar_tiktok(app, v, ruta)              # reintento o sin hora futura: sale ya
         finally:
             if tmp:
                 shutil.rmtree(tmp, ignore_errors=True)
             _cerrar(db, vid_id)
-            try:
-                publicados.intentar_mover(app, v["grupo_id"], v["archivo_id"])
-            except Exception as exc:  # noqa: BLE001
-                print("[muse] no pude mover a YA PUBLICADOS: %s" % exc)
+            # el archivo se queda en su carpeta mientras TikTok este programado, subiendo o fallido: pasa a YA PUBLICADOS cuando TikTok sale
+            if (db.uno("SELECT tt_estado FROM muse_videos WHERE id = %s", (vid_id,)) or {}).get("tt_estado") in ("publicado", "omitido"):
+                try:
+                    publicados.intentar_mover(app, v["grupo_id"], v["archivo_id"])
+                except Exception as exc:  # noqa: BLE001
+                    print("[muse] no pude mover a YA PUBLICADOS: %s" % exc)
 
 
 def _hilo(app, vid_id, redes):
@@ -569,28 +714,32 @@ def _quieto(f):
 
 
 def _registrar(db, m, f, tipo="largo", omitido=False):
-    """Inserta el video si es nuevo. Devuelve su id, o None si ya estaba. tipo: 'largo' (YouTube) o 'reel' (Facebook)."""
+    """Inserta el video si es nuevo. Devuelve su id, o None si ya estaba. tipo: 'largo' (YouTube), 'reel' (Facebook, YouTube y TikTok) o 'vertical' (Facebook y TikTok)."""
     ahora_ = ahora()
     vid_id = nuevo_id()
     estado = "omitido" if omitido else "detectado"
-    yt = "pendiente" if not omitido else "omitido"
-    fb = "pendiente" if (tipo == "reel" and not omitido) else "omitido"
-    yt_msg = None
-    fb_msg = "El video largo va solo a YouTube." if tipo != "reel" else None
+    de_este_tipo = REDES_DE.get(tipo, REDES_DE["largo"])
+
+    def estado_red(r):          # cada tipo solo sale en sus redes; en las demas queda 'omitido'
+        return "pendiente" if (r in de_este_tipo and not omitido) else "omitido"
+    yt, fb, tt = estado_red("yt"), estado_red("fb"), estado_red("tt")
+    yt_msg = "El vertical va a Facebook y TikTok; en YouTube sale su version horizontal." if tipo == "vertical" else None
+    fb_msg = "El video largo va solo a YouTube." if tipo == "largo" else None
+    tt_msg = fb_msg
     filas = db.run(
         "INSERT INTO muse_videos (id, usuario_id, grupo_id, archivo_id, archivo, tamano, duracion_seg, tipo, estado, mensaje, yt_estado, yt_mensaje, "
-        "fb_estado, fb_mensaje, detectado, actualizado) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (grupo_id, archivo_id) DO NOTHING RETURNING id",
+        "fb_estado, fb_mensaje, tt_estado, tt_mensaje, detectado, actualizado) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (grupo_id, archivo_id) DO NOTHING RETURNING id",
         (vid_id, m["usuario_id"], m["grupo_id"], f["id"], f.get("name") or "video", int(f["size"]) if f.get("size") else None, _duracion(f), tipo, estado,
          "Ya estaba en la carpeta al activar Muse: no se publica sola. Usa «Publicar» si la quieres." if omitido else "Detectado en la carpeta.",
-         yt, yt_msg, fb, fb_msg, ahora_, ahora_))
+         yt, yt_msg, fb, fb_msg, tt, tt_msg, ahora_, ahora_))
     return vid_id if filas else None
 
 
 def _videos_de_la_carpeta(m, tipo="largo"):
-    """Videos de una de las dos carpetas: 'largo' (MUSE PUBLISH) o 'reel' (MUSE REELS)."""
+    """Videos de una de las tres carpetas: 'largo' (MUSE PUBLISH), 'reel' (MUSE REELS) o 'vertical' (MUSE PUBLISH VERTICAL)."""
     c = _db().uno("SELECT * FROM drive_cuentas WHERE grupo_id = %s", (m["grupo_id"],))
-    carpeta = m["carpeta_reels_id"] if tipo == "reel" else m["carpeta_id"]
+    carpeta = {"reel": m["carpeta_reels_id"], "vertical": m["carpeta_vertical_id"]}.get(tipo, m["carpeta_id"])
     if not c or not carpeta:
         return []
     return [f for f in drive._hijos(c, carpeta) if _es_video(f)]
@@ -605,11 +754,11 @@ def revisar(app, usuario_id):
         if not m or not m["activo"]:
             return 0
         try:
-            if not m["carpeta_reels_id"]:
-                # Muse ya estaba encendido cuando se agrego MUSE REELS: se crea y lo que ya tenga dentro queda 'omitido' (no se publica solo)
+            if not m["carpeta_reels_id"] or not m["carpeta_vertical_id"]:
+                # Muse ya estaba encendido cuando se agrego una carpeta: se crea y lo que ya tenga dentro queda 'omitido' (no se publica solo)
                 _asegurar_carpeta(m)
                 m = db.uno("SELECT * FROM muse_config WHERE usuario_id = %s", (usuario_id,))
-            for tipo in ("largo", "reel"):
+            for tipo in ("largo", "reel", "vertical"):
                 for f in _videos_de_la_carpeta(m, tipo):
                     if not (f.get("size") and int(f["size"]) > 0) or not _quieto(f):
                         continue
@@ -635,7 +784,7 @@ def _recuperar_interrumpidos(app):
     db = app.config["DB"]
     corte = (datetime.now(timezone.utc) - timedelta(minutes=INTERRUMPIDO_MIN)).strftime("%Y-%m-%dT%H:%M:%SZ")
     for r in db.run("SELECT id FROM muse_videos WHERE estado = 'procesando' AND actualizado < %s", (corte,)):
-        for pref, nombre in (("yt", "YouTube"), ("fb", "Facebook")):
+        for pref, nombre in (("yt", "YouTube"), ("fb", "Facebook"), ("tt", "TikTok")):
             db.run("UPDATE muse_videos SET %s_estado = 'sin_confirmar', %s_mensaje = %%s WHERE id = %%s AND %s_estado = 'subiendo'" % (pref, pref, pref),
                    ("Se interrumpió al subir. Revisa %s antes de reintentar (podría haberse publicado)." % nombre, r["id"]))
         _cerrar(db, r["id"])
@@ -649,6 +798,10 @@ def tick(app):
         promover_vencidos(db, app.config["DK"])
     except Exception as exc:  # noqa: BLE001
         print("[muse] no pude pasar lo programado a publicado: %s" % exc)
+    try:
+        publicar_tiktok_vencidos(app)
+    except Exception as exc:  # noqa: BLE001
+        print("[muse] no pude enviar lo programado a TikTok: %s" % exc)
     for m in db.run("SELECT usuario_id FROM muse_config WHERE activo = 1"):
         try:
             revisar(app, m["usuario_id"])
@@ -668,6 +821,16 @@ def iniciar(app):
             time.sleep(REVISION_SEG)
     threading.Thread(target=bucle, daemon=True).start()
 
+    def bucle_tiktok():                      # TikTok no programa: Muse lo envia a su hora, por eso este reloj corre cada minuto
+        time.sleep(45)
+        while True:
+            try:
+                publicar_tiktok_vencidos(app)
+            except Exception as exc:  # noqa: BLE001
+                print("[muse] error enviando a TikTok: %s" % exc)
+            time.sleep(60)
+    threading.Thread(target=bucle_tiktok, daemon=True).start()
+
 
 # ---------------------------------------------------------------- rutas (solo admin)
 def _config(usuario_id):
@@ -679,7 +842,8 @@ def _video_publico(v):
             "tamano": v["tamano"], "tipo": v["tipo"], "titulo": v["titulo_yt"], "con_gemini": bool(v["con_gemini"]), "sale_para": v["sale_para"],
             "detectado": v["detectado"],
             "youtube": {"estado": v["yt_estado"], "mensaje": v["yt_mensaje"], "url": v["yt_url"]},
-            "facebook": {"estado": v["fb_estado"], "mensaje": v["fb_mensaje"], "url": v["fb_url"], "formato": v["fb_formato"]}}
+            "facebook": {"estado": v["fb_estado"], "mensaje": v["fb_mensaje"], "url": v["fb_url"], "formato": v["fb_formato"]},
+            "tiktok": {"estado": v["tt_estado"], "mensaje": v["tt_mensaje"], "url": None}}
 
 
 def _estado(usuario_id):
@@ -690,29 +854,33 @@ def _estado(usuario_id):
     d = db.uno("SELECT * FROM drive_cuentas WHERE grupo_id = %s", (m["grupo_id"],))
     y = db.uno("SELECT * FROM youtube_cuentas WHERE grupo_id = %s", (m["grupo_id"],))
     f = db.uno("SELECT * FROM facebook_cuentas WHERE grupo_id = %s", (m["grupo_id"],))
+    t = db.uno("SELECT nombre FROM tiktok_oficial_cuentas WHERE grupo_id = %s AND usuario_id = %s", (m["grupo_id"], usuario_id))
     promover_vencidos(db, _cfg(), usuario_id)
     # Un video que ya salio en todas sus redes (nada programado) se oculta: queda en el Calendario. Lo programado y lo que pide revision se queda.
-    ya_salio = "estado = 'listo' AND yt_estado <> 'programado' AND fb_estado <> 'programado'"
+    ya_salio = "estado = 'listo' AND yt_estado <> 'programado' AND fb_estado <> 'programado' AND tt_estado <> 'programado'"
     videos = db.run("SELECT * FROM muse_videos WHERE usuario_id = %s AND NOT (" + ya_salio + ") ORDER BY detectado DESC, id LIMIT %s", (usuario_id, MAX_VIDEOS_VISTOS))
     ya = db.uno("SELECT COUNT(*) AS n FROM muse_videos WHERE usuario_id = %s AND " + ya_salio, (usuario_id,))["n"]
     return {
         "preparado": True, "grupo_id": m["grupo_id"], "activo": bool(m["activo"]), "ya_publicados": ya, "ultima_revision": m["ultima_revision"], "ultimo_error": m["ultimo_error"],
         "carpeta": {"id": m["carpeta_id"], "nombre": NOMBRE_CARPETA, "enlace": "https://drive.google.com/drive/folders/%s" % m["carpeta_id"]} if m["carpeta_id"] else None,
         "carpeta_reels": {"id": m["carpeta_reels_id"], "nombre": NOMBRE_CARPETA_REELS, "enlace": "https://drive.google.com/drive/folders/%s" % m["carpeta_reels_id"]} if m["carpeta_reels_id"] else None,
+        "carpeta_vertical": {"id": m["carpeta_vertical_id"], "nombre": NOMBRE_CARPETA_VERTICAL, "enlace": "https://drive.google.com/drive/folders/%s" % m["carpeta_vertical_id"]} if m["carpeta_vertical_id"] else None,
         "cuentas": {
             "drive": {"conectado": bool(d), "email": d["email"] if d else None, "estado": d["estado"] if d else None},
             "youtube": {"conectado": bool(y), "nombre": y["titulo"] if y else None, "estado": y["estado"] if y else None},
             "facebook": {"conectado": bool(f), "nombre": f["nombre"] if f else None, "estado": f["estado"] if f else None},
+            "tiktok": {"conectado": bool(t), "nombre": t["nombre"] if t else None, "estado": "conectado" if t else None},
         },
         "gemini": ajustes.estado_gemini(usuario_id),
+        "tiktok": {"privacidad": m["tt_privacidad"] or "privado", "configurado": all(tto._cliente())},
         "reglas": {"cada_min": REVISION_SEG // 60, "hora_apertura": HORA_APERTURA, "horas_reels": list(HORAS_REELS), "zona": _cfg().get("APP_TZ") or "America/Ciudad_Juarez"},
         "videos": [_video_publico(v) for v in videos],
     }
 
 
 def _asegurar_carpeta(m):
-    """Crea (o encuentra) MUSE PUBLISH (video largo) y MUSE REELS (reels cortos) dentro de DEDIKA APP si el Drive ya esta conectado.
-    Devuelve el id de MUSE PUBLISH, o None si falta. Si MUSE REELS es nueva, lo que ya tenga dentro queda 'omitido' (no se publica solo)."""
+    """Crea (o encuentra) MUSE PUBLISH (video largo), MUSE REELS (reels cortos) y MUSE PUBLISH VERTICAL (el largo en vertical) dentro de DEDIKA APP
+    si el Drive ya esta conectado. Devuelve el id de MUSE PUBLISH, o None si falta. Si una carpeta es nueva para Muse, lo que ya tenga dentro queda 'omitido' (no se publica solo)."""
     c = _db().uno("SELECT * FROM drive_cuentas WHERE grupo_id = %s", (m["grupo_id"],))
     cid = m["carpeta_id"]
     if not c:
@@ -726,6 +894,12 @@ def _asegurar_carpeta(m):
         for f in drive._hijos(c, rid):
             if _es_video(f):
                 _registrar(_db(), m, f, "reel", omitido=True)
+    if not m["carpeta_vertical_id"]:
+        vid = drive._buscar_o_crear(drive._token(c), NOMBRE_CARPETA_VERTICAL, c["root_id"])
+        _db().run("UPDATE muse_config SET carpeta_vertical_id = %s WHERE usuario_id = %s", (vid, m["usuario_id"]))
+        for f in drive._hijos(c, vid):
+            if _es_video(f):
+                _registrar(_db(), m, f, "vertical", omitido=True)
     return cid
 
 
@@ -805,15 +979,29 @@ def publicar_o_reintentar(vid_id):
         return jsonify({"error": "Ese video no existe."}), 404
     datos = request.get_json(silent=True) or {}
     forzar = bool(datos.get("forzar"))
-    pedidas = [r for r in (datos.get("redes") or ["youtube", "facebook"]) if r in ("youtube", "facebook")]
+    pedidas = [r for r in (datos.get("redes") or ["youtube", "facebook", "tiktok"]) if r in ("youtube", "facebook", "tiktok")]
     permitidos = ("fallido", "omitido", "pendiente") + (("sin_confirmar",) if forzar else ())
     redes = []
-    for nombre, pref in (("youtube", "yt"), ("facebook", "fb")):
+    for nombre, pref in (("youtube", "yt"), ("facebook", "fb"), ("tiktok", "tt")):
         if nombre in pedidas and pref in REDES_DE.get(v["tipo"], REDES_DE["largo"]) and v[pref + "_estado"] in permitidos:
             redes.append(pref)
     if not redes:
-        return jsonify({"error": "No hay nada que reintentar en este video (o hay que confirmar primero en Facebook/YouTube que no salió)."}), 409
+        return jsonify({"error": "No hay nada que reintentar en este video (o hay que confirmar primero en Facebook/YouTube/TikTok que no salió)."}), 409
     if not _tomar(db, vid_id, ("listo", "parcial", "fallido", "omitido")):
         return jsonify({"error": "Este video se está procesando ahora."}), 409
     _lanzar(current_app._get_current_object(), vid_id, redes)
+    return jsonify(_estado(u["id"]))
+
+
+@bp.post("/api/muse/tiktok/privacidad")
+@_solo_admin
+def tiktok_privacidad():
+    """Quien puede ver los reels que Muse publica en TikTok. Arranca en 'privado' (pruebas); 'publico' solo funciona si TikTok lo permite a la cuenta."""
+    u = current_user()
+    if not _config(u["id"]):
+        return jsonify({"error": "Primero prepara Muse Publish."}), 409
+    p = str((request.get_json(silent=True) or {}).get("privacidad") or "")
+    if p not in PRIVACIDADES_TT:
+        return jsonify({"error": "Elige quién puede ver los reels: solo yo, amigos o público."}), 400
+    _db().run("UPDATE muse_config SET tt_privacidad = %s WHERE usuario_id = %s", (p, u["id"]))
     return jsonify(_estado(u["id"]))
