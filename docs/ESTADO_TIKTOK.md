@@ -283,3 +283,36 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Frontend: MusePublish.jsx muestra tres listas y las redes propias de cada tipo; npm run build hecho (static_dist actualizado).
 - Ojo: la duracion maxima del video en TikTok la dice creator_info de cada cuenta; si el vertical la supera, queda 'fallido' con el aviso.
 - Sin probar contra TikTok real. PENDIENTE: commit y push, variables TIKTOK_CLIENT_KEY/SECRET de produccion en Railway, conectar la cuenta en Muse y primera prueba en 'Solo yo'.
+
+
+## 2026-12-01 - Backend de Agentes (llaves, Bearer, permisos, actividad) - SIN commit ni push todavia
+- Archivos: app/agentes.py (nuevo), tablas agentes_llaves y agentes_actividad en app/db.py, PREFIJO_AGENTE en app/auth.py (el guardia deja pasar /api/agente/ sin cookie ni Origin; /api/agentes con "s" sigue pidiendo sesion), blueprint en app/__init__.py, tests/test_agentes.py (24 pruebas OK).
+- Gestion (con la sesion de la persona): GET/POST /api/agentes, PATCH /api/agentes/<id> (nombre, grupos, permisos), POST /api/agentes/<id>/rotar, DELETE /api/agentes/<id> (revoca; la actividad queda), GET /api/agentes/actividad?agente=&limite=.
+- API del agente (Authorization: Bearer dk_ag_...): GET /api/agente/v1/yo y GET /api/agente/v1/grupos/<grupo_id>/publicaciones (permiso "leer"). Decorador agente_requerido(permiso) para las rutas que vengan.
+- Seguridad: la llave se muestra una sola vez; en la base solo huella sha256 + ultimos 4. La llave deja de servir si se revoca, vence, se rota, bloquean al dueno o lo sacan de la lista de acceso. Grupo no permitido, ajeno o inexistente = el mismo 403. Limites en memoria: 20 llaves malas por IP/15 min (429) y 120 llamadas por llave/minuto. El grupo interno de Muse nunca se ofrece. Maximo 10 agentes activos por persona; vigencia opcional 1-365 dias.
+- Permisos del catalogo: leer, crear, programar, mover, estadisticas, publicar_tiktok, publicar_youtube, publicar_facebook (este solo para admin = paginas propias). Solo "leer" tiene acciones hoy; el resto aparece con disponible=false.
+- DECISION mia (cambiable en una linea, SOLO_ADMIN en agentes.py): publicar_facebook limitado a cuentas admin.
+- PENDIENTE: (1) acciones reales: crear/programar/mover, estadisticas, publicar en YouTube y en TikTok; (2) TikTok con agente: verificar la documentacion vigente de Direct Post ANTES del codigo (privacidad sin valor preseleccionado, comentarios/duo/stitch apagados, consentimiento puesto por la persona); (3) conectar la pantalla Agentes.jsx (hoy con datos de ejemplo) a estas rutas; (4) flujo de configuracion amigable (lo siguiente que pidio el dueno); (5) commit y push a paginas y origin.
+- Asistente de configuracion (02/12, solo local, src/pages/Agentes.jsx): pasos Nombre y grupos -> Que puede hacer -> una pantalla por red con permiso (Facebook: tope diario; YouTube: privacidad y tope; TikTok: privacidad sin valor preseleccionado, comentarios/duo/stitch apagados, tope, consentimiento) -> Resumen y crear. Genera `config` con la misma forma que valida app/agentes.py (_limpiar_config). Sigue con datos de prueba: aun NO llama a /api/agentes.
+
+
+## Gemini de Dedika (02/12/2026)
+- Módulo `app/gemini_dedika.py`: escribe la descripción de un video con la llave DE LA EMPRESA (`GEMINI_DEDIKA_KEY`, solo en Railway). Solo texto: manda el nombre del video y el estilo (tono, idioma, longitud, hashtags, emojis, extra); Gemini no ve el video.
+- Rutas (sesión de usuario): `GET /api/gemini-dedika/estado` (cupo del día) y `POST /api/gemini-dedika/descripcion` (`{titulo, estilo}`).
+- Topes: por persona y día según el plan (`agentes.TOPE_PLAN`: free 1, pro 3, max 10; `PLAN_ACTUAL="max"` es temporal) y global por mes (`GEMINI_DEDIKA_TOPE_MES`, 20000). Si Gemini falla, el uso se devuelve. Tabla `gemini_dedika_uso`.
+- Estilo en el flujo (FlujoAgente.jsx, paso 4): ids de tono formal/cercano/divertido/inspirador/directo, idioma es/en/pt; la pantalla tiene «Probar el estilo» que llama a esta API.
+- Falta: el ejecutor diario del flujo que usará `gemini_dedika.generar(usuario_id, titulo, estilo)`.
+
+
+
+## Flujos del agente por la API (02/12/2026) - SIN commit
+- Permiso `flujos` (en `/yo` aparece en `puede_hacer` con sus 6 acciones, `limites` y `forma`: lo primero que lee el agente). Tabla `agentes_flujos` (datos JSON ya validado, `activo` 1/0). Revocar la llave pausa sus flujos.
+- Rutas (Bearer, permiso `flujos`), base `/api/agente/v1/flujos`: GET (lista + `cupo`), POST (crear), PATCH `/<id>` (lo que no se manda se conserva), POST `/<id>/pausar`, POST `/<id>/activar`, DELETE `/<id>`. Un agente solo ve y toca los suyos (404 si no son suyos).
+- Cuerpo: `nombre` (único por agente, sin importar mayúsculas), `horarios` (1 a MAX_HORARIOS_FLUJO, "HH:MM", sin repetir, se guardan ordenados), `carpeta` {grupo_id, id, ruta} (grupo permitido a la llave), `estilo` (fuente dedika|propia, tono, idioma, longitud, hashtags, emojis, extra; "propia" exige Gemini conectado), `redes` (solo las que la llave puede publicar; los horarios no pueden superar el `max_por_dia` de cada red).
+- Límite de flujos por agente según plan: `agentes.FLUJOS_PLAN` free 1 / pro 3 / max 10 (TEMPORAL, con `PLAN_ACTUAL="max"`; el dueño debe confirmar los números). Al llegar al tope, POST responde 403 con el `cupo`.
+- Pruebas: tests/test_agentes.py, clase PruebasFlujosAgente (9 pruebas); el archivo completo da 41 OK.
+- Falta: el ejecutor diario (hora -> 1 video de la carpeta -> Gemini -> publicar -> saltar si no hay video); conectar FlujoAgente.jsx a estas rutas; commit y push.
+
+## Agentes solo para el administrador (02/12/2026) - SIN commit
+- Mientras se conecta Stripe y se ajustan suscripciones, la pantalla Agentes se ve en produccion SOLO si la persona es admin (Inicio.jsx: verAgentes); en npm run dev se ve siempre. Si no corresponde, la vista vuelve a Inicio.
+- Backend: AGENTES_SOLO_ADMIN (app/config.py, por defecto true; en Railway se pone en false cuando el dueno abra la funcion). Guardia _solo_admin_en_pruebas en app/agentes.py: /api/agentes responde 403 a quien no sea admin. La API con llave (/api/agente/v1) no se toca: solo existen llaves creadas por un admin. Pruebas: PruebasAgentesSoloAdmin en tests/test_agentes.py.

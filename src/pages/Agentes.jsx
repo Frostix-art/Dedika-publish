@@ -1,0 +1,429 @@
+import { useMemo, useState } from 'react'
+import { Bot, Workflow, Check, Copy, KeyRound, Pause, Play, Plus, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
+import { Facebook, TikTok, YouTube } from '../components/Iconos.jsx'
+import { useDemoEstado } from '../demoDb.js'
+import FlujoAgente from './FlujoAgente.jsx'
+
+// Agentes (EN PRUEBAS, solo local): la persona conecta su propio agente de IA y le da acceso a sus grupos, a las skills,
+// plantillas y procesos de Dedika, y a los permisos que ella elija (ver, crear, programar, mover, publicar).
+// Esta versión es el diseño de prueba: empieza vacía (sin agentes ni actividad) y lo que hagas se guarda solo en la base local; todavía no existe la API de agentes.
+const TARJETA = 'rounded-2xl border border-edge bg-white p-6 shadow-[0_10px_30px_-14px_rgba(23,21,63,0.16)]'
+const BOTON = 'inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white transition hover:bg-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50'
+const BOTON_SUAVE = 'inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-edge bg-white px-4 text-sm font-semibold text-navy transition hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
+const CAMPO = 'mt-1.5 h-11 w-full rounded-xl border border-edge bg-white px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
+
+const PERMISOS = [
+  { id: 'leer', titulo: 'Ver estadísticas y calendario', nota: 'Solo lectura de los grupos que le des.' },
+  { id: 'crear', titulo: 'Crear y programar publicaciones', nota: 'Usa los videos de tu Drive (carpeta DEDIKA APP).' },
+  { id: 'mover', titulo: 'Mover, editar y cancelar programadas', nota: 'Cambia fechas y textos de lo que todavía no sale.' },
+  { id: 'youtube', titulo: 'Publicar en YouTube', nota: 'Con la cuenta de YouTube conectada a cada grupo.', red: 'youtube' },
+  { id: 'tiktok', titulo: 'Publicar en TikTok', nota: 'Por el sistema oficial de TikTok. Tú fijas sus reglas abajo.', red: 'tiktok' },
+  { id: 'facebook', titulo: 'Publicar en Facebook', nota: 'Modo desarrollador: solo con el token de tus propias páginas.', red: 'facebook' },
+]
+const PRIVACIDAD = [
+  { id: 'PUBLIC_TO_EVERYONE', texto: 'Todos' },
+  { id: 'FOLLOWER_OF_CREATOR', texto: 'Mis seguidores' },
+  { id: 'MUTUAL_FOLLOW_FRIENDS', texto: 'Amigos' },
+  { id: 'SELF_ONLY', texto: 'Solo yo' },
+]
+// De prueba: aquí irán las skills, plantillas y procesos reales de Dedika.
+const BIBLIOTECA = [
+  { id: 's1', tipo: 'Proceso', titulo: 'Cómo publicar en TikTok', nota: 'Reglas de Direct Post y qué decide siempre la persona.' },
+  { id: 's2', tipo: 'Proceso', titulo: 'Programar una semana de contenido', nota: 'Reparto por grupo, horas y redes sin chocar.' },
+  { id: 's3', tipo: 'Plantilla', titulo: 'Título y descripción para Reels y Shorts', nota: 'Estructura, longitud y etiquetas.' },
+  { id: 's4', tipo: 'Skill', titulo: 'Revisión semanal de estadísticas', nota: 'Qué mirar y cómo resumirlo.' },
+  { id: 's5', tipo: 'Skill', titulo: 'Mover programadas sin perder el orden', nota: 'Cambios de fecha con el calendario a la vista.' },
+]
+
+function Insignia({ red }) {
+  if (red === 'facebook') return <span className="text-[#1877f2]" title="Facebook"><Facebook size={16} /></span>
+  if (red === 'youtube') return <span className="text-[#ff0000]" title="YouTube"><YouTube size={16} /></span>
+  return <span className="flex h-4 w-4 items-center justify-center rounded-full bg-black text-white" title="TikTok"><TikTok size={10} /></span>
+}
+
+function generarToken() {
+  const b = new Uint8Array(24)
+  window.crypto.getRandomValues(b)
+  return 'dk_ag_' + Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+}
+
+// En http por IP de la red local el portapapeles moderno no está disponible: se usa el método clásico.
+async function copiar(texto) {
+  try { await navigator.clipboard.writeText(texto); return true } catch { /* sigue con el método clásico */ }
+  try {
+    const t = document.createElement('textarea')
+    t.value = texto; t.style.position = 'fixed'; t.style.opacity = '0'
+    document.body.appendChild(t); t.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(t)
+    return ok
+  } catch { return false }
+}
+
+function Interruptor({ marcado, onChange, titulo, nota, red, deshabilitado }) {
+  return (
+    <label className={`flex items-start gap-3 rounded-xl border border-edge p-3 ${deshabilitado ? 'opacity-50' : 'cursor-pointer hover:bg-canvas'}`}>
+      <input type="checkbox" checked={marcado} disabled={deshabilitado} onChange={(e) => onChange(e.target.checked)} className="mt-1 h-4 w-4 accent-[var(--color-brand)]" />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2 text-sm font-semibold text-navy">{red && <Insignia red={red} />}{titulo}</span>
+        <span className="mt-0.5 block text-xs text-slate">{nota}</span>
+      </span>
+    </label>
+  )
+}
+
+const NOMBRE_RED = { facebook: 'Facebook', youtube: 'YouTube', tiktok: 'TikTok' }
+// Topes por plan (de pago; se conectan al cobro después): free 1, pro 3, max de 3 a 10. Por ahora la prueba tiene el máximo.
+// Deben coincidir con app/agentes.py (TOPE_PLAN / PLAN_ACTUAL).
+const TOPE_PLAN = { free: 1, pro: 3, max: 10 }
+const PLAN_ACTUAL = 'max'
+const TOPE_DIA = { facebook: TOPE_PLAN[PLAN_ACTUAL], youtube: TOPE_PLAN[PLAN_ACTUAL], tiktok: TOPE_PLAN[PLAN_ACTUAL] }
+const PRIVACIDAD_YT = [{ id: 'private', texto: 'Privado' }, { id: 'unlisted', texto: 'No listado' }, { id: 'public', texto: 'Público' }]
+const TITULO_PASO = { basico: 'Nombre y grupos', permisos: 'Qué puede hacer', facebook: 'Reglas de Facebook', youtube: 'Reglas de YouTube', tiktok: 'Reglas de TikTok', skills: 'Skills y plantillas', resumen: 'Revisa y crea' }
+
+function CampoMaximo({ red, valor, onChange }) {
+  return (
+    <>
+      <label className="mt-4 block text-sm font-medium text-navy" htmlFor={`ag-max-${red}`}>Máximo de publicaciones por día en {NOMBRE_RED[red]}</label>
+      <input id={`ag-max-${red}`} type="number" min={1} max={TOPE_DIA[red]} value={valor} onChange={(e) => onChange(e.target.value)} className={`${CAMPO} sm:w-40`} />
+      <p className="mt-1 text-xs text-slate">De 1 a {TOPE_DIA[red]}. Es el tope de tu plan; tu agente no puede pasarse.</p>
+    </>
+  )
+}
+
+function FormularioNuevo({ grupos, ocupados = new Map(), onCrear, onCancelar }) {
+  const [paso, setPaso] = useState(0)
+  const [nombre, setNombre] = useState('')
+  const [gruposSel, setGruposSel] = useState([])
+  const [permisos, setPermisos] = useState(['leer'])
+  const [fb, setFb] = useState({ max: '3' })
+  const [yt, setYt] = useState({ privacidad: 'private', max: '3' })
+  const [tt, setTt] = useState({ privacidad: '', comentarios: false, duo: false, stitch: false, consentimiento: false, max: '3' })
+  const [skillsSel, setSkillsSel] = useState([])
+  const [error, setError] = useState(null)
+
+  const redes = ['facebook', 'youtube', 'tiktok'].filter((r) => permisos.includes(r))
+  const pasos = ['basico', 'permisos', ...redes, 'skills', 'resumen']
+  const actual = pasos[paso]
+  const ultimo = paso === pasos.length - 1
+  const alternar = (lista, set, id) => set(lista.includes(id) ? lista.filter((x) => x !== id) : [...lista, id])
+  const maximoValido = (red, v) => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= TOPE_DIA[red] }
+
+  function validar(que) {
+    if (que === 'basico') {
+      if (!nombre.trim()) return 'Ponle un nombre a tu agente.'
+      if (!gruposSel.length) return 'Elige al menos un grupo al que pueda entrar.'
+    }
+    if (que === 'permisos' && !permisos.length) return 'Elige al menos una cosa que pueda hacer.'
+    if (que === 'facebook' && !maximoValido('facebook', fb.max)) return `El máximo diario de Facebook va de 1 a ${TOPE_DIA.facebook}.`
+    if (que === 'youtube' && !maximoValido('youtube', yt.max)) return `El máximo diario de YouTube va de 1 a ${TOPE_DIA.youtube}.`
+    if (que === 'tiktok') {
+      if (!tt.privacidad) return 'Para TikTok elige quién puede ver sus videos.'
+      if (!maximoValido('tiktok', tt.max)) return `El máximo diario de TikTok va de 1 a ${TOPE_DIA.tiktok}.`
+      if (!tt.consentimiento) return 'Para TikTok debes aceptar el aviso de consentimiento.'
+    }
+    return null
+  }
+
+  function siguiente() {
+    const e = validar(actual)
+    if (e) return setError(e)
+    setError(null)
+    setPaso((p) => p + 1)
+  }
+  function atras() { setError(null); setPaso((p) => Math.max(0, p - 1)) }
+
+  function enviar(e) {
+    e.preventDefault()
+    if (!ultimo) return siguiente()
+    const fallo = pasos.slice(0, -1).map(validar).find(Boolean)
+    if (fallo) return setError(fallo)
+    const config = {}
+    if (redes.includes('facebook')) config.facebook = { max_por_dia: Number(fb.max) }
+    if (redes.includes('youtube')) config.youtube = { privacidad: yt.privacidad, max_por_dia: Number(yt.max) }
+    if (redes.includes('tiktok')) config.tiktok = { privacidad: tt.privacidad, comentarios: tt.comentarios, duo: tt.duo, stitch: tt.stitch, consentimiento: true, max_por_dia: Number(tt.max), aprobacion: true }
+    onCrear({ nombre: nombre.trim(), grupos: gruposSel, permisos, config, skills: skillsSel })
+  }
+
+  return (
+    <form onSubmit={enviar} className={`${TARJETA} mt-6`} aria-label="Conectar un agente">
+      <p className="text-xs font-semibold uppercase tracking-wide text-slate">Paso {paso + 1} de {pasos.length}</p>
+      <div className="mt-2 flex gap-1.5" aria-hidden="true">
+        {pasos.map((p, i) => <span key={p} className={`h-1.5 flex-1 rounded-full ${i <= paso ? 'bg-brand' : 'bg-edge'}`} />)}
+      </div>
+      <h2 className="mt-4 text-lg font-semibold text-navy">{TITULO_PASO[actual]}</h2>
+
+      {actual === 'basico' && (
+        <>
+          <label className="mt-4 block text-sm font-medium text-navy" htmlFor="ag-nombre">Nombre de tu agente</label>
+          <input id="ag-nombre" value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={40} placeholder="Ej. Mi agente de contenido" className={CAMPO} />
+          <p className="mt-5 text-sm font-medium text-navy">Grupos a los que puede entrar</p>
+          <p className="mt-1 text-xs text-slate">Cada grupo solo puede tener un agente. Los grupos que ya tienen uno no se pueden elegir.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {grupos.length === 0 && <p className="text-sm text-slate">Aún no tienes grupos. Crea uno primero.</p>}
+            {grupos.map((g) => {
+              const dueno = ocupados.get(g.id)
+              return (
+                <button key={g.id} type="button" disabled={!!dueno} aria-pressed={gruposSel.includes(g.id)} onClick={() => alternar(gruposSel, setGruposSel, g.id)}
+                  title={dueno ? `Ya tiene un agente: «${dueno}»` : undefined}
+                  className={`h-10 max-w-[18rem] truncate rounded-full border px-4 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50 ${gruposSel.includes(g.id) ? 'border-brand bg-brand text-white' : 'border-edge bg-white text-navy hover:bg-canvas'}`}>
+                  {g.nombre}{dueno ? ` · ya tiene agente` : ''}
+                </button>
+              )
+            })}
+          </div>
+          {grupos.length > 0 && grupos.every((g) => ocupados.has(g.id)) && <p className="mt-3 text-sm text-slate">Todos tus grupos ya tienen un agente. Crea otro grupo o revoca un acceso para liberar uno.</p>}
+        </>
+      )}
+
+      {actual === 'permisos' && (
+        <>
+          <p className="mt-1 text-sm text-slate">Marca solo lo que quieras que haga. Por cada red de publicación que elijas, el siguiente paso te pedirá sus reglas.</p>
+          <div className="mt-4 grid gap-2 md:grid-cols-2">
+            {PERMISOS.map((p) => (
+              <Interruptor key={p.id} marcado={permisos.includes(p.id)} onChange={() => alternar(permisos, setPermisos, p.id)} titulo={p.titulo} nota={p.nota} red={p.red} />
+            ))}
+          </div>
+        </>
+      )}
+
+      {actual === 'facebook' && (
+        <>
+          <p className="mt-1 flex items-start gap-2 rounded-xl bg-brand-soft p-3 text-xs leading-relaxed text-navy">
+            <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            Facebook todavía no está verificado para iniciar sesión con cualquier página, así que funciona solo con el token de las páginas de las que eres dueño o administrador.
+          </p>
+          <CampoMaximo red="facebook" valor={fb.max} onChange={(v) => setFb({ ...fb, max: v })} />
+        </>
+      )}
+
+      {actual === 'youtube' && (
+        <>
+          <label className="mt-3 block text-sm font-medium text-navy" htmlFor="ag-yt-priv">Privacidad de los videos que suba</label>
+          <select id="ag-yt-priv" value={yt.privacidad} onChange={(e) => setYt({ ...yt, privacidad: e.target.value })} className={CAMPO}>
+            {PRIVACIDAD_YT.map((o) => <option key={o.id} value={o.id}>{o.texto}</option>)}
+          </select>
+          <p className="mt-1 text-xs text-slate">Empieza en «Privado» si quieres revisar antes de que alguien lo vea.</p>
+          <CampoMaximo red="youtube" valor={yt.max} onChange={(v) => setYt({ ...yt, max: v })} />
+        </>
+      )}
+
+      {actual === 'tiktok' && (
+        <fieldset className="mt-3">
+          <legend className="sr-only">Reglas de TikTok para este agente</legend>
+          <p className="text-xs leading-relaxed text-slate">TikTok pide que la persona decida cómo se publica. Lo fijas tú aquí y el agente lo respeta en cada publicación. Además, tú apruebas cada video antes de que salga.</p>
+          <label className="mt-3 block text-sm font-medium text-navy" htmlFor="ag-priv">Quién puede ver sus videos</label>
+          <select id="ag-priv" value={tt.privacidad} onChange={(e) => setTt({ ...tt, privacidad: e.target.value })} className={CAMPO}>
+            <option value="">Elige una opción…</option>
+            {PRIVACIDAD.map((o) => <option key={o.id} value={o.id}>{o.texto}</option>)}
+          </select>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <Interruptor marcado={tt.comentarios} onChange={(v) => setTt({ ...tt, comentarios: v })} titulo="Comentarios" nota={tt.comentarios ? 'Encendido: la gente podrá comentar tus videos y recibirás esos comentarios.' : 'Apagado: nadie podrá comentar tus videos. Enciéndelo si quieres recibir comentarios.'} />
+            <Interruptor marcado={tt.duo} onChange={(v) => setTt({ ...tt, duo: v })} titulo="Dúo" nota={tt.duo ? 'Encendido: otras personas podrán grabar su video al lado del tuyo.' : 'Apagado: nadie podrá hacer un Dúo con tus videos. Enciéndelo si quieres que lo hagan.'} />
+            <Interruptor marcado={tt.stitch} onChange={(v) => setTt({ ...tt, stitch: v })} titulo="Stitch" nota={tt.stitch ? 'Encendido: otras personas podrán usar un pedazo de tu video dentro del suyo.' : 'Apagado: nadie podrá usar partes de tus videos. Enciéndelo si quieres que lo hagan.'} />
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-slate">Tú decides: todo empieza apagado y solo se enciende si tú lo marcas.</p>
+          <CampoMaximo red="tiktok" valor={tt.max} onChange={(v) => setTt({ ...tt, max: v })} />
+          <label className="mt-4 flex cursor-pointer items-start gap-3 text-xs leading-relaxed text-navy">
+            <input type="checkbox" checked={tt.consentimiento} onChange={(e) => setTt({ ...tt, consentimiento: e.target.checked })} className="mt-0.5 h-4 w-4 accent-[var(--color-brand)]" />
+            <span>Entiendo que mi agente publicará en mi cuenta de TikTok con estas reglas y acepto las condiciones de TikTok para publicar contenido desde una app.</span>
+          </label>
+        </fieldset>
+      )}
+
+      {actual === 'skills' && (
+        <>
+          <p className="mt-1 text-sm text-slate">Skills, plantillas y procesos de Dedika que tu agente podrá leer para trabajar mejor. Es opcional: elige solo los que quieras. Estas son de prueba; aquí irán las reales.</p>
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {BIBLIOTECA.map((b) => (
+              <Interruptor key={b.id} marcado={skillsSel.includes(b.id)} onChange={() => alternar(skillsSel, setSkillsSel, b.id)} titulo={`${b.titulo} · ${b.tipo}`} nota={b.nota} />
+            ))}
+          </div>
+        </>
+      )}
+
+      {actual === 'resumen' && (
+        <dl className="mt-3 space-y-3 text-sm">
+          <div><dt className="text-xs font-medium text-slate">Agente</dt><dd className="text-navy">{nombre.trim()}</dd></div>
+          <div><dt className="text-xs font-medium text-slate">Grupos</dt><dd className="text-navy">{gruposSel.map((id) => grupos.find((g) => g.id === id)?.nombre || 'Grupo').join(' · ')}</dd></div>
+          <div><dt className="text-xs font-medium text-slate">Puede</dt><dd className="text-navy">{permisos.map((id) => PERMISOS.find((p) => p.id === id)?.titulo || id).join(' · ')}</dd></div>
+          {redes.includes('facebook') && <div><dt className="text-xs font-medium text-slate">Facebook</dt><dd className="text-navy">Hasta {fb.max} por día · solo tus páginas</dd></div>}
+          {redes.includes('youtube') && <div><dt className="text-xs font-medium text-slate">YouTube</dt><dd className="text-navy">{PRIVACIDAD_YT.find((o) => o.id === yt.privacidad)?.texto} · hasta {yt.max} por día</dd></div>}
+          {redes.includes('tiktok') && <div><dt className="text-xs font-medium text-slate">TikTok</dt><dd className="text-navy">{PRIVACIDAD.find((o) => o.id === tt.privacidad)?.texto} · comentarios {tt.comentarios ? 'sí' : 'no'} · dúo {tt.duo ? 'sí' : 'no'} · stitch {tt.stitch ? 'sí' : 'no'} · hasta {tt.max} por día · tú apruebas cada video</dd></div>}
+          <div><dt className="text-xs font-medium text-slate">Aprende con</dt><dd className="text-navy">{skillsSel.length ? skillsSel.map((id) => BIBLIOTECA.find((b) => b.id === id)?.titulo || id).join(' · ') : 'Nada por ahora'}</dd></div>
+          <p className="text-xs text-slate">Al crear el acceso verás la llave una sola vez.</p>
+        </dl>
+      )}
+
+      {error && <p role="alert" className="mt-4 text-sm text-rec">{error}</p>}
+      <div className="mt-6 flex flex-wrap gap-3">
+        {paso > 0 && <button type="button" onClick={atras} className={BOTON_SUAVE}>Atrás</button>}
+        {ultimo
+          ? <button type="submit" className={BOTON}><KeyRound size={18} aria-hidden="true" />Crear acceso</button>
+          : <button type="submit" className={BOTON}>Siguiente</button>}
+        <button type="button" onClick={onCancelar} className={BOTON_SUAVE}>Cancelar</button>
+      </div>
+    </form>
+  )
+}
+
+function AccesoNuevo({ nuevo, onListo }) {
+  const [copiado, setCopiado] = useState(null)   // qué se copió último: 'llave' | 'direccion' | 'encabezado' | 'todo'
+  const base = `${window.location.origin}/api/agente/v1`
+  const encabezado = `Authorization: Bearer ${nuevo.token}`
+  const todo = `Dirección de Dedika: ${base}\n${encabezado}`
+  const copiarCampo = async (clave, texto) => { setCopiado((await copiar(texto)) ? clave : null) }
+  const Fila = ({ clave, titulo, texto, nota }) => (
+    <div className="mt-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-slate">{titulo}</p>
+      <div className="mt-1 flex flex-col gap-2 sm:flex-row">
+        <code className="block min-w-0 flex-1 break-all rounded-xl bg-canvas px-3 py-3 font-mono text-xs text-navy">{texto}</code>
+        <button type="button" onClick={() => copiarCampo(clave, texto)} className={BOTON_SUAVE} aria-label={`Copiar ${titulo.toLowerCase()}`}>
+          {copiado === clave ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}{copiado === clave ? 'Copiado' : 'Copiar'}
+        </button>
+      </div>
+      {nota && <p className="mt-1 text-xs text-slate">{nota}</p>}
+    </div>
+  )
+  return (
+    <section className={`${TARJETA} mt-6 border-brand`} aria-label="Acceso creado">
+      <h2 className="flex items-center gap-2 text-lg font-semibold text-navy"><ShieldCheck size={20} aria-hidden="true" />Acceso creado para «{nuevo.nombre}»</h2>
+      <p className="mt-2 text-sm text-slate">Para conectar tu agente necesita estos datos. Cada uno tiene su botón para copiarlo. <strong className="text-navy">La llave se muestra una sola vez</strong>: si la pierdes, revoca el acceso y crea otro.</p>
+      {Fila({ clave: 'llave', titulo: 'Llave', texto: nuevo.token, nota: 'Es la contraseña de tu agente. No la compartas con nadie más.' })}
+      {Fila({ clave: 'direccion', titulo: 'Dirección de Dedika', texto: base, nota: 'A dónde se conecta tu agente.' })}
+      {Fila({ clave: 'encabezado', titulo: 'Encabezado', texto: encabezado, nota: 'Ya lleva tu llave puesta: tu agente lo manda en cada petición para identificarse.' })}
+      <button type="button" onClick={() => copiarCampo('todo', todo)} className={`${BOTON_SUAVE} mt-4`}>
+        {copiado === 'todo' ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}{copiado === 'todo' ? 'Todo copiado' : 'Copiar dirección y encabezado'}
+      </button>
+      <p className="mt-2 text-xs text-slate">Es una llave de prueba: la API de agentes todavía no existe, así que esta llave no abre nada real.</p>
+      <button type="button" onClick={onListo} className={`${BOTON} mt-5`}>Listo, ya la copié</button>
+    </section>
+  )
+}
+
+const ahora = () => new Date().toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+export default function Agentes({ grupos = [], cargando = false, onCrearGrupo, driveApi, cuentasDrive = [], geminiListo = false, onIrGemini, onIrDrive }) {
+  const [agentes, setAgentes] = useDemoEstado('prueba.agentes', [])
+  const [abierto, setAbierto] = useState(false)
+  const [flujoDe, setFlujoDe] = useState(null)   // id del agente cuyos flujos se están viendo (sub-pantalla)
+  const [flujos, setFlujos] = useDemoEstado('prueba.agentes.flujos', [])
+  const sinGrupos = !cargando && grupos.length === 0   // sin grupos no hay a dónde dar acceso: primero se crea uno
+  const [nuevo, setNuevo] = useState(null)
+  const [revocando, setRevocando] = useState(null)
+  const [registro, setRegistro] = useDemoEstado('prueba.agentes.actividad', [])
+  const nombreGrupo = useMemo(() => { const m = new Map(grupos.map((g) => [g.id, g.nombre])); return (id) => m.get(id) || 'Grupo' }, [grupos])
+  const ocupados = useMemo(() => { const m = new Map(); agentes.forEach((a) => (a.grupos || []).forEach((g) => m.set(g, a.nombre))); return m }, [agentes])   // un grupo = un agente
+  const titulo = (id) => PERMISOS.find((p) => p.id === id)?.titulo || id
+
+  function crear(datos) {
+    if (datos.grupos.some((g) => ocupados.has(g))) return   // por si acaso: un grupo solo puede tener un agente
+    const id = 'a' + Date.now()
+    setAgentes((a) => [...a, { id, nombre: datos.nombre, activo: true, grupos: datos.grupos, permisos: datos.permisos, config: datos.config, skills: datos.skills || [] }])
+    setRegistro((r) => [{ cuando: ahora(), texto: `Creaste el acceso de «${datos.nombre}»` }, ...r])
+    setNuevo({ nombre: datos.nombre, token: generarToken() })
+    setAbierto(false)
+  }
+  function alternarActivo(id) {
+    setAgentes((a) => a.map((x) => (x.id === id ? { ...x, activo: !x.activo } : x)))
+  }
+  function revocar(id) {
+    const a = agentes.find((x) => x.id === id)
+    setAgentes((l) => l.filter((x) => x.id !== id))
+    setFlujos((l) => l.filter((f) => f.agenteId !== id))
+    setRegistro((r) => [{ cuando: ahora(), texto: `Revocaste el acceso de «${a?.nombre}»` }, ...r])
+    setRevocando(null)
+  }
+
+  const agenteFlujo = flujoDe && agentes.find((x) => x.id === flujoDe)
+  if (agenteFlujo) {
+    return <FlujoAgente agente={agenteFlujo} grupos={grupos} flujos={flujos} setFlujos={setFlujos} driveApi={driveApi} cuentasDrive={cuentasDrive}
+      geminiListo={geminiListo} onIrGemini={onIrGemini} onIrDrive={onIrDrive} onVolver={() => setFlujoDe(null)} />
+  }
+
+  return (
+    <div className="w-full px-4 pb-14 pt-3 sm:px-8">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-3xl font-semibold tracking-tight text-navy sm:text-4xl">Agentes</h1>
+        <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">En pruebas · solo local</span>
+      </div>
+      <p className="mt-1 max-w-3xl text-[15px] text-navy/70">Conecta tu propio agente de IA para que trabaje en Dedika por ti: aprende con nuestras skills, plantillas y procesos, y puede programar, crear, mover, publicar y analizar tus estadísticas, solo en lo que tú le permitas.</p>
+
+      {nuevo && <AccesoNuevo nuevo={nuevo} onListo={() => setNuevo(null)} />}
+
+      <section aria-label="Tus agentes" className="mt-6">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold text-navy">Tus agentes</h2>
+          {!abierto && !sinGrupos && <button type="button" onClick={() => setAbierto(true)} className={BOTON}><Plus size={18} aria-hidden="true" />Conectar un agente</button>}
+        </div>
+        {sinGrupos && (
+          <div role="status" className={`${TARJETA} mt-4 flex flex-col items-start gap-3`}>
+            <p className="flex items-start gap-2 text-sm font-medium text-navy"><TriangleAlert size={18} className="mt-0.5 shrink-0" aria-hidden="true" />Primero crea un grupo para usar agentes.</p>
+            <p className="text-sm text-slate">Un agente trabaja dentro de tus grupos de cuentas, así que necesitas al menos uno para poder darle acceso.</p>
+            {onCrearGrupo && <button type="button" onClick={onCrearGrupo} className={BOTON}><Plus size={18} aria-hidden="true" />Crear grupo</button>}
+          </div>
+        )}
+        {abierto && !sinGrupos && <FormularioNuevo grupos={grupos} ocupados={ocupados} onCrear={crear} onCancelar={() => setAbierto(false)} />}
+        {!cargando && !sinGrupos && agentes.length === 0 && !abierto && <p className="mt-4 text-sm text-slate">Aún no has conectado ningún agente.</p>}
+        <div className="mt-4 grid gap-5 lg:grid-cols-2">
+          {agentes.map((a) => (
+            <article key={a.id} className={TARJETA}>
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand"><Bot size={20} aria-hidden="true" /></span>
+                <div className="min-w-0 flex-1">
+                  <h3 className="truncate text-base font-semibold text-navy">{a.nombre}</h3>
+                  <p className="text-xs text-slate">{a.activo ? 'Activo' : 'En pausa: no puede hacer nada'} · {a.grupos.length} {a.grupos.length === 1 ? 'grupo' : 'grupos'}</p>
+                </div>
+                <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${a.activo ? 'bg-good-soft text-good' : 'bg-canvas text-slate'}`}>{a.activo ? 'Activo' : 'Pausado'}</span>
+              </div>
+              <p className="mt-4 text-xs font-medium text-slate">Grupos</p>
+              <p className="mt-1 text-sm text-navy">{a.grupos.length ? a.grupos.map(nombreGrupo).join(' · ') : '—'}</p>
+              <p className="mt-3 text-xs font-medium text-slate">Permisos</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {a.permisos.map((p) => <span key={p} className="rounded-full border border-edge px-2.5 py-1 text-xs text-navy">{titulo(p)}</span>)}
+              </div>
+              {(a.skills || []).length > 0 && (
+                <>
+                  <p className="mt-3 text-xs font-medium text-slate">Aprende con</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {a.skills.map((id) => <span key={id} className="rounded-full border border-edge px-2.5 py-1 text-xs text-navy">{BIBLIOTECA.find((b) => b.id === id)?.titulo || id}</span>)}
+                  </div>
+                </>
+              )}
+              {Object.entries(a.config || (a.tiktok ? { tiktok: a.tiktok } : {})).map(([red, c]) => (
+                <p key={red} className="mt-3 text-xs text-slate">
+                  {NOMBRE_RED[red]}:{red === 'youtube' && ` privacidad «${PRIVACIDAD_YT.find((o) => o.id === c.privacidad)?.texto}» ·`}{red === 'tiktok' && ` privacidad «${PRIVACIDAD.find((o) => o.id === c.privacidad)?.texto}» · comentarios ${c.comentarios ? 'sí' : 'no'} · dúo ${c.duo ? 'sí' : 'no'} · stitch ${c.stitch ? 'sí' : 'no'} ·`}{c.max_por_dia ? ` hasta ${c.max_por_dia} por día` : ' sin tope fijado'}{red === 'tiktok' && c.aprobacion ? ' · tú apruebas cada video' : ''}
+                </p>
+              ))}
+              <div className="mt-5 flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => setFlujoDe(a.id)} className={BOTON}><Workflow size={16} aria-hidden="true" />Flujos ({flujos.filter((f) => f.agenteId === a.id).length})</button>
+                <button type="button" onClick={() => alternarActivo(a.id)} className={BOTON_SUAVE}>
+                  {a.activo ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}{a.activo ? 'Pausar' : 'Reanudar'}
+                </button>
+                {revocando === a.id ? (
+                  <>
+                    <button type="button" onClick={() => revocar(a.id)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-rec px-4 text-sm font-semibold text-white"><Trash2 size={16} aria-hidden="true" />Sí, revocar</button>
+                    <button type="button" onClick={() => setRevocando(null)} className={BOTON_SUAVE}>No</button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => setRevocando(a.id)} className={BOTON_SUAVE}><Trash2 size={16} aria-hidden="true" />Revocar acceso</button>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section aria-label="Actividad reciente" className={`${TARJETA} mt-8`}>
+        <h2 className="text-lg font-semibold text-navy">Actividad reciente de tus agentes</h2>
+        <p className="mt-1 text-xs text-slate">Aquí verás cada cosa que haga un agente en tu cuenta.</p>
+        {registro.length === 0 && <p className="mt-4 text-sm text-slate">Aún no hay actividad.</p>}
+        <ul className="mt-4 divide-y divide-edge">
+          {registro.map((r, i) => (
+            <li key={i} className="flex items-baseline gap-4 py-2.5 text-sm"><span className="w-28 shrink-0 text-xs text-slate">{r.cuando}</span><span className="text-navy">{r.texto}</span></li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  )
+}

@@ -71,8 +71,8 @@ export default function Login({ onDemo, destino = null }) {
       e.preventDefault()
       setError(onDemo
         ? (destino === 'publicador'
-          ? 'No se pudo conectar con el servidor. Puedes usar "Probar la demo" para ver las pantallas sin registro.'
-          : 'El servidor (API) no está corriendo en local, así que Google no puede responder. Usa "Entrar como demo" para seguir viendo las pantallas.')
+          ? 'No se pudo conectar con el servidor. Puedes usar "Entrar en modo prueba" para ver las pantallas sin registro.'
+          : 'El servidor (API) no está corriendo en local, así que Google no puede responder. Usa "Entrar en modo prueba" para seguir viendo las pantallas.')
         : 'No se pudo conectar con el servidor. Inténtalo de nuevo en un momento.')
     }
   }
@@ -115,7 +115,7 @@ export default function Login({ onDemo, destino = null }) {
               <form onSubmit={alEntrarConCorreo} className="mt-10 border-t border-soft pt-8">
                 <p className="etiqueta text-center text-muted">Cuenta de prueba</p>
                 <p className="mt-3 text-center text-xs leading-relaxed text-muted">
-                  Para quien revisa la app: entra con correo y contraseña, sin Google. Solo muestra datos de ejemplo.
+                  Para quien revisa la app: entra con correo y contraseña, sin Google. Empieza vacía, sin datos de ejemplo.
                 </p>
                 <label className="mt-5 block text-xs font-medium" htmlFor="demo-correo">Correo</label>
                 <input id="demo-correo" type="email" autoComplete="username" required value={correo} onChange={(e) => setCorreo(e.target.value)}
@@ -144,12 +144,12 @@ export default function Login({ onDemo, destino = null }) {
             {onDemo && (
               <button type="button" onClick={onDemo}
                 className="mt-8 h-11 w-full border border-dashed border-black text-xs font-semibold transition hover:bg-black hover:text-white">
-                {destino === 'publicador' ? 'Probar la demo (sin registro)' : 'Entrar como demo (solo en local)'}
+                {destino === 'publicador' ? 'Entrar en modo prueba (sin registro)' : 'Entrar en modo prueba (solo en local)'}
               </button>
             )}
             {onDemo && destino === 'publicador' && (
               <p className="mt-3 text-center text-xs leading-relaxed text-muted">
-                Demo con datos de ejemplo: no guarda nada ni conecta cuentas reales.
+                Prueba sin datos de ejemplo: no conecta cuentas reales.
               </p>
             )}
 

@@ -43,6 +43,9 @@ def cargar():
         "FACEBOOK_APP_SECRET": _env("FACEBOOK_APP_SECRET"),
         "ADMIN_EMAILS": _lista("ADMIN_EMAILS"),
         "REGISTRO_ABIERTO": _si("REGISTRO_ABIERTO", True),    # abierto: cualquier cuenta de Google crea su propia cuenta (rol miembro). Pon false en Railway para cerrarlo a la lista de acceso.
+        # Agentes en pruebas: mientras sea true, solo un administrador puede ver, crear o cambiar agentes (la pantalla tambien es solo admin).
+        # Se pone false en Railway (AGENTES_SOLO_ADMIN=false) cuando el dueño abra la funcion a los usuarios.
+        "AGENTES_SOLO_ADMIN": _si("AGENTES_SOLO_ADMIN", True),
         "CONTACTO_ACCESO": _env("CONTACTO_ACCESO"),            # texto que ve quien no está en la lista (ej. un WhatsApp o correo)
         # Cuenta de prueba para quien revisa la app (TikTok, Meta...): entra con correo y contraseña, sin Google, y ve solo datos de ejemplo.
         # Si falta cualquiera de las dos, la entrada con correo queda apagada. Ver app/auth.py (/api/auth/demo).
@@ -64,6 +67,10 @@ def cargar():
         "TIKTOK_SANDBOX_CLIENT_KEY": _env("TIKTOK_SANDBOX_CLIENT_KEY"),
         "TIKTOK_SANDBOX_CLIENT_SECRET": _env("TIKTOK_SANDBOX_CLIENT_SECRET"),
         "PUBLICADOR": _si("PUBLICADOR_ACTIVO", True),
+        # --- Gemini de Dedika: llave DE LA EMPRESA para escribir descripciones (solo texto). Sin llave, la opcion queda apagada.
+        # GEMINI_DEDIKA_TOPE_MES = tope global de descripciones por mes (freno de gasto).
+        "GEMINI_DEDIKA_KEY": _env("GEMINI_DEDIKA_KEY"),
+        "GEMINI_DEDIKA_TOPE_MES": max(0, int(_env("GEMINI_DEDIKA_TOPE_MES", "20000") or 20000)),
     }
 
 

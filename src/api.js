@@ -38,6 +38,9 @@ export const eliminarGrupo = (id, confirmarNombre) => pedir(`/api/grupos/${encod
 // Ajustes de la cuenta: la API key de Gemini es opcional y nunca vuelve completa (solo los ultimos 4).
 export const leerAjustes = () => pedir('/api/ajustes')
 export const guardarGemini = (clave) => pedir('/api/ajustes/gemini', enJson('PUT', { clave })).then((j) => j.gemini)
+// Gemini de Dedika (llave de la empresa, solo texto): cupo del dia y una descripcion de prueba segun el estilo elegido.
+export const geminiDedikaEstado = () => pedir('/api/gemini-dedika/estado')
+export const geminiDedikaDescripcion = (titulo, estilo) => pedir('/api/gemini-dedika/descripcion', enJson('POST', { titulo, estilo }))
 export const quitarGemini = () => pedir('/api/ajustes/gemini', { method: 'DELETE' }).then((j) => j.gemini)
 
 // ElevenLabs (voz): clave opcional y interruptor para activar o desactivar la voz sin borrarla.
@@ -76,6 +79,8 @@ export const driveReal = {
   desconectar: (grupoId) => pedir(`/api/drive/cuentas/${g(grupoId)}`, { method: 'DELETE' }).then((j) => j.cuenta),
   carpeta: (grupoId, id) => pedir(`/api/drive/cuentas/${g(grupoId)}/carpeta${id ? `?id=${g(id)}` : ''}`),
   crearCarpeta: (grupoId, padre, nombre) => pedir(`/api/drive/cuentas/${g(grupoId)}/carpetas`, enJson('POST', { padre, nombre })).then((j) => j.carpeta),
+  // Vista previa de un video: direccion que el <video> del navegador pide por tramos (la sesion va en la cookie; no se guarda nada).
+  vistaUrl: (grupoId, id) => `/api/drive/cuentas/${g(grupoId)}/archivos/${g(id)}/vista`,
   renombrar: (grupoId, id, nombre) => pedir(`/api/drive/cuentas/${g(grupoId)}/archivos/${g(id)}`, enJson('PATCH', { nombre })).then((j) => j.archivo),
   eliminar: (grupoId, id, definitivo = false) => pedir(`/api/drive/cuentas/${g(grupoId)}/archivos/${g(id)}${definitivo ? '?definitivo=1' : ''}`, { method: 'DELETE' }),
   async subir(grupoId, padre, archivo, { onProgreso, senal } = {}) {
@@ -120,6 +125,8 @@ export const tiktokReal = {
   ponerFoto: (grupoId, foto) => pedir(`/api/tiktok/cuentas/${g(grupoId)}/foto`, enJson('PUT', { foto })).then((j) => j.cuenta),
   quitarFoto: (grupoId) => pedir(`/api/tiktok/cuentas/${g(grupoId)}/foto`, { method: 'DELETE' }).then((j) => j.cuenta),
   borrarMedios: (grupoId) => pedir(`/api/tiktok/cuentas/${g(grupoId)}/borrar-medios`, { method: 'POST' }), // { borrados, quedan }
+  conectarOficial: (grupoId) => { window.location.assign(`/api/tiktok/cuenta/iniciar?grupo=${g(grupoId)}`); return new Promise(() => {}) }, // login oficial de TikTok: sale a TikTok y vuelve a /cuenta?tiktok=
+  desconectarOficial: (grupoId) => pedir('/api/tiktok/cuenta/desconectar', enJson('POST', { grupo_id: grupoId })),
 }
 
 // Instagram de cada grupo: cuelga de la pagina de Facebook y usa su token (no se pega nada). Solo se guarda su ID y usuario.

@@ -17,7 +17,6 @@ const MOTIVOS = {
   estado_invalido: 'El enlace de autorización venció. Vuelve a pulsar Conectar Drive.',
   faltan_permisos: 'Google no entregó el permiso de Drive. Al autorizar, deja marcada la casilla para ver y administrar archivos de Drive.',
   sin_permiso_offline: 'Google no entregó el permiso permanente. Vuelve a intentarlo y acepta todo lo que pide.',
-  cuenta_repetida: 'Esa cuenta de Google ya está conectada a otro de tus grupos. Cada grupo necesita su propio Drive para tener su propio espacio.',
   carpetas_fallo: 'No pude crear las carpetas en esa cuenta. Revisa que la API de Google Drive esté activada en Google Cloud.',
   google_no_configurado: 'Faltan las claves de Google en Railway (GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET).',
   grupo_no_existe: 'Ese grupo ya no existe.',
@@ -227,6 +226,7 @@ export default function Drive({ grupos, cuentas, listo, onCuentas, api, abrir, a
                   <div className="flex flex-1 flex-col items-start gap-4 xl:border-l xl:border-edge xl:pl-8 sm:flex-row sm:items-center">
                     <p className="max-w-md text-sm leading-relaxed text-slate">
                       Inicia sesión con la cuenta de Google de este grupo. Se crea la carpeta DEDIKA APP y todo lo que subas ocupa el espacio de esa cuenta.
+                      Si ya usas esa misma cuenta en otro grupo, este grupo tendrá su propia carpeta (DEDIKA APP-2, DEDIKA APP-3…) para que no se mezclen.
                     </p>
                     <button type="button" onClick={() => conectar(g)} disabled={trabajando} className={`${BTN_PRIMARIO} h-12 shrink-0 px-6`}>
                       {trabajando ? 'Conectando…' : 'Conectar Drive'}

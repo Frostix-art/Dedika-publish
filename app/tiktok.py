@@ -133,7 +133,19 @@ def cuentas():
     mios = _db().run("SELECT id FROM grupos WHERE usuario_id = %s AND interno = 0 ORDER BY creado, id", (u["id"],))
     filas = {f["grupo_id"]: f for f in _db().run(
         "SELECT x.* FROM tiktok_cuentas x JOIN grupos g ON g.id = x.grupo_id WHERE g.usuario_id = %s", (u["id"],))}
-    return jsonify({"cuentas": [_publica(filas.get(g["id"]), g["id"]) for g in mios]})
+    # Cuentas conectadas con el inicio de sesion OFICIAL de TikTok (tiktok_oficial.py): mandan sobre las de la key vieja.
+    oficiales = {f["grupo_id"]: f for f in _db().run(
+        "SELECT grupo_id, nombre, avatar, conectado FROM tiktok_oficial_cuentas WHERE usuario_id = %s", (u["id"],))}
+    salida = []
+    for g in mios:
+        o = oficiales.get(g["id"])
+        if o:
+            salida.append({"grupo_id": g["id"], "conectado": True, "usuario": o["nombre"] or "Cuenta de TikTok", "canal_id": None,
+                           "key_ultimos4": None, "foto": o["avatar"], "estado": "conectado", "conectado_en": o["conectado"],
+                           "verificado": True, "oficial": True})
+        else:
+            salida.append(_publica(filas.get(g["id"]), g["id"]))
+    return jsonify({"cuentas": salida})
 
 
 @bp.put("/api/tiktok/cuentas/<grupo_id>")
@@ -151,8 +163,11 @@ def conectar(grupo_id):
         return _error("Pega la API key de BulkPublish completa, sin espacios.", 400)
     db, uid = _db(), current_user()["id"]
     if db.uno("SELECT x.grupo_id FROM tiktok_cuentas x JOIN grupos g ON g.id = x.grupo_id "
-              "WHERE g.usuario_id = %s AND x.key_hash = %s AND x.grupo_id <> %s", (uid, _huella(key), grupo_id)):
-        return _error("Esa API key ya está conectada a otro de tus grupos. Cada grupo necesita la key de su propia cuenta.", 409)
+              "WHERE x.key_hash = %s AND x.grupo_id <> %s AND g.usuario_id <> %s", (_huella(key), grupo_id, uid)):
+        return _error("Esta cuenta ya está enlazada a otro usuario.", 409)
+    if db.uno("SELECT x.grupo_id FROM tiktok_cuentas x JOIN grupos g ON g.id = x.grupo_id "
+              "WHERE x.key_hash = %s AND x.grupo_id <> %s", (_huella(key), grupo_id)):
+        return _error("Esa API key ya está conectada a otro grupo. Cada grupo necesita la key de su propia cuenta.", 409)
     r = _consultar(key)
     if not r["ok"]:
         return _error(r["error"], 502 if r["motivo"] == "red" else 400)
@@ -160,8 +175,11 @@ def conectar(grupo_id):
     if not str(canal["id"]).strip().isdigit():   # BulkPublish exige channelId numerico al publicar: no se guarda uno que no lo sea
         return _error("BulkPublish no devolvió un ID de canal numérico para esa cuenta de TikTok. No se guardó nada.", 502)
     if db.uno("SELECT x.grupo_id FROM tiktok_cuentas x JOIN grupos g ON g.id = x.grupo_id "
-              "WHERE g.usuario_id = %s AND x.canal_id = %s AND x.grupo_id <> %s", (uid, canal["id"], grupo_id)):
-        return _error("Esa cuenta de TikTok ya está conectada a otro de tus grupos.", 409)
+              "WHERE x.canal_id = %s AND x.grupo_id <> %s AND g.usuario_id <> %s", (canal["id"], grupo_id, uid)):
+        return _error("Esta cuenta ya está enlazada a otro usuario.", 409)
+    if db.uno("SELECT x.grupo_id FROM tiktok_cuentas x JOIN grupos g ON g.id = x.grupo_id "
+              "WHERE x.canal_id = %s AND x.grupo_id <> %s", (canal["id"], grupo_id)):
+        return _error("Esa cuenta de TikTok ya está conectada a otro grupo.", 409)
     previa = db.uno("SELECT canal_id, foto FROM tiktok_cuentas WHERE grupo_id = %s", (grupo_id,))
     foto = previa["foto"] if previa and previa["canal_id"] == canal["id"] else None  # misma cuenta: conserva su foto
     hora = ahora()

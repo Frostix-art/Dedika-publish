@@ -1,0 +1,631 @@
+"""Pruebas de los agentes (app/agentes.py): crear, rotar y revocar llaves, Bearer, permisos, grupos y registro de actividad.
+Base temporal; no toca ninguna red ni cuenta real."""
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+from urllib.parse import parse_qs, urlparse
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from app import agentes, auth, create_app  # noqa: E402
+from app.db import Database  # noqa: E402
+from test_tiktok_publicar import CFG, ORIGEN  # noqa: E402
+
+
+class PruebasAgentes(unittest.TestCase):
+    def setUp(self):
+        self.db = Database(sqlite_path=os.path.join(tempfile.mkdtemp(), "t.db"))
+        agentes._FALLOS.clear()
+        agentes._USOS.clear()
+
+    def cliente(self, sub="s1", email="ana@gmail.com", extra=None):
+        cfg = dict(CFG, AGENTES_SOLO_ADMIN=False)       # las pruebas de siempre son de un miembro normal; PruebasAgentesSoloAdmin lo enciende
+        cfg.update(extra or {})
+        self.app = create_app(cfg, db=self.db)
+        c = self.app.test_client()
+        r = c.get("/api/auth/google/start")
+        state = parse_qs(urlparse(r.headers["Location"]).query)["state"][0]
+        datos = {"sub": sub, "email": email, "name": "X", "picture": None, "email_verified": True}
+        with mock.patch.object(auth, "_intercambiar_codigo", return_value={"id_token": "t"}), \
+             mock.patch.object(auth, "_verificar_id_token", return_value=datos):
+            c.get("/api/auth/google/callback", query_string={"code": "abc", "state": state})
+        return c
+
+    def grupo(self, c, nombre="Uno"):
+        return c.post("/api/grupos", json={"nombre": nombre, "redes": ["youtube"]}, headers=ORIGEN).get_json()["grupo"]["id"]
+
+    def crear(self, c, grupos, permisos=("leer",), **extra):
+        r = c.post("/api/agentes", json=dict({"nombre": "Bot", "grupos": grupos, "permisos": list(permisos)}, **extra), headers=ORIGEN)
+        return r, (r.get_json() or {})
+
+    def llamar(self, llave, ruta="/api/agente/v1/yo"):
+        """Una llamada del agente: cliente nuevo, sin cookies, solo con Bearer."""
+        cab = {"Authorization": "Bearer " + llave} if llave else {}
+        return self.app.test_client().get(ruta, headers=cab)
+
+    # ------------------------------------------------------------------ crear
+    def test_crea_llave_y_solo_guarda_el_hash(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        r, j = self.crear(c, [gid])
+        self.assertEqual(r.status_code, 201)
+        llave = j["llave"]
+        self.assertTrue(llave.startswith("dk_ag_"))
+        self.assertEqual(r.headers["Cache-Control"], "no-store")
+        fila = self.db.uno("SELECT * FROM agentes_llaves")
+        self.assertNotIn(llave, str(fila))
+        self.assertEqual(fila["llave_hash"], agentes._huella(llave))
+        self.assertEqual(fila["ultimos4"], llave[-4:])
+        listado = c.get("/api/agentes").get_json()
+        self.assertEqual(len(listado["agentes"]), 1)
+        self.assertNotIn(llave, str(listado))
+        self.assertNotIn(fila["llave_hash"], str(listado))
+
+    def test_validaciones_al_crear(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        otro = self.grupo(self.cliente("s2", "beto@gmail.com"), "Ajeno")
+        self.assertEqual(self.crear(c, [])[0].status_code, 400)                      # sin grupos
+        self.assertEqual(self.crear(c, [otro])[0].status_code, 400)                  # grupo de otra persona
+        self.assertEqual(self.crear(c, ["no-existe"])[0].status_code, 400)
+        self.assertEqual(self.crear(c, [gid], permisos=[])[0].status_code, 400)      # sin permisos
+        self.assertEqual(self.crear(c, [gid], permisos=["borrar_todo"])[0].status_code, 400)
+        self.assertEqual(self.crear(c, [gid], dias=0)[0].status_code, 400)
+        self.assertEqual(self.crear(c, [gid], dias=9999)[0].status_code, 400)
+        self.assertEqual(self.crear(c, [gid], dias="x")[0].status_code, 400)
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM agentes_llaves")["n"], 0)
+
+    def test_un_grupo_solo_puede_tener_un_agente(self):
+        c = self.cliente()
+        g1, g2 = self.grupo(c, "Uno"), self.grupo(c, "Dos")
+        r1, j1 = self.crear(c, [g1])
+        self.assertEqual(r1.status_code, 201)
+        r, j = self.crear(c, [g1])                                                    # el mismo grupo otra vez
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("solo puede tener un agente", j["error"])
+        self.assertEqual(self.crear(c, [g1, g2])[0].status_code, 400)                 # tampoco si viene junto a otro grupo
+        r2, j2 = self.crear(c, [g2])
+        self.assertEqual(r2.status_code, 201)                                         # otro grupo, otro agente
+        a1, a2 = j1["agente"]["id"], j2["agente"]["id"]
+        self.assertEqual(c.patch("/api/agentes/" + a2, json={"grupos": [g1]}, headers=ORIGEN).status_code, 400)   # no le quita el grupo al otro
+        self.assertEqual(c.patch("/api/agentes/" + a1, json={"grupos": [g1], "nombre": "Nuevo"}, headers=ORIGEN).status_code, 200)   # el suyo si
+        self.assertEqual(c.delete("/api/agentes/" + a1, headers=ORIGEN).status_code, 200)    # al revocar, el grupo queda libre
+        self.assertEqual(self.crear(c, [g1])[0].status_code, 201)
+
+    def primer_admin(self):
+        """En una base nueva la primera cuenta que entra es la del administrador: se crea una para que las demas sean miembros."""
+        self.cliente("s0", "root@gmail.com")
+
+    def test_facebook_solo_admin(self):
+        self.primer_admin()
+        c = self.cliente()
+        gid = self.grupo(c)
+        self.assertEqual(self.crear(c, [gid], permisos=["publicar_facebook"])[0].status_code, 400)
+        self.assertNotIn("publicar_facebook", [p["id"] for p in c.get("/api/agentes").get_json()["permisos"]])
+        a = self.cliente("s9", "jefe@gmail.com", extra={"ADMIN_EMAILS": {"jefe@gmail.com"}})
+        self.assertEqual(self.crear(a, [self.grupo(a)], permisos=["publicar_facebook"])[0].status_code, 400)       # falta su configuracion
+        self.assertEqual(self.crear(a, [self.grupo(a, "Otro")], permisos=["publicar_facebook"], config={"facebook": {"max_por_dia": 5}})[0].status_code, 201)
+
+    def test_maximo_de_llaves_activas(self):
+        c = self.cliente()
+        g1, g2, g3 = self.grupo(c, "Uno"), self.grupo(c, "Dos"), self.grupo(c, "Tres")
+        with mock.patch.object(agentes, "MAX_LLAVES", 2):
+            self.assertEqual(self.crear(c, [g1])[0].status_code, 201)
+            r2, j2 = self.crear(c, [g2])
+            self.assertEqual(self.crear(c, [g3])[0].status_code, 400)
+            c.delete("/api/agentes/" + j2["agente"]["id"], headers=ORIGEN)           # revocar libera un lugar
+            self.assertEqual(self.crear(c, [g3])[0].status_code, 201)
+
+    def test_sin_sesion_no_se_puede_gestionar(self):
+        c = self.cliente()
+        anonimo = self.app.test_client()
+        self.assertEqual(anonimo.get("/api/agentes").status_code, 401)
+        self.assertEqual(anonimo.post("/api/agentes", json={}, headers=ORIGEN).status_code, 401)
+
+    # ------------------------------------------------------------------ Bearer
+    def test_bearer_valido_ve_sus_grupos_y_permisos(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        llave = self.crear(c, [gid])[1]["llave"]
+        r = self.llamar(llave)
+        self.assertEqual(r.status_code, 200)
+        j = r.get_json()
+        self.assertEqual(j["agente"]["nombre"], "Bot")
+        self.assertEqual([x["id"] for x in j["grupos"]], [gid])
+        self.assertEqual(j["permisos"], [{"id": "leer", "disponible": True}])
+        self.assertIsNotNone(self.db.uno("SELECT ultimo_uso FROM agentes_llaves")["ultimo_uso"])
+
+    def test_sin_llave_o_llave_mala_da_401(self):
+        c = self.cliente()
+        self.crear(c, [self.grupo(c)])
+        for llave in ("", "dk_ag_inventada", "otra-cosa"):
+            r = self.llamar(llave)
+            self.assertEqual(r.status_code, 401, llave)
+            self.assertEqual(r.headers["WWW-Authenticate"], "Bearer")
+
+    def test_la_cookie_no_sirve_en_la_api_del_agente_ni_la_llave_en_la_normal(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        llave = self.crear(c, [gid])[1]["llave"]
+        self.assertEqual(c.get("/api/agente/v1/yo").status_code, 401)                # tiene sesion, pero no llave
+        r = self.app.test_client().get("/api/grupos", headers={"Authorization": "Bearer " + llave})
+        self.assertEqual(r.status_code, 401)                                          # tiene llave, pero no sesion
+
+    def test_llave_revocada_vencida_o_de_dueno_bloqueado_no_sirve(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        revocada = self.crear(c, [gid])
+        self.assertEqual(c.delete("/api/agentes/" + revocada[1]["agente"]["id"], headers=ORIGEN).status_code, 200)
+        self.assertEqual(self.llamar(revocada[1]["llave"]).status_code, 401)
+        vencida = self.crear(c, [gid], dias=5)[1]
+        self.assertEqual(self.llamar(vencida["llave"]).status_code, 200)
+        self.db.run("UPDATE agentes_llaves SET vence = '2000-01-01T00:00:00Z' WHERE id = %s", (vencida["agente"]["id"],))
+        self.assertEqual(self.llamar(vencida["llave"]).status_code, 401)
+        activa = self.crear(c, [gid])[1]["llave"]
+        self.assertEqual(self.llamar(activa).status_code, 200)
+        self.db.run("UPDATE usuarios SET estado = 'bloqueado'")
+        self.assertEqual(self.llamar(activa).status_code, 401)
+
+    def test_si_sacan_al_dueno_de_la_lista_su_llave_deja_de_servir(self):
+        self.primer_admin()
+        c = self.cliente()
+        llave = self.crear(c, [self.grupo(c)])[1]["llave"]
+        self.assertEqual(self.llamar(llave).status_code, 200)
+        self.app = create_app(dict(CFG, REGISTRO_ABIERTO=False), db=self.db)         # ahora solo entra la lista de acceso
+        self.assertEqual(self.llamar(llave).status_code, 401)
+
+    def test_limite_de_llaves_malas_por_ip(self):
+        c = self.cliente()
+        llave = self.crear(c, [self.grupo(c)])[1]["llave"]
+        with mock.patch.object(agentes, "MAX_FALLOS_IP", 3):
+            for _ in range(3):
+                self.assertEqual(self.llamar("dk_ag_mala").status_code, 401)
+            self.assertEqual(self.llamar("dk_ag_mala").status_code, 429)
+            self.assertEqual(self.llamar(llave).status_code, 429)                    # esa IP queda frenada un rato, incluso con llave buena
+
+    def test_limite_de_uso_por_minuto(self):
+        c = self.cliente()
+        llave = self.crear(c, [self.grupo(c)])[1]["llave"]
+        with mock.patch.object(agentes, "MAX_USOS_MINUTO", 2):
+            self.assertEqual(self.llamar(llave).status_code, 200)
+            self.assertEqual(self.llamar(llave).status_code, 200)
+            self.assertEqual(self.llamar(llave).status_code, 429)
+
+    # ------------------------------------------------------------------ permisos y grupos
+    def test_sin_el_permiso_da_403_y_queda_registrado(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        llave = self.crear(c, [gid], permisos=["estadisticas"])[1]["llave"]
+        r = self.llamar(llave, "/api/agente/v1/grupos/%s/publicaciones" % gid)
+        self.assertEqual(r.status_code, 403)
+        a = self.db.uno("SELECT * FROM agentes_actividad")
+        self.assertEqual((a["resultado"], a["grupo_id"]), ("denegado", gid))
+        self.assertIn("leer", a["detalle"])
+
+    def test_grupo_que_la_llave_no_tiene_ajeno_o_inexistente_da_el_mismo_403(self):
+        c = self.cliente()
+        con, sin = self.grupo(c, "Con"), self.grupo(c, "Sin")
+        ajeno = self.grupo(self.cliente("s2", "beto@gmail.com"), "Ajeno")
+        self.app = create_app(dict(CFG), db=self.db)
+        llave = self.crear(self.cliente("s1", "ana@gmail.com"), [con])[1]["llave"]
+        ruta = "/api/agente/v1/grupos/%s/publicaciones"
+        self.assertEqual(self.llamar(llave, ruta % con).status_code, 200)
+        respuestas = [self.llamar(llave, ruta % g) for g in (sin, ajeno, "no-existe")]
+        self.assertEqual([r.status_code for r in respuestas], [403, 403, 403])
+        self.assertEqual(len({r.get_data() for r in respuestas}), 1)                  # mismo cuerpo: no delata que ids existen
+
+    def test_grupo_borrado_deja_de_ser_alcanzable(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        llave = self.crear(c, [gid])[1]["llave"]
+        c.delete("/api/grupos/" + gid, json={"confirmar_nombre": "Uno"}, headers=ORIGEN)
+        self.assertEqual(self.llamar(llave, "/api/agente/v1/grupos/%s/publicaciones" % gid).status_code, 403)
+        self.assertEqual(self.llamar(llave).get_json()["grupos"], [])
+
+    def test_lista_publicaciones_del_grupo(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        self.db.run("INSERT INTO youtube_posts (id, grupo_id, archivo_id, archivo, titulo, privacidad, programada_para, estado, creada, actualizada) "
+                    "VALUES ('p1', %s, 'V1', 'video.mp4', 'Mi titulo', 'private', '2099-01-01T10:00:00', 'programado', 'x', 'x')", (gid,))
+        llave = self.crear(c, [gid])[1]["llave"]
+        j = self.llamar(llave, "/api/agente/v1/grupos/%s/publicaciones" % gid).get_json()
+        self.assertEqual([(p["red"], p["titulo"], p["estado"]) for p in j["publicaciones"]], [("youtube", "Mi titulo", "programado")])
+
+    # ------------------------------------------------------------------ editar, rotar, revocar
+    def test_cambiar_nombre_grupos_y_permisos(self):
+        c = self.cliente()
+        g1, g2 = self.grupo(c, "Uno"), self.grupo(c, "Dos")
+        llave = self.crear(c, [g1])[1]
+        aid = llave["agente"]["id"]
+        r = c.patch("/api/agentes/" + aid, json={"nombre": "Nuevo", "grupos": [g1, g2], "permisos": ["leer", "programar"]}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["agente"]["grupos"], [g1, g2])
+        self.assertEqual(r.get_json()["agente"]["permisos"], ["leer", "programar"])
+        self.assertEqual(self.llamar(llave["llave"], "/api/agente/v1/grupos/%s/publicaciones" % g2).status_code, 200)   # la misma llave ya llega a g2
+        self.assertEqual(c.patch("/api/agentes/" + aid, json={"grupos": []}, headers=ORIGEN).status_code, 400)
+
+    def test_rotar_invalida_la_llave_anterior(self):
+        c = self.cliente()
+        j = self.crear(c, [self.grupo(c)])[1]
+        r = c.post("/api/agentes/%s/rotar" % j["agente"]["id"], headers=ORIGEN)
+        self.assertEqual(r.status_code, 200)
+        nueva = r.get_json()["llave"]
+        self.assertNotEqual(nueva, j["llave"])
+        self.assertEqual(self.llamar(j["llave"]).status_code, 401)
+        self.assertEqual(self.llamar(nueva).status_code, 200)
+        self.assertEqual(r.get_json()["agente"]["ultimos4"], nueva[-4:])
+
+    def test_revocar_es_idempotente_y_no_se_edita_lo_revocado(self):
+        c = self.cliente()
+        aid = self.crear(c, [self.grupo(c)])[1]["agente"]["id"]
+        self.assertEqual(c.delete("/api/agentes/" + aid, headers=ORIGEN).status_code, 200)
+        self.assertEqual(c.delete("/api/agentes/" + aid, headers=ORIGEN).status_code, 200)
+        self.assertEqual(c.patch("/api/agentes/" + aid, json={"nombre": "X"}, headers=ORIGEN).status_code, 409)
+        self.assertEqual(c.post("/api/agentes/%s/rotar" % aid, headers=ORIGEN).status_code, 409)
+        self.assertEqual(c.get("/api/agentes").get_json()["agentes"][0]["estado"], "revocada")
+
+    def test_agente_ajeno_no_existe(self):
+        aid = self.crear(self.cliente(), [self.grupo(self.cliente())])[1]["agente"]["id"]
+        otro = self.cliente("s2", "beto@gmail.com")
+        self.assertEqual(otro.patch("/api/agentes/" + aid, json={"nombre": "X"}, headers=ORIGEN).status_code, 404)
+        self.assertEqual(otro.post("/api/agentes/%s/rotar" % aid, headers=ORIGEN).status_code, 404)
+        self.assertEqual(otro.delete("/api/agentes/" + aid, headers=ORIGEN).status_code, 404)
+        self.assertEqual(otro.get("/api/agentes").get_json()["agentes"], [])
+
+    # ------------------------------------------------------------------ configuracion por red
+    TT = {"privacidad": "SELF_ONLY", "consentimiento": True}
+
+    def test_config_por_red_se_guarda_y_llega_al_agente(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        r, j = self.crear(c, [gid], permisos=["leer", "publicar_youtube", "publicar_tiktok"],
+                          config={"youtube": {"privacidad": "unlisted", "max_por_dia": 2}, "tiktok": dict(self.TT, comentarios=True)})
+        self.assertEqual(r.status_code, 201)
+        cfg = j["agente"]["config"]
+        self.assertEqual(cfg["youtube"], {"max_por_dia": 2, "privacidad": "unlisted"})
+        tt = cfg["tiktok"]
+        self.assertEqual((tt["privacidad"], tt["comentarios"], tt["duo"], tt["stitch"]), ("SELF_ONLY", True, False, False))   # lo no encendido queda apagado
+        self.assertTrue(tt["consentimiento"] and tt["aprobacion"] and tt["consentimiento_en"])
+        self.assertEqual(tt["max_por_dia"], agentes.POR_DIA_DEFECTO)
+        reglas = self.llamar(j["llave"]).get_json()["reglas"]
+        self.assertEqual(reglas, cfg)                                                  # el agente recibe exactamente lo que fijo la persona
+        self.assertEqual(c.get("/api/agentes").get_json()["agentes"][0]["config"], cfg)
+
+    def test_tiktok_exige_privacidad_elegida_y_consentimiento(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        malos = [{}, {"consentimiento": True}, {"privacidad": "SELF_ONLY"}, {"privacidad": "SELF_ONLY", "consentimiento": "true"},
+                 {"privacidad": "SELF_ONLY", "consentimiento": False}, {"privacidad": "TODOS", "consentimiento": True}, {"privacidad": "", "consentimiento": True}]
+        for tt in malos:
+            self.assertEqual(self.crear(c, [gid], permisos=["publicar_tiktok"], config={"tiktok": tt})[0].status_code, 400, tt)
+        for campo in ("comentarios", "duo", "stitch"):                                  # solo si o no: nada de "yes" ni 1
+            self.assertEqual(self.crear(c, [gid], permisos=["publicar_tiktok"], config={"tiktok": dict(self.TT, **{campo: "yes"})})[0].status_code, 400)
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM agentes_llaves")["n"], 0)
+
+    def test_falta_la_config_de_una_red_con_permiso(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        r, j = self.crear(c, [gid], permisos=["publicar_youtube"])
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("YouTube", j["error"])
+        self.assertEqual(self.crear(c, [gid], permisos=["publicar_youtube"], config={"tiktok": self.TT})[0].status_code, 400)
+
+    def test_config_de_una_red_sin_permiso_se_descarta(self):
+        c = self.cliente()
+        r, j = self.crear(c, [self.grupo(c)], permisos=["leer"], config={"tiktok": self.TT, "youtube": {"privacidad": "public"}})
+        self.assertEqual((r.status_code, j["agente"]["config"]), (201, {}))
+
+    def test_maximo_por_dia_y_privacidad_de_youtube(self):
+        self.primer_admin()
+        a = self.cliente("s9", "jefe@gmail.com", extra={"ADMIN_EMAILS": {"jefe@gmail.com"}})
+        n = [0]
+
+        def con(red, **cfg):
+            permiso = {"facebook": "publicar_facebook", "youtube": "publicar_youtube", "tiktok": "publicar_tiktok"}[red]
+            extra = dict(self.TT) if red == "tiktok" else {}
+            n[0] += 1
+            return self.crear(a, [self.grupo(a, "G%d" % n[0])], permisos=[permiso], config={red: dict(extra, **cfg)})   # un agente por grupo
+        for red, tope in (("facebook", 10), ("youtube", 10), ("tiktok", 10)):
+            self.assertEqual(con(red, max_por_dia=tope)[0].status_code, 201, red)        # el tope exacto vale
+            for malo in (0, tope + 1, -1, "x", True):
+                self.assertEqual(con(red, max_por_dia=malo)[0].status_code, 400, (red, malo))
+        self.assertEqual(con("facebook")[1]["agente"]["config"]["facebook"]["max_por_dia"], agentes.POR_DIA_DEFECTO)
+        self.assertEqual(con("youtube")[1]["agente"]["config"]["youtube"]["privacidad"], "private")    # sin elegir: lo mas privado
+        self.assertEqual(con("youtube", privacidad="secreto")[0].status_code, 400)
+
+    def test_editar_permisos_conserva_o_exige_la_config(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        j = self.crear(c, [gid], permisos=["publicar_youtube", "publicar_tiktok"], config={"youtube": {"max_por_dia": 1}, "tiktok": self.TT})[1]
+        aid, antes = j["agente"]["id"], j["agente"]["config"]
+        r = c.patch("/api/agentes/" + aid, json={"permisos": ["leer", "publicar_youtube", "publicar_tiktok"]}, headers=ORIGEN)   # sin mandar config
+        self.assertEqual((r.status_code, r.get_json()["agente"]["config"]), (200, antes))
+        r = c.patch("/api/agentes/" + aid, json={"config": {"youtube": {"max_por_dia": 7, "privacidad": "public"}}}, headers=ORIGEN)
+        cfg = r.get_json()["agente"]["config"]
+        self.assertEqual(cfg["youtube"]["max_por_dia"], 7)
+        self.assertEqual(cfg["tiktok"], antes["tiktok"])                                  # TikTok no se toco: ni su consentimiento ni su fecha
+        r = c.patch("/api/agentes/" + aid, json={"permisos": ["leer"]}, headers=ORIGEN)   # quitar los permisos quita su config
+        self.assertEqual(r.get_json()["agente"]["config"], {})
+        r = c.patch("/api/agentes/" + aid, json={"permisos": ["leer", "publicar_tiktok"]}, headers=ORIGEN)   # volver a darlo exige configurarlo de nuevo
+        self.assertEqual(r.status_code, 400)
+        r = c.patch("/api/agentes/" + aid, json={"permisos": ["leer", "publicar_tiktok"], "config": {"tiktok": self.TT}}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200)
+
+    def test_listar_trae_los_limites_para_la_pantalla(self):
+        c = self.cliente()
+        j = c.get("/api/agentes").get_json()
+        self.assertEqual(j["limites"]["max_por_dia"], {"facebook": 10, "youtube": 10, "tiktok": 10})
+        self.assertEqual(j["limites"]["por_dia_defecto"], agentes.POR_DIA_DEFECTO)
+
+    # ------------------------------------------------------------------ actividad
+    def test_actividad_registra_y_no_filtra_la_llave(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        j = self.crear(c, [gid])[1]
+        self.llamar(j["llave"])
+        self.llamar(j["llave"], "/api/agente/v1/grupos/%s/publicaciones" % gid)
+        self.llamar("dk_ag_mala")                                                    # una llave mala no deja registro (no hay dueno)
+        a = c.get("/api/agentes/actividad").get_json()["actividad"]
+        self.assertEqual(len(a), 2)
+        self.assertEqual({x["resultado"] for x in a}, {"ok"})
+        self.assertEqual({x["agente"] for x in a}, {"Bot"})
+        self.assertNotIn(j["llave"], str(a))
+        self.assertEqual(len(c.get("/api/agentes/actividad?agente=" + j["agente"]["id"] + "&limite=1").get_json()["actividad"]), 1)
+        self.assertEqual(c.get("/api/agentes/actividad?agente=otro").get_json()["actividad"], [])
+
+    def test_actividad_es_solo_del_dueno(self):
+        c = self.cliente()
+        j = self.crear(c, [self.grupo(c)])[1]
+        self.llamar(j["llave"])
+        otro = self.cliente("s2", "beto@gmail.com")
+        self.assertEqual(otro.get("/api/agentes/actividad").get_json()["actividad"], [])
+
+    def test_rotar_y_revocar_quedan_en_la_actividad(self):
+        c = self.cliente()
+        aid = self.crear(c, [self.grupo(c)])[1]["agente"]["id"]
+        c.post("/api/agentes/%s/rotar" % aid, headers=ORIGEN)
+        c.delete("/api/agentes/" + aid, headers=ORIGEN)
+        acciones = {x["accion"] for x in c.get("/api/agentes/actividad").get_json()["actividad"]}
+        self.assertEqual(acciones, {"rotar llave", "revocar llave"})
+
+    def test_borrar_el_usuario_borra_sus_llaves_y_actividad(self):
+        c = self.cliente()
+        j = self.crear(c, [self.grupo(c)])[1]
+        self.llamar(j["llave"])
+        self.db.run("PRAGMA foreign_keys = ON")
+        self.db.run("DELETE FROM usuarios")
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM agentes_llaves")["n"], 0)
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM agentes_actividad")["n"], 0)
+
+
+class PruebasFlujosAgente(PruebasAgentes):
+    """Flujos del agente por la API (/api/agente/v1/flujos) y el manifiesto `puede_hacer` de /yo. Hereda los ayudantes (sin repetir las pruebas)."""
+    FLUJOS = "/api/agente/v1/flujos"
+
+    def agente(self, sub="s1", email="ana@gmail.com", permisos=("leer", "flujos", "publicar_youtube"), nombre="Bot"):
+        c = self.cliente(sub, email)
+        gid = self.grupo(c, "G" + sub)
+        r, j = c.post("/api/agentes", json={"nombre": nombre, "grupos": [gid], "permisos": list(permisos),
+                                            "config": {"youtube": {"privacidad": "private", "max_por_dia": 2}}}, headers=ORIGEN), None
+        self.assertEqual(r.status_code, 201, r.get_json())
+        j = r.get_json()
+        return c, gid, j["llave"], j["agente"]["id"]
+
+    def api(self, llave, metodo, ruta, cuerpo=None):
+        return self.app.test_client().open(ruta, method=metodo, headers={"Authorization": "Bearer " + llave}, json=cuerpo)
+
+    def cuerpo(self, gid, **cambios):
+        base = {"nombre": "Diario", "horarios": ["18:00", "09:00"], "carpeta": {"grupo_id": gid, "id": "carp1", "ruta": "DEDIKA APP / Videos"}, "redes": ["youtube"]}
+        return dict(base, **cambios)
+
+    def test_manifiesto_de_flujos_en_yo(self):
+        c, gid, llave, _ = self.agente()
+        j = self.llamar(llave).get_json()
+        flujos = [p for p in j["puede_hacer"] if p["id"] == "flujos"][0]
+        self.assertEqual(len(flujos["acciones"]), 6)
+        self.assertEqual(flujos["limites"]["max"], agentes.FLUJOS_PLAN[agentes.PLAN_ACTUAL])
+        self.assertEqual(flujos["limites"]["restantes"], flujos["limites"]["max"])
+        self.assertEqual(flujos["limites"]["max_por_dia"], {"youtube": 2})
+        self.assertEqual(flujos["limites"]["horarios_max"], agentes.MAX_HORARIOS_FLUJO)
+        self.assertIn("youtube", flujos["forma"]["redes"])
+        self.assertIn("tono", flujos["forma"]["estilo"])
+
+    def test_sin_permiso_de_flujos_no_hay_flujos(self):
+        c, gid, llave, _ = self.agente(permisos=("leer",))
+        j = self.llamar(llave).get_json()
+        self.assertNotIn("flujos", [p["id"] for p in j["puede_hacer"]])
+        self.assertEqual(self.api(llave, "GET", self.FLUJOS).status_code, 403)
+        self.assertEqual(self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid)).status_code, 403)
+        self.assertEqual(self.api("dk_ag_inventada", "GET", self.FLUJOS).status_code, 401)
+
+    def test_crear_listar_y_ordenar_horarios(self):
+        c, gid, llave, _ = self.agente()
+        r = self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid))
+        self.assertEqual(r.status_code, 201, r.get_json())
+        f = r.get_json()["flujo"]
+        self.assertEqual((f["nombre"], f["horarios"], f["redes"], f["activo"]), ("Diario", ["09:00", "18:00"], ["youtube"], True))
+        self.assertEqual(f["estilo"]["fuente"], "dedika")                               # sin elegir: Gemini de Dedika
+        self.assertEqual(r.get_json()["cupo"]["creados"], 1)
+        lista = self.api(llave, "GET", self.FLUJOS).get_json()
+        self.assertEqual([x["id"] for x in lista["flujos"]], [f["id"]])
+        self.assertEqual(lista["cupo"]["restantes"], lista["cupo"]["max"] - 1)
+
+    def test_validaciones_al_crear_un_flujo(self):
+        c, gid, llave, _ = self.agente()
+        otro = self.grupo(self.cliente("s2", "beto@gmail.com"), "Ajeno")
+        malos = [
+            self.cuerpo(gid, nombre="  "),
+            self.cuerpo(gid, horarios=[]),
+            self.cuerpo(gid, horarios=["25:00"]),
+            self.cuerpo(gid, horarios=["9:00"]),
+            self.cuerpo(gid, horarios="09:00"),
+            self.cuerpo(gid, horarios=["09:00", "09:00"]),
+            self.cuerpo(gid, horarios=["%02d:00" % h for h in range(agentes.MAX_HORARIOS_FLUJO + 1)]),
+            self.cuerpo(gid, horarios=["08:00", "12:00", "18:00"]),                      # supera el maximo diario de YouTube (2)
+            self.cuerpo(gid, carpeta={"grupo_id": gid}),
+            self.cuerpo(gid, carpeta={"grupo_id": otro, "id": "x", "ruta": "Ajena"}),    # grupo de otra persona
+            self.cuerpo(gid, redes=[]),
+            self.cuerpo(gid, redes=["tiktok"]),                                          # red que la llave no puede publicar
+            self.cuerpo(gid, estilo={"tono": "enojado"}),
+            self.cuerpo(gid, estilo={"emojis": "si"}),
+            self.cuerpo(gid, estilo={"fuente": "otra"}),
+            self.cuerpo(gid, estilo={"fuente": "propia"}),                               # sin Gemini propio conectado
+        ]
+        for m in malos:
+            self.assertEqual(self.api(llave, "POST", self.FLUJOS, m).status_code, 400, m)
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM agentes_flujos")["n"], 0)
+
+    def test_nombre_repetido_no_vale_aunque_cambien_las_mayusculas(self):
+        c, gid, llave, _ = self.agente()
+        self.assertEqual(self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid, nombre="Otro")).status_code, 201)
+        self.assertEqual(self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid, nombre="OTRO")).status_code, 400)
+
+    def test_limite_de_flujos_por_plan(self):
+        c, gid, llave, _ = self.agente()
+        with mock.patch.dict(agentes.FLUJOS_PLAN, {agentes.PLAN_ACTUAL: 1}):
+            r1 = self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid, nombre="Uno"))
+            self.assertEqual(r1.status_code, 201)
+            r2 = self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid, nombre="Dos"))
+            self.assertEqual(r2.status_code, 403)
+            self.assertEqual(r2.get_json()["cupo"]["restantes"], 0)
+            self.assertEqual(self.api(llave, "DELETE", self.FLUJOS + "/" + r1.get_json()["flujo"]["id"]).status_code, 200)
+            self.assertEqual(self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid, nombre="Dos")).status_code, 201)   # al borrar queda cupo
+
+    def test_cambiar_conserva_lo_que_no_se_manda_y_pausar_activar(self):
+        c, gid, llave, _ = self.agente()
+        fid = self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid)).get_json()["flujo"]["id"]
+        r = self.api(llave, "PATCH", self.FLUJOS + "/" + fid, {"horarios": ["20:30"], "estilo": {"tono": "formal"}})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        f = r.get_json()["flujo"]
+        self.assertEqual((f["nombre"], f["horarios"], f["estilo"]["tono"], f["estilo"]["idioma"]), ("Diario", ["20:30"], "formal", "es"))
+        self.assertEqual(f["carpeta"]["id"], "carp1")
+        self.assertEqual(self.api(llave, "PATCH", self.FLUJOS + "/" + fid, {"horarios": ["08:00", "09:00", "10:00"]}).status_code, 400)
+        self.assertEqual(self.api(llave, "PATCH", self.FLUJOS + "/" + fid, {"nombre": "Diario"}).status_code, 200)   # su propio nombre no cuenta como repetido
+        self.assertFalse(self.api(llave, "POST", self.FLUJOS + "/" + fid + "/pausar").get_json()["flujo"]["activo"])
+        self.assertEqual(self.db.uno("SELECT activo FROM agentes_flujos WHERE id = %s", (fid,))["activo"], 0)
+        self.assertTrue(self.api(llave, "POST", self.FLUJOS + "/" + fid + "/activar").get_json()["flujo"]["activo"])
+
+    def test_un_agente_no_ve_ni_toca_los_flujos_de_otro(self):
+        c, gid, llave, _ = self.agente()
+        c2, gid2, llave2, _ = self.agente("s2", "beto@gmail.com", nombre="Otro bot")
+        fid = self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid)).get_json()["flujo"]["id"]
+        self.assertEqual(self.api(llave2, "GET", self.FLUJOS).get_json()["flujos"], [])
+        for metodo, ruta in (("PATCH", ""), ("DELETE", ""), ("POST", "/pausar"), ("POST", "/activar")):
+            self.assertEqual(self.api(llave2, metodo, self.FLUJOS + "/" + fid + ruta, {"nombre": "Robado"}).status_code, 404, (metodo, ruta))
+        self.assertEqual(self.db.uno("SELECT nombre FROM agentes_flujos WHERE id = %s", (fid,))["nombre"], "Diario")
+
+    def test_revocar_la_llave_pausa_sus_flujos(self):
+        c, gid, llave, agente_id = self.agente()
+        fid = self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid)).get_json()["flujo"]["id"]
+        self.assertEqual(c.delete("/api/agentes/" + agente_id, headers=ORIGEN).status_code, 200)
+        self.assertEqual(self.db.uno("SELECT activo FROM agentes_flujos WHERE id = %s", (fid,))["activo"], 0)
+        self.assertEqual(self.api(llave, "GET", self.FLUJOS).status_code, 401)           # la llave revocada ya no entra
+
+
+    def test_nodos_nuevos_por_defecto(self):
+        c, gid, llave, _ = self.agente()
+        f = self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid)).get_json()["flujo"]
+        self.assertEqual(f["dias"], list(agentes.DIAS_FLUJO))
+        self.assertEqual((f["toma"], f["adaptar"]), ("antiguo", True))
+        self.assertNotIn("comentario", f)                                   # el primer comentario ya no existe
+        self.assertEqual(f["mover"], {"activo": True, "nombre": "Publicados"})
+
+    def test_crear_con_los_nodos_nuevos(self):
+        c, gid, llave, _ = self.agente()
+        r = self.api(llave, "POST", self.FLUJOS, self.cuerpo(
+            gid, dias=["vie", "lun", "lun"], toma="aleatorio", adaptar=False,
+            mover={"nombre": "  Subidos "}))
+        self.assertEqual(r.status_code, 201, r.get_json())
+        f = r.get_json()["flujo"]
+        self.assertEqual((f["dias"], f["toma"], f["adaptar"]), (["lun", "vie"], "aleatorio", False))
+        self.assertEqual(f["mover"], {"activo": True, "nombre": "Subidos"})
+
+    def test_validaciones_de_los_nodos_nuevos(self):
+        c, gid, llave, _ = self.agente()
+        malos = [
+            self.cuerpo(gid, dias=[]), self.cuerpo(gid, dias=["lunes"]), self.cuerpo(gid, dias="lun"),
+            self.cuerpo(gid, toma="el mejor"), self.cuerpo(gid, adaptar="si"),
+            self.cuerpo(gid, mover="Publicados"),
+            self.cuerpo(gid, mover={"activo": "si"}),
+            self.cuerpo(gid, mover={"nombre": "   "}),
+            self.cuerpo(gid, mover={"nombre": "a/b"}),
+            self.cuerpo(gid, mover={"nombre": "a\\b"}),
+        ]
+        for m in malos:
+            self.assertEqual(self.api(llave, "POST", self.FLUJOS, m).status_code, 400, m)
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM agentes_flujos")["n"], 0)
+        # apagado, no estorba: mover apagado no pide nombre
+        ok = self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid, mover={"activo": False, "nombre": ""}))
+        self.assertEqual(ok.status_code, 201, ok.get_json())
+
+    def test_cambiar_un_nodo_nuevo_conserva_los_demas(self):
+        c, gid, llave, _ = self.agente()
+        fid = self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid, dias=["sab", "dom"], toma="nombre", mover={"nombre": "Listos"})).get_json()["flujo"]["id"]
+        r = self.api(llave, "PATCH", self.FLUJOS + "/" + fid, {"adaptar": False})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        f = r.get_json()["flujo"]
+        self.assertEqual((f["dias"], f["toma"], f["mover"]["nombre"], f["adaptar"]), (["sab", "dom"], "nombre", "Listos", False))
+        r2 = self.api(llave, "PATCH", self.FLUJOS + "/" + fid, {"mover": {"nombre": "Subidos"}})        # solo el nombre: lo demas queda
+        self.assertEqual(r2.get_json()["flujo"]["mover"], {"activo": True, "nombre": "Subidos"})
+        self.assertEqual(self.api(llave, "PATCH", self.FLUJOS + "/" + fid, {"mover": {"nombre": ""}}).status_code, 400)   # activo no puede quedar sin nombre
+
+    def test_flujo_hecho_antes_de_los_nodos_nuevos_recibe_valores_por_defecto(self):
+        c, gid, llave, agente_id = self.agente()
+        dueno = self.db.uno("SELECT usuario_id FROM agentes_llaves WHERE id = %s", (agente_id,))["usuario_id"]
+        datos = '{"horarios": ["09:00"], "carpeta": {"grupo_id": "%s", "id": "x", "ruta": "R"}, "estilo": {}, "redes": ["youtube"], "comentario": {"activo": true, "texto": "x", "redes": ["youtube"]}}' % gid
+        self.db.run("INSERT INTO agentes_flujos (id, llave_id, usuario_id, nombre, datos, activo, creado, actualizado) VALUES (%s, %s, %s, %s, %s, 1, %s, %s)",
+                    ("viejo1", agente_id, dueno, "Viejo", datos, "2026-12-01T00:00:00", "2026-12-01T00:00:00"))
+        f = self.api(llave, "GET", self.FLUJOS).get_json()["flujos"][0]
+        self.assertEqual((f["dias"], f["toma"], f["adaptar"], f["mover"]["nombre"]), (list(agentes.DIAS_FLUJO), "antiguo", True, "Publicados"))
+        self.assertNotIn("comentario", f)                                                                         # un comentario guardado antes ya no se muestra
+        self.assertEqual(self.api(llave, "PATCH", self.FLUJOS + "/viejo1", {"toma": "reciente"}).status_code, 200)   # y se puede editar
+
+    def test_el_manifiesto_explica_los_nodos_nuevos(self):
+        c, gid, llave, _ = self.agente()
+        forma = [p for p in self.llamar(llave).get_json()["puede_hacer"] if p["id"] == "flujos"][0]["forma"]
+        for clave in ("dias", "toma", "adaptar", "mover"):
+            self.assertIn(clave, forma)
+        self.assertNotIn("comentario", forma)
+
+
+class PruebasAgentesSoloAdmin(PruebasAgentes):
+    """AGENTES_SOLO_ADMIN: mientras los agentes estan en pruebas, /api/agentes es solo del administrador."""
+
+    def test_miembro_no_puede_ver_ni_crear(self):
+        self.primer_admin()
+        c = self.cliente(extra={"AGENTES_SOLO_ADMIN": True})
+        gid = self.grupo(c)
+        self.assertEqual(c.get("/api/agentes").status_code, 403)
+        r, j = self.crear(c, [gid])
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(j["error"], "Esta función todavía no está disponible.")
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM agentes_llaves")["n"], 0)
+
+    def test_admin_si_puede(self):
+        self.primer_admin()
+        a = self.cliente("s9", "jefe@gmail.com", extra={"ADMIN_EMAILS": {"jefe@gmail.com"}, "AGENTES_SOLO_ADMIN": True})
+        self.assertEqual(a.get("/api/agentes").status_code, 200)
+        self.assertEqual(self.crear(a, [self.grupo(a)])[0].status_code, 201)
+
+    def test_abierto_cuando_se_apaga(self):
+        self.primer_admin()
+        c = self.cliente(extra={"AGENTES_SOLO_ADMIN": False})
+        self.assertEqual(c.get("/api/agentes").status_code, 200)
+        self.assertEqual(self.crear(c, [self.grupo(c)])[0].status_code, 201)
+
+    def test_la_api_con_llave_no_se_bloquea(self):
+        self.primer_admin()
+        a = self.cliente("s9", "jefe@gmail.com", extra={"ADMIN_EMAILS": {"jefe@gmail.com"}, "AGENTES_SOLO_ADMIN": True})
+        llave = self.crear(a, [self.grupo(a)])[1]["llave"]
+        self.assertEqual(self.llamar(llave).status_code, 200)
+
+
+for _nombre in [n for n in vars(PruebasAgentes) if n.startswith("test_")]:
+    setattr(PruebasFlujosAgente, _nombre, None)     # hereda solo los ayudantes: las pruebas de arriba no se repiten
+    setattr(PruebasAgentesSoloAdmin, _nombre, None)
+
+
+if __name__ == "__main__":
+    unittest.main()

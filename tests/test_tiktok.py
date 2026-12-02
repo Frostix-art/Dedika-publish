@@ -101,6 +101,49 @@ class PruebasTiktok(unittest.TestCase):
         gid = self.grupo(c)
         self.assertEqual(c.get("/api/tiktok/cuentas").get_json()["cuentas"], [{"conectado": False, "grupo_id": gid}])
 
+    def test_cuenta_oficial_aparece_conectada_sin_tokens(self):
+        # Conectada con el inicio de sesion oficial de TikTok (tiktok_oficial.py): la lista la muestra y manda sobre la key vieja.
+        c = self.cliente()
+        gid = self.grupo(c)
+        uid = self.db.uno("SELECT usuario_id FROM grupos WHERE id = %s", (gid,))["usuario_id"]
+        self.db.run("INSERT INTO tiktok_oficial_cuentas (grupo_id, usuario_id, open_id, nombre, avatar, access_enc, refresh_enc, vence, conectado) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)", (gid, uid, "o1", "Charlas", "https://x/a.jpg", "AAA", "BBB", "9999999999", "2026-12-02"))
+        r = c.get("/api/tiktok/cuentas")
+        cuenta = r.get_json()["cuentas"][0]
+        self.assertEqual((cuenta["conectado"], cuenta["usuario"], cuenta["estado"], cuenta["oficial"], cuenta["foto"]), (True, "Charlas", "conectado", True, "https://x/a.jpg"))
+        for secreto in ("AAA", "BBB", "access", "refresh"):
+            self.assertNotIn(secreto, r.get_data(as_text=True))
+
+    def test_cuenta_oficial_no_se_repite_en_dos_grupos(self):
+        # La misma cuenta de TikTok (open_id) solo puede estar en un grupo de la persona; reconectar el mismo grupo si vale.
+        from app import tiktok_oficial as tto
+
+        class R:
+            def __init__(s, d):
+                s.status_code, s.content, s._d = 200, b"x", d
+
+            def json(s):
+                return s._d
+
+        def falso_tiktok(metodo, url, **kw):
+            if metodo == "POST":
+                return R({"access_token": "AT", "refresh_token": "RT", "expires_in": 3600, "scope": "user.info.basic,video.publish", "open_id": "abc"})
+            return R({"data": {"user": {"open_id": "abc", "display_name": "Charlas", "avatar_url": None}}})
+        c = self.cliente()
+        g1, g2 = self.grupo(c, "Uno"), self.grupo(c, "Dos")
+        uid = self.db.uno("SELECT usuario_id FROM grupos WHERE id = %s", (g1,))["usuario_id"]
+
+        def conectar(gid):
+            with c.application.app_context():
+                estado = tto._firmador().dumps({"n": "n1", "g": gid, "u": uid})
+            c.set_cookie(tto.COOKIE_ESTADO, "n1")
+            return c.get(tto.CALLBACK, query_string={"code": "x", "state": estado}).headers["Location"]
+        with mock.patch.object(tto, "_http", falso_tiktok):
+            self.assertIn("tiktok=ok", conectar(g1))
+            self.assertIn("cuenta_repetida", conectar(g2))
+            self.assertIsNone(self.db.uno("SELECT 1 AS x FROM tiktok_oficial_cuentas WHERE grupo_id = %s", (g2,)))
+            self.assertIn("tiktok=ok", conectar(g1))                                  # reconectar el mismo grupo no es repetir
+
     def test_conectar_guarda_cifrado_y_no_devuelve_la_key(self):
         c = self.cliente()
         gid = self.grupo(c)
@@ -178,7 +221,7 @@ class PruebasTiktok(unittest.TestCase):
         g2 = self.grupo(c, "Dos")
         r = self.conectar(c, g2)
         self.assertEqual(r.status_code, 409)
-        self.assertIn("otro de tus grupos", r.get_json()["error"])
+        self.assertIn("otro grupo", r.get_json()["error"])
         self.bp.cuentas[KEY2] = [{"id": 11, "platform": "tiktok", "username": "cine_express"}]  # otra key, misma cuenta
         self.assertEqual(self.conectar(c, g2, key=KEY2).status_code, 409)
         self.bp.cuentas[KEY2] = [{"id": 22, "platform": "tiktok", "username": "la_receta"}]

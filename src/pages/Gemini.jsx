@@ -17,25 +17,38 @@ function leerTema() {
   try { return localStorage.getItem(CLAVE_TEMA) === 'oscuro' ? 'oscuro' : 'claro' } catch { return 'claro' }
 }
 
-// En modo demo no hay servidor: las conversaciones viven solo en memoria (mientras no recargues la página).
+import { leerDemo, registrarDemo } from '../demoDb.js'
+
+// En modo prueba no hay servidor: las conversaciones empiezan vacías y se guardan en la base local (demoDb.js), solo en npm run dev.
 const CONTEXTO_VACIO = { nombre: '', tono: 'cercano', instrucciones: '' }
 const demoStore = { convs: [], n: 0, ctx: { ...CONTEXTO_VACIO } }
+let tiendaLista = false
+// La base se lee después de que cargan los módulos, así que la tienda se llena la primera vez que se usa.
+function tienda() {
+  if (!tiendaLista) {
+    tiendaLista = true
+    const guardada = leerDemo('gemini.prueba', null)
+    if (guardada) Object.assign(demoStore, guardada)
+    registrarDemo('gemini.prueba', () => demoStore)
+  }
+  return demoStore
+}
 const demoApi = {
-  listar: async () => demoStore.convs.map(({ id, titulo, actualizada }) => ({ id, titulo, actualizada })),
+  listar: async () => tienda().convs.map(({ id, titulo, actualizada }) => ({ id, titulo, actualizada })),
   crear: async () => {
-    const c = { id: 'demo-' + ++demoStore.n, titulo: 'Nueva conversación', actualizada: new Date().toISOString(), mensajes: [] }
-    demoStore.convs.unshift(c)
+    const c = { id: 'demo-' + ++tienda().n, titulo: 'Nueva conversación', actualizada: new Date().toISOString(), mensajes: [] }
+    tienda().convs.unshift(c)
     return { id: c.id, titulo: c.titulo, actualizada: c.actualizada }
   },
-  leer: async (id) => demoStore.convs.find((c) => c.id === id)?.mensajes || [],
-  borrar: async (id) => { demoStore.convs = demoStore.convs.filter((c) => c.id !== id) },
+  leer: async (id) => tienda().convs.find((c) => c.id === id)?.mensajes || [],
+  borrar: async (id) => { tienda().convs = tienda().convs.filter((c) => c.id !== id) },
   enviar: async (id, texto) => {
-    const c = demoStore.convs.find((x) => x.id === id)
+    const c = tienda().convs.find((x) => x.id === id)
     if (!c.mensajes.length) c.titulo = texto.length > 40 ? texto.slice(0, 40).trimEnd() + '…' : texto
     c.actualizada = new Date().toISOString()
     const mensajes = [
       { id: 'u' + Date.now(), rol: 'user', texto },
-      { id: 'm' + Date.now(), rol: 'model', texto: 'Esta es una respuesta de prueba del modo demo. Con tu API key real, aquí responde Gemini.' },
+      { id: 'm' + Date.now(), rol: 'model', texto: 'Esta es una respuesta de prueba. Con tu API key real, aquí responde Gemini.' },
     ]
     c.mensajes.push(...mensajes)
     return { conversacion: { id: c.id, titulo: c.titulo, actualizada: c.actualizada }, mensajes }
@@ -44,14 +57,14 @@ const demoApi = {
 const apiPlanes = { confirmar: confirmarPlan, descartar: descartarPlan, ver: verPlan }
 const realApi = { listar: listarConversaciones, crear: crearConversacion, leer: leerConversacion, borrar: borrarConversacion, enviar: enviarMensaje }
 
-// Contexto de Gema (nombre, tono, instrucciones). En demo vive en memoria.
+// Contexto de Gema (nombre, tono, instrucciones). En la prueba local se guarda en la base local.
 const demoContexto = {
-  leer: async () => ({ ...demoStore.ctx }),
+  leer: async () => ({ ...tienda().ctx }),
   guardar: async (d) => {
-    demoStore.ctx = { nombre: String(d.nombre || '').trim().slice(0, 40), tono: d.tono || 'cercano', instrucciones: String(d.instrucciones || '').trim().slice(0, 1500) }
-    return { ...demoStore.ctx }
+    tienda().ctx = { nombre: String(d.nombre || '').trim().slice(0, 40), tono: d.tono || 'cercano', instrucciones: String(d.instrucciones || '').trim().slice(0, 1500) }
+    return { ...tienda().ctx }
   },
-  restablecer: async () => { demoStore.ctx = { ...CONTEXTO_VACIO }; return { ...demoStore.ctx } },
+  restablecer: async () => { tienda().ctx = { ...CONTEXTO_VACIO }; return { ...tienda().ctx } },
 }
 const realContexto = { leer: leerContexto, guardar: guardarContexto, restablecer: restablecerContexto }
 

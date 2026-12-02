@@ -79,6 +79,7 @@ export const EN_3 = [
   [`Ayúdame a escribir una descripción para mi video`, `Help me write a description for my video`],
   [`Dame ideas de contenido para esta semana`, `Give me content ideas for this week`],
   [`¿Cuál es el mejor horario para publicar?`, `What is the best time to post?`],
+  [`Esta es una respuesta de prueba. Con tu API key real, aquí responde Gemini.`, `This is a test reply. With your real API key, Gemini answers here.`],
   [`Esta es una respuesta de prueba del modo demo. Con tu API key real, aquí responde Gemini.`, `This is a test reply from demo mode. With your real API key, Gemini answers here.`],
   [`¿Borrar esta conversación? No se puede deshacer.`, `Delete this conversation? This cannot be undone.`],
   [`No pude usar el micrófono.`, `I couldn't use the microphone.`],
@@ -137,6 +138,7 @@ export const EN_3 = [
   [`Continuar con Google`, `Continue with Google`],
   [`Conecta tus propias cuentas y publica tu propio contenido.`, `Connect your own accounts and publish your own content.`],
   [`Entrar como demo (solo en local)`, `Enter as demo (local only)`],
+  [`Entrar en modo prueba (solo en local)`, `Enter test mode (local only)`],
   [`Falta configurar en Railway`, `Needs configuration in Railway`],
   [`Variables sin valor:`, `Variables without a value:`],
   [`Dirección de redirección autorizada en Google Cloud:`, `Authorized redirect URI in Google Cloud:`],
@@ -151,6 +153,7 @@ export const EN_3 = [
   [`Esta cuenta está bloqueada. Contacta al soporte de Dedika Studio.`, `This account is blocked. Contact Dedika Studio support.`],
   [`Ese correo ya está asociado a otra cuenta de Google.`, `That email is already associated with another Google account.`],
   [`No se pudo iniciar sesión.`, `Could not sign in.`],
+  [`El servidor (API) no está corriendo en local, así que Google no puede responder. Usa "Entrar en modo prueba" para seguir viendo las pantallas.`, `The server (API) is not running locally, so Google cannot respond. Use "Enter test mode" to keep viewing the screens.`],
   [`El servidor (API) no está corriendo en local, así que Google no puede responder. Usa "Entrar como demo" para seguir viendo las pantallas.`, `The server (API) is not running locally, so Google cannot respond. Use "Enter as demo" to keep viewing the screens.`],
   [`No se pudo conectar con el servidor. Inténtalo de nuevo en un momento.`, `Could not connect to the server. Try again in a moment.`],
 

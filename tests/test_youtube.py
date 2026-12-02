@@ -149,6 +149,13 @@ class PruebasYoutube(unittest.TestCase):
         otro = dict(CANAL, canal_id="UC222", titulo="Otro")
         self.assertTrue(self.conectar(c, g2, canal=otro).headers["Location"].startswith("/cuenta?youtube=ok"))
 
+    def test_un_canal_tampoco_sirve_a_dos_usuarios(self):
+        self.listo()
+        c2 = self.cliente(sub="s2", email="bea@gmail.com")
+        g2 = self.grupo(c2, "Otro")
+        self.assertIn("canal_otro_usuario", self.conectar(c2, g2).headers["Location"])
+        self.assertIsNone(self.db.uno("SELECT * FROM youtube_cuentas WHERE grupo_id = %s", (g2,)))
+
     def test_cuenta_sin_canal(self):
         c = self.cliente()
         gid = self.grupo(c)

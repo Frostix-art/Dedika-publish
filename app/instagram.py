@@ -89,10 +89,13 @@ def agregar(grupo_id):
                       "instagram_content_publish, cámbialo en Facebook y vuelve a intentarlo.", 409)
     if d["estado"] != "vinculado":
         return _error("Facebook no pudo responder ahora. Inténtalo de nuevo en un momento.", 502)
+    if db.uno("SELECT x.grupo_id FROM instagram_cuentas x JOIN grupos g ON g.id = x.grupo_id "
+              "WHERE x.ig_id = %s AND x.grupo_id <> %s AND g.usuario_id <> %s", (d["id"], grupo_id, current_user()["id"])):
+        return _error("Esta cuenta ya está enlazada a otro usuario.", 409)
     otro = db.uno("SELECT x.grupo_id FROM instagram_cuentas x JOIN grupos g ON g.id = x.grupo_id "
-                  "WHERE g.usuario_id = %s AND x.ig_id = %s AND x.grupo_id <> %s", (current_user()["id"], d["id"], grupo_id))
+                  "WHERE x.ig_id = %s AND x.grupo_id <> %s", (d["id"], grupo_id))
     if otro:
-        return _error("Ese Instagram ya está en otro de tus grupos. Una cuenta de Instagram solo puede estar en un grupo.", 409)
+        return _error("Ese Instagram ya está en otro grupo. Una cuenta de Instagram solo puede estar en un grupo.", 409)
     hora = ahora()
     db.run("DELETE FROM instagram_cuentas WHERE grupo_id = %s", (grupo_id,))
     db.run("INSERT INTO instagram_cuentas (grupo_id, ig_id, usuario, estado, conectado, verificado) VALUES (%s, %s, %s, %s, %s, %s)",

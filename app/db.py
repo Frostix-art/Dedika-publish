@@ -357,6 +357,57 @@ ESQUEMA = (
         UNIQUE (grupo_id, archivo_id)
     )""",
     "CREATE INDEX IF NOT EXISTS muse_videos_usuario ON muse_videos (usuario_id, detectado)",
+    # Agentes de IA de cada persona (app/agentes.py). La llave completa NUNCA se guarda: solo su huella (sha256) y los ultimos 4 caracteres.
+    # grupos y permisos son listas JSON. estado: activa | revocada. vence = fecha ISO en UTC o NULL (sin vencimiento).
+    """CREATE TABLE IF NOT EXISTS agentes_llaves (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        nombre TEXT NOT NULL,
+        llave_hash TEXT NOT NULL UNIQUE,
+        ultimos4 TEXT NOT NULL,
+        grupos TEXT NOT NULL,
+        permisos TEXT NOT NULL,
+        config TEXT NOT NULL DEFAULT '{}',
+        estado TEXT NOT NULL DEFAULT 'activa',
+        creada TEXT NOT NULL,
+        vence TEXT,
+        ultimo_uso TEXT,
+        revocada TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS agentes_llaves_usuario ON agentes_llaves (usuario_id, creada)",
+    # Registro de lo que hace cada llave (lo que la persona ve en Agentes > Actividad). resultado: ok | denegado | error.
+    # El detalle es una frase corta: nunca lleva la llave, tokens ni contenido de los videos.
+    """CREATE TABLE IF NOT EXISTS agentes_actividad (
+        id TEXT PRIMARY KEY,
+        llave_id TEXT NOT NULL REFERENCES agentes_llaves(id) ON DELETE CASCADE,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        grupo_id TEXT,
+        accion TEXT NOT NULL,
+        resultado TEXT NOT NULL,
+        detalle TEXT,
+        creado TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS agentes_actividad_usuario ON agentes_actividad (usuario_id, creado)",
+    # Uso de Gemini de Dedika (llave de la empresa): descripciones escritas por persona y dia. Sirve para el tope diario por plan y el tope mensual global.
+    """CREATE TABLE IF NOT EXISTS gemini_dedika_uso (
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        dia TEXT NOT NULL,
+        usos INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (usuario_id, dia)
+    )""",
+    # Flujos de cada agente (lo que hace cada dia: horarios, carpeta de Drive, estilo de la descripcion, redes). Los crea el agente por la
+    # API (permiso "flujos") o la persona. `datos` es JSON ya validado. activo: 1 | 0 (en pausa). Si se revoca la llave, sus flujos se pausan.
+    """CREATE TABLE IF NOT EXISTS agentes_flujos (
+        id TEXT PRIMARY KEY,
+        llave_id TEXT NOT NULL REFERENCES agentes_llaves(id) ON DELETE CASCADE,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        nombre TEXT NOT NULL,
+        datos TEXT NOT NULL,
+        activo INTEGER NOT NULL DEFAULT 1,
+        creado TEXT NOT NULL,
+        actualizado TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS agentes_flujos_llave ON agentes_flujos (llave_id, creado)",
 )
 
 
@@ -418,6 +469,8 @@ class Database:
         self._agregar_columna("muse_videos", "tt_mensaje", "TEXT")
         self._agregar_columna("muse_videos", "tt_publish_id", "TEXT")
         self._agregar_columna("muse_config", "tt_privacidad", "TEXT NOT NULL DEFAULT 'privado'")
+        # Configuracion por red de cada agente (reglas de publicacion que fijo la persona en el asistente). JSON.
+        self._agregar_columna("agentes_llaves", "config", "TEXT NOT NULL DEFAULT '{}'")
         self._quitar_instagram_elegido()
 
     def _agregar_columna(self, tabla, columna, tipo):

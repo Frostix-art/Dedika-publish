@@ -29,6 +29,9 @@ function de(grupo) {
   }
 }
 
-export function estadisticasDemo(grupos) {
-  return () => Promise.resolve({ grupos: grupos.map(de), avisos: [] })
+// Estadísticas de la prueba local: empiezan en cero (sin redes, sin números). Con ejemplos (/cuenta?ejemplo=1) se inventan a partir de los grupos.
+const vacio = (grupo) => ({ grupo_id: grupo.id, redes: [], serie: [], proxima: null, ultima: null, mejor: null })
+
+export function estadisticasDemo(grupos, conEjemplos = false) {
+  return () => Promise.resolve({ grupos: grupos.map(conEjemplos ? de : vacio), avisos: [] })
 }

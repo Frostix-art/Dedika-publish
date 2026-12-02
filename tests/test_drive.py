@@ -29,11 +29,35 @@ class Resp:
         return self._d
 
 
+class Medios:
+    """Respuesta en streaming de un video de mentira (soporta Range: bytes=a-b)."""
+
+    def __init__(self, datos, rango=None):
+        self.cerrado, self.headers = False, {"Content-Type": "video/mp4"}
+        m = re.match(r"bytes=(\d+)-(\d*)$", rango or "")
+        if m:
+            a = int(m.group(1))
+            b = int(m.group(2)) if m.group(2) else len(datos) - 1
+            self.status_code, self.cuerpo = 206, datos[a:b + 1]
+            self.headers["Content-Range"] = f"bytes {a}-{b}/{len(datos)}"
+        else:
+            self.status_code, self.cuerpo = 200, datos
+        self.headers["Content-Length"] = str(len(self.cuerpo))
+
+    def iter_content(self, paso):
+        for i in range(0, len(self.cuerpo), paso):
+            yield self.cuerpo[i:i + paso]
+
+    def close(self):
+        self.cerrado = True
+
+
 class Google:
     """Un Drive de mentira: arbol de archivos en memoria y las rutas que usa la app."""
 
     def __init__(self):
         self.files, self.n, self.revocado = {}, 0, False
+        self.contenido, self.pedidos_media = bytes(range(256)) * 8, []
         self.files["root"] = {"id": "root", "name": "Mi unidad", "mimeType": CARPETA, "parents": [], "trashed": False}
         self.revocados, self.sesiones = [], []
 
@@ -80,6 +104,9 @@ class Google:
         if not f:
             return Resp(404, {"error": {"errors": [{"reason": "notFound"}]}})
         if metodo == "GET":
+            if (kw.get("params") or {}).get("alt") == "media":
+                self.pedidos_media.append(kw["headers"].get("Range"))
+                return Medios(self.contenido, kw["headers"].get("Range"))
             return Resp(200, f)
         if metodo == "PATCH":
             f.update({"name": kw["json"]["name"]} if "name" in kw["json"] else {"trashed": kw["json"]["trashed"]})
@@ -95,6 +122,7 @@ class PruebasDrive(unittest.TestCase):
         self.db = Database(sqlite_path=os.path.join(tempfile.mkdtemp(), "t.db"))
         self.g = Google()
         drive._tokens.clear()
+        drive._vistos.clear()
         p = mock.patch.object(drive, "_http", self.g)
         p.start()
         self.addCleanup(p.stop)
@@ -177,11 +205,22 @@ class PruebasDrive(unittest.TestCase):
         self.assertIn("sin_permiso_offline", self.conectar(c, gid, refresh=None).headers["Location"])
         self.assertIsNone(self.db.uno("SELECT * FROM drive_cuentas"))
 
-    def test_una_cuenta_de_google_no_sirve_a_dos_grupos(self):
-        c, _ = self.listo()
+    def test_una_cuenta_de_google_si_sirve_a_dos_grupos_con_carpetas_distintas(self):
+        c, g1 = self.listo()
         g2 = self.grupo(c, "Dos")
-        self.assertIn("cuenta_repetida", self.conectar(c, g2).headers["Location"])
-        self.assertTrue(self.conectar(c, g2, email="otra@gmail.com").headers["Location"].startswith("/cuenta?drive=ok"))
+        g3 = self.grupo(c, "Tres")
+        self.assertTrue(self.conectar(c, g2).headers["Location"].startswith("/cuenta?drive=ok"))   # el mismo Google: ahora se permite
+        self.assertTrue(self.conectar(c, g3).headers["Location"].startswith("/cuenta?drive=ok"))
+        raiz = {g: self.db.uno("SELECT root_id FROM drive_cuentas WHERE grupo_id = %s", (g,))["root_id"] for g in (g1, g2, g3)}
+        self.assertEqual([self.g.files[raiz[g]]["name"] for g in (g1, g2, g3)], ["DEDIKA APP", "DEDIKA APP-2", "DEDIKA APP-3"])
+        self.assertEqual(len(set(raiz.values())), 3)
+        # reconectar el grupo 2 conserva su carpeta; y si se libera el -2, el siguiente grupo la ocupa
+        self.assertTrue(self.conectar(c, g2).headers["Location"].startswith("/cuenta?drive=ok"))
+        self.assertEqual(self.db.uno("SELECT root_id FROM drive_cuentas WHERE grupo_id = %s", (g2,))["root_id"], raiz[g2])
+        c.delete(f"/api/drive/cuentas/{g2}", headers=ORIGEN)
+        g4 = self.grupo(c, "Cuatro")
+        self.assertTrue(self.conectar(c, g4).headers["Location"].startswith("/cuenta?drive=ok"))
+        self.assertEqual(self.db.uno("SELECT root_id FROM drive_cuentas WHERE grupo_id = %s", (g4,))["root_id"], raiz[g2])
 
     def test_no_se_conecta_el_grupo_de_otro(self):
         a = self.cliente("s1", "ana@gmail.com")
@@ -233,6 +272,41 @@ class PruebasDrive(unittest.TestCase):
         self.assertEqual(r.get_json()["carpeta"]["nombre"], "CINE EXPRESS")
         self.assertEqual(self.g.files[r.get_json()["carpeta"]["id"]]["parents"], [self.g.por_nombre("DEDIKA APP")])
         self.assertEqual(c.post(f"/api/drive/cuentas/{gid}/carpetas", json={"nombre": "  "}, headers=ORIGEN).status_code, 400)
+
+    # ------------------------------------------------------------------ vista previa
+    def test_vista_previa_reenvia_tramos_sin_guardar(self):
+        c, gid = self.listo()
+        vid = self.g.nuevo("clip.mp4", self.g.por_nombre("DEDIKA APP"), size=len(self.g.contenido))
+        url = f"/api/drive/cuentas/{gid}/archivos/{vid}/vista"
+        r = c.get(url)
+        self.assertEqual((r.status_code, r.data, r.headers["Accept-Ranges"]), (200, self.g.contenido, "bytes"))
+        self.assertTrue(r.headers["Cache-Control"].startswith("private"))
+        r = c.get(url, headers={"Range": "bytes=10-19"})
+        self.assertEqual((r.status_code, r.data), (206, self.g.contenido[10:20]))
+        self.assertEqual(r.headers["Content-Range"], f"bytes 10-19/{len(self.g.contenido)}")
+        self.assertEqual(self.g.pedidos_media, [None, "bytes=10-19"])
+
+    def test_vista_previa_solo_videos_dentro_de_dedika_app_y_del_usuario(self):
+        c, gid = self.listo()
+        raiz = self.g.por_nombre("DEDIKA APP")
+        carpeta = self.g.nuevo("CINE", raiz, carpeta=True)
+        fuera = self.g.nuevo("privado.mp4", "root")
+        foto = self.g.nuevo("foto.jpg", raiz)
+        self.g.files[foto]["mimeType"] = "image/jpeg"
+        base = f"/api/drive/cuentas/{gid}/archivos/"
+        self.assertEqual(c.get(base + carpeta + "/vista").status_code, 415)
+        self.assertEqual(c.get(base + foto + "/vista").status_code, 415)
+        self.assertEqual(c.get(base + fuera + "/vista").status_code, 403)
+        self.assertEqual(c.get(base + "../x/vista").status_code, 404)
+        self.assertEqual(self.g.pedidos_media, [])
+        otro = self.cliente(sub="s2", email="otro@gmail.com")   # el Drive de otro usuario no se ve
+        vid = self.g.nuevo("clip.mp4", raiz)
+        self.assertEqual(otro.get(base + vid + "/vista").status_code, 404)
+        self.assertEqual(self.cliente(sub="s3", email="x@gmail.com").get("/api/drive/cuentas/nada/archivos/a/vista").status_code, 404)
+
+    def test_vista_previa_exige_sesion(self):
+        c = create_app(dict(CFG), db=self.db).test_client()
+        self.assertEqual(c.get("/api/drive/cuentas/1/archivos/a/vista").status_code, 401)
 
     # ------------------------------------------------------------------ subir
     def test_subida_abre_sesion_en_la_cuenta_del_grupo(self):
@@ -310,6 +384,7 @@ class PruebasDrive(unittest.TestCase):
         c, gid = self.listo()
         self.g.revocado = True
         drive._tokens.clear()
+        drive._vistos.clear()
         j = c.get(f"/api/drive/cuentas/{gid}/estado").get_json()
         self.assertEqual(j["estado"], "reautorizar")
         self.assertEqual(self.db.uno("SELECT estado FROM drive_cuentas")["estado"], "reautorizar")

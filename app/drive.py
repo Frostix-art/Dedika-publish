@@ -13,7 +13,7 @@ import time
 from urllib.parse import urlencode
 
 import requests
-from flask import Blueprint, current_app, jsonify, redirect, request
+from flask import Blueprint, Response, current_app, jsonify, redirect, request, stream_with_context
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from . import auth, cifrado, config
@@ -274,6 +274,23 @@ def _buscar_o_crear(token, nombre, padre):
     return r.json()["id"]
 
 
+MAX_RAICES = 20   # grupos que pueden compartir una misma cuenta de Google (DEDIKA APP ... DEDIKA APP-20)
+
+
+def _raiz_del_grupo(token, email, grupo_id):
+    """Carpeta raiz de este grupo en esa cuenta de Google. Si otro grupo ya usa la misma cuenta, esta lleva -2, -3... (la primera
+    libre) para no mezclar los videos de cada grupo. Si el grupo ya tenia esa cuenta conectada, conserva su carpeta."""
+    previa = _db().uno("SELECT root_id FROM drive_cuentas WHERE grupo_id = %s AND email = %s", (grupo_id, email))
+    if previa:
+        return previa["root_id"]
+    ocupadas = {f["root_id"] for f in _db().run("SELECT root_id FROM drive_cuentas WHERE email = %s AND grupo_id <> %s", (email, grupo_id))}
+    for k in range(1, MAX_RAICES + 1):
+        raiz = _buscar_o_crear(token, RAIZ if k == 1 else f"{RAIZ}-{k}", "root")
+        if raiz not in ocupadas:
+            return raiz
+    raise DriveError("Esa cuenta de Google ya la usan demasiados grupos.", 409)
+
+
 # --------------------------------------------------------------------------- conectar
 def _volver(motivo, grupo_id=None):
     base = config.ruta_principal(current_app.config["DK"])
@@ -344,11 +361,9 @@ def retorno():
         email = (auth._verificar_id_token(tok["id_token"]).get("email") or "").strip().lower()
         if not email:
             return _volver("google_fallo")
-        otra = _db().uno("SELECT d.grupo_id FROM drive_cuentas d JOIN grupos g ON g.id = d.grupo_id "
-                         "WHERE g.usuario_id = %s AND d.email = %s AND d.grupo_id <> %s", (u["id"], email, grupo_id))
-        if otra:
-            return _volver("cuenta_repetida")  # cada grupo debe tener su propio Drive (ese es el objetivo)
-        raiz = _buscar_o_crear(tok["access_token"], RAIZ, "root")
+        # El Drive SI se puede compartir: dos grupos pueden usar la misma cuenta de Google. Cada grupo tiene su propia carpeta
+        # (DEDIKA APP, DEDIKA APP-2, DEDIKA APP-3...) para no mezclar sus videos y poder ubicarse.
+        raiz = _raiz_del_grupo(tok["access_token"], email, grupo_id)
         publicados = _buscar_o_crear(tok["access_token"], PUBLICADOS, raiz)
         _buscar_o_crear(tok["access_token"], BANCO_HISTORIAS, raiz)   # el banco de historias nace con el Drive, no a mano
         _buscar_o_crear(tok["access_token"], IMAGENES, raiz)          # igual la carpeta IMAGENES (fotos para Facebook)
@@ -456,6 +471,56 @@ def subida(grupo_id):
     if r.status_code >= 400 or not r.headers.get("Location"):
         raise _traducir(r)
     return jsonify({"url": r.headers["Location"]})
+
+
+_vistos = {}  # (grupo_id, archivo_id) -> vence: videos ya comprobados dentro de DEDIKA APP (el navegador pide muchos tramos seguidos)
+VISTO_SEG = 600
+PASO_VISTA = 256 * 1024
+
+
+@bp.get("/api/drive/cuentas/<grupo_id>/archivos/<archivo_id>/vista")
+def vista_previa(grupo_id, archivo_id):
+    """Vista previa de un video: reenvia a Drive el tramo (Range) que pide el navegador, sin guardar nada.
+    Solo videos dentro de DEDIKA APP de la cuenta del grupo (del usuario con sesion)."""
+    c = _cuenta(grupo_id)
+    fid = _id(archivo_id)
+    clave = (grupo_id, fid)
+    if _vistos.get(clave, 0) < time.time():
+        _cadena(c, fid)
+        tipo = str(_api(c, "GET", f"/files/{fid}", params={"fields": "id,mimeType"}).get("mimeType") or "")
+        if not tipo.startswith("video/"):
+            raise DriveError("Solo se puede ver la vista previa de videos.", 415)
+        if len(_vistos) > 500:
+            _vistos.clear()
+        _vistos[clave] = time.time() + VISTO_SEG
+    cab = {"Authorization": "Bearer " + _token(c)}
+    if request.headers.get("Range"):
+        cab["Range"] = request.headers["Range"]
+    try:
+        r = _http("GET", f"{API}/files/{fid}", params={"alt": "media"}, headers=cab, stream=True, timeout=(10, 60))
+    except requests.RequestException:
+        raise DriveError("No pude comunicarme con Drive. Inténtalo de nuevo en un momento.")
+    if r.status_code == 401:
+        _tokens.pop(grupo_id, None)
+        raise DriveError("Drive pidió renovar el acceso. Inténtalo de nuevo.", 401)
+    if r.status_code >= 400 and r.status_code != 416:
+        error = _traducir(r)
+        r.close()
+        raise error
+
+    def trozos():
+        try:
+            yield from r.iter_content(PASO_VISTA)
+        finally:
+            r.close()
+
+    salida = Response(stream_with_context(trozos()), status=r.status_code, mimetype=r.headers.get("Content-Type") or "video/mp4")
+    for k in ("Content-Length", "Content-Range"):
+        if r.headers.get(k):
+            salida.headers[k] = r.headers[k]
+    salida.headers["Accept-Ranges"] = "bytes"
+    salida.headers["Cache-Control"] = "private, max-age=300"
+    return salida
 
 
 def _no_raiz(c, ruta):

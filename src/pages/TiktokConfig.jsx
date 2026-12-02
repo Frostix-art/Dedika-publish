@@ -7,6 +7,17 @@ import { prepararFoto } from '../foto.js'
 
 const BOTON_NEGRO = 'inline-flex h-9 items-center bg-black px-4 text-xs font-semibold text-white transition hover:bg-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-40'
 const BOTON_LINEA = 'inline-flex h-9 items-center border border-black px-4 text-xs font-semibold transition hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black disabled:cursor-not-allowed disabled:opacity-40'
+const MOTIVOS_TIKTOK = {
+  cancelado: 'Cancelaste la conexión con TikTok.',
+  no_configurado: 'TikTok todavía no está configurado en este servidor.',
+  grupo_invalido: 'Ese grupo no existe. Vuelve a intentarlo desde tu grupo.',
+  estado_invalido: 'No se pudo confirmar la conexión con TikTok. Inténtalo de nuevo.',
+  sesion_invalida: 'Tu sesión cambió mientras conectabas TikTok. Inténtalo de nuevo.',
+  tiktok_fallo: 'TikTok no respondió bien. Inténtalo de nuevo en un momento.',
+  faltan_permisos: 'Debes aceptar todos los permisos de TikTok, incluido el de publicar videos.',
+  cuenta_repetida: 'Esa cuenta de TikTok ya está conectada a otro grupo. Cada grupo necesita su propia cuenta de TikTok.',
+  cuenta_otro_usuario: 'Esta cuenta ya está enlazada a otro usuario.',
+}
 const CAMPO = 'mt-2 h-11 w-full border border-line bg-white px-3 text-sm outline-none transition focus:border-black'
 
 // Formulario de la API key. La key solo vive aquí mientras se escribe: al conectar, el servidor la cifra y no vuelve nunca.
@@ -64,19 +75,19 @@ function Formulario({ id, onConectar, onCancelar }) {
   )
 }
 
-// Cuentas nuevas: mientras TikTok no autorice la app para publicar, no se pide ninguna API key; se explica el motivo.
-function AvisoTiktok({ id }) {
+// Cuentas nuevas: se conectan con el inicio de sesión OFICIAL de TikTok (Login Kit). No se pide ninguna API key.
+function ConectarOficial({ id, onConectar, ocupado }) {
   return (
-    <div id={id} tabIndex={-1} role="status" className="max-w-md border border-soft px-4 py-4 outline-none">
-      <p className="text-sm font-semibold">Publicar en TikTok estará disponible pronto</p>
-      <p className="mt-2 text-xs leading-relaxed text-[#333]">Estamos esperando la autorización de TikTok para usar su publicación directa. Cuando esté lista, podrás conectar tu cuenta aquí con tu inicio de sesión de TikTok.</p>
-      <p className="mt-2 text-xs leading-relaxed text-muted">Mientras tanto, tus otras redes funcionan con normalidad.</p>
+    <div id={id} tabIndex={-1} className="max-w-md border border-soft px-4 py-4 outline-none">
+      <p className="text-sm font-semibold">Conecta tu cuenta de TikTok</p>
+      <p className="mt-2 text-xs leading-relaxed text-[#333]">Inicias sesión en TikTok y le das permiso a Dedika para publicar videos en tu cuenta. Tú decides la privacidad y los ajustes de cada video antes de publicarlo.</p>
+      <button type="button" onClick={onConectar} disabled={ocupado} className={`mt-4 h-12 px-6 text-xs tracking-[0.12em] uppercase ${BOTON_NEGRO}`}>{ocupado ? 'Abriendo TikTok…' : 'Conectar con TikTok'}</button>
     </div>
   )
 }
 
 // Pantalla TikTok: una cuenta por grupo, conectada con la API key de BulkPublish. Se abre desde el "+" de TikTok de cada grupo.
-export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, abrir, onVolver, puedeConectar = false }) {
+export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, abrir, onVolver, aviso = null }) {
   const [editando, setEditando] = useState(null)   // grupoId cuyo formulario está abierto aunque ya tenga cuenta
   const [estados, setEstados] = useState({})       // grupoId -> { cargando, error }
   const [ocupado, setOcupado] = useState(null)
@@ -94,6 +105,11 @@ export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, a
   const poner = (c) => onCuentas((prev) => [...prev.filter((x) => x.grupo_id !== c.grupo_id), c])
 
   useEffect(() => () => { sigue.current = false }, [])
+  useEffect(() => {   // al volver del inicio de sesión de TikTok (?tiktok=ok o ?tiktok=<motivo>)
+    if (!aviso) return
+    setMensaje(aviso.tipo === 'ok' ? { tipo: 'ok', texto: 'TikTok conectado.' } : { tipo: 'error', texto: MOTIVOS_TIKTOK[aviso.motivo] || 'No se pudo conectar TikTok. Inténtalo de nuevo.' })
+    try { window.history.replaceState(null, '', window.location.pathname) } catch { /* sin historial */ }
+  }, [aviso])
   useEffect(() => {
     if (!abrir || !listo) return
     document.getElementById(`tt-${abrir}`)?.scrollIntoView({ block: 'start' })
@@ -115,7 +131,7 @@ export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, a
 
   // Al entrar, comprueba cada cuenta conectada (una vez por visita).
   useEffect(() => {
-    cuentas.filter((c) => c.conectado && !probados.current.has(c.grupo_id)).forEach((c) => { probados.current.add(c.grupo_id); probar(c.grupo_id) })
+    cuentas.filter((c) => c.conectado && !c.oficial && !probados.current.has(c.grupo_id)).forEach((c) => { probados.current.add(c.grupo_id); probar(c.grupo_id) })
   }, [cuentas, probar])
 
   async function conectar(g, apiKey) {
@@ -127,14 +143,25 @@ export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, a
     setMensaje(r.aviso ? { tipo: 'aviso', texto: r.aviso } : { tipo: 'ok', texto: `TikTok conectado al grupo «${g.nombre}».` })
   }
 
+  async function conectarOficial(g) {
+    setOcupado(g.id); setMensaje(null)
+    try {
+      const r = await api.conectarOficial(g.id)   // en producción sale a TikTok y no vuelve hasta que la persona termina
+      if (r?.cuenta) { poner(r.cuenta); setMensaje({ tipo: 'ok', texto: `TikTok conectado al grupo «${g.nombre}».` }) }
+    } catch (e) {
+      setMensaje({ tipo: 'error', texto: e.message || 'No se pudo abrir TikTok.' })
+    } finally { setOcupado(null) }
+  }
+
   async function desconectar(g) {
+    const oficial = !!cuentaDe(g.id)?.oficial
     setOcupado(g.id); setConfirmar(null); setMensaje(null)
     try {
-      await api.desconectar(g.id)
+      await (oficial ? api.desconectarOficial(g.id) : api.desconectar(g.id))
       onCuentas((prev) => prev.filter((c) => c.grupo_id !== g.id))
       probados.current.delete(g.id)
       setEstados((s) => { const { [g.id]: _quitado, ...resto } = s; return resto })
-      setMensaje({ tipo: 'ok', texto: `TikTok desconectado de «${g.nombre}». Tu cuenta de TikTok no se tocó; la key sigue existiendo en BulkPublish (bórrala allá si ya no la usas).` })
+      setMensaje({ tipo: 'ok', texto: oficial ? `TikTok desconectado de «${g.nombre}». Se revocó el acceso en TikTok y se borraron tus datos de TikTok en Dedika.` : `TikTok desconectado de «${g.nombre}». Tu cuenta de TikTok no se tocó; la key sigue existiendo en BulkPublish (bórrala allá si ya no la usas).` })
     } catch (e) {
       setMensaje({ tipo: 'error', texto: e.message || 'No se pudo desconectar.' })
     } finally { setOcupado(null) }
@@ -204,7 +231,7 @@ export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, a
           const e = estados[g.id] || {}
           const reautorizar = c?.estado === 'reautorizar'
           const trabajando = ocupado === g.id
-          const usuario = c?.usuario ? (c.usuario.startsWith('@') ? c.usuario : `@${c.usuario}`) : null
+          const usuario = c?.usuario ? (c.oficial || c.usuario.startsWith('@') ? c.usuario : `@${c.usuario}`) : null
           return (
             <section key={g.id} id={`tt-${g.id}`} aria-label={`TikTok de ${g.nombre}`} className="py-8 first:pt-0">
               <h2 className="break-words text-4xl font-medium tracking-tight">{g.nombre}</h2>
@@ -222,7 +249,7 @@ export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, a
                         {reautorizar ? <span className="text-base font-semibold leading-none">!</span> : <Check size={16} strokeWidth={2.4} />}
                       </span>
                     ) : (
-                      <button type="button" onClick={() => document.getElementById(`tt-key-${g.id}`)?.focus()} aria-label={`Conectar TikTok de ${g.nombre}`}
+                      <button type="button" onClick={() => conectarOficial(g)} disabled={trabajando} aria-label={`Conectar TikTok de ${g.nombre}`}
                         className="absolute -bottom-1 -right-1 flex h-8 w-8 items-center justify-center rounded-full border border-soft bg-white text-base leading-none shadow-sm transition hover:border-black hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black">
                         +
                       </button>
@@ -231,7 +258,27 @@ export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, a
                 </div>
 
                 <div className="min-w-0 flex-1 basis-80">
-                  {c && (
+                  {c?.oficial && (
+                    <>
+                      <p className="flex items-center gap-2 text-sm">
+                        <span aria-hidden="true" className="inline-block h-2 w-2 rounded-full bg-ok" />
+                        <span className="font-medium text-ok">Conectado con TikTok</span>
+                      </p>
+                      <p className="mt-2 max-w-md text-xs leading-relaxed text-muted">Publicas con tu propia cuenta de TikTok. Al desconectar se revoca el acceso en TikTok y se borran tus datos de Dedika.</p>
+                      <div className="mt-6 flex flex-wrap items-center gap-2">
+                        {confirmar === g.id ? (
+                          <span className="flex flex-wrap items-center gap-3 text-xs">
+                            <span>¿Desconectar TikTok de este grupo?</span>
+                            <button type="button" onClick={() => desconectar(g)} className="font-semibold underline underline-offset-4 hover:text-rec">Sí, desconectar</button>
+                            <button type="button" onClick={() => setConfirmar(null)} className="text-muted underline underline-offset-4 hover:text-black">Cancelar</button>
+                          </span>
+                        ) : (
+                          <button type="button" onClick={() => setConfirmar(g.id)} disabled={trabajando} className={BOTON_LINEA}>Desconectar</button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                  {c && !c.oficial && (
                     <>
                       <p className="flex items-center gap-2 text-sm">
                         <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${reautorizar ? 'bg-warn' : 'bg-ok'}`} />
@@ -267,16 +314,14 @@ export default function TiktokConfig({ grupos, cuentas, listo, onCuentas, api, a
                     </>
                   )}
 
-                  {!c && (puedeConectar
-                    ? <Formulario id={`tt-key-${g.id}`} onConectar={(k) => conectar(g, k)} />
-                    : <AvisoTiktok id={`tt-key-${g.id}`} />)}
-                  {c && editando === g.id && (
+                  {!c && <ConectarOficial id={`tt-key-${g.id}`} onConectar={() => conectarOficial(g)} ocupado={trabajando} />}
+                  {c && !c.oficial && editando === g.id && (
                     <div className="mt-8 border-t border-soft pt-6">
                       <Formulario id={`tt-key-${g.id}`} onConectar={(k) => conectar(g, k)} onCancelar={() => setEditando(null)} />
                     </div>
                   )}
 
-                  {c && (
+                  {c && !c.oficial && (
                     <div className="mt-8 border-t border-soft pt-6">
                       <p className="text-sm font-medium">Foto de perfil <span className="font-normal text-muted">(opcional)</span></p>
                       <p className="mt-2 max-w-md text-xs leading-relaxed text-muted">

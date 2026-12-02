@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CalendarDays, ChartColumn, Clapperboard, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Send, Settings, Sparkles, Sun, Users } from 'lucide-react'
+import { Bot, CalendarDays, ChartColumn, Clapperboard, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Send, Settings, Sparkles, Sun, Users } from 'lucide-react'
 import { guardarTema } from '../api.js'
 import { aplicarTema, leerTema } from '../tema.js'
 import { calendarioReal, cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, eliminarGrupo, estadisticasReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, publicarReal, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
@@ -10,6 +10,7 @@ import { estadisticasDemo } from '../estadisticasDemo.js'
 import { crearMetaDemo } from '../facebookDemo.js'
 import { crearTiktokDemo } from '../tiktokDemo.js'
 import { crearYoutubeDemo } from '../youtubeDemo.js'
+import { useDemoEstado } from '../demoDb.js'
 import { REDES } from '../components/Iconos.jsx'
 import logoDedika from '../assets/logo-dedika.png'
 import IndicadorSubidas from '../components/IndicadorSubidas.jsx'
@@ -30,6 +31,7 @@ import TiktokConfig from './TiktokConfig.jsx'
 import YoutubeConfig from './YoutubeConfig.jsx'
 import CrearGrupo from './CrearGrupo.jsx'
 import MusePublish, { CLAVE_VUELTA_MUSE } from './MusePublish.jsx'
+import Agentes from './Agentes.jsx'
 
 // Google devuelve al usuario a /?youtube=ok&grupo=... o /?youtube=error&motivo=... al terminar de conectar un canal.
 function leerRetornoYoutube() {
@@ -63,10 +65,10 @@ function leerRetornoTiktok() {
   return estado === 'ok' ? { tipo: 'ok' } : { tipo: 'error', motivo: estado }
 }
 
-// Solo en `npm run dev` (entrando con el botón de demo): grupos y cuentas de ejemplo para ver Inicio lleno.
-// Para probar la pantalla sin grupos, entra con /?demo=vacio.
+// Prueba local (`npm run dev`, botón de modo prueba): empieza VACÍA, sin grupos ni cuentas, y lo que hagas se guarda en la base local.
+// Si alguna vez quieres ver Inicio con grupos y cuentas de ejemplo, entra con /cuenta?ejemplo=1 (solo cuenta si la base está vacía).
 const muestraPanel = (usuario) => {
-  try { return !!usuario.demo && new URLSearchParams(window.location.search).get('demo') !== 'vacio' } catch { return !!usuario.demo }
+  try { return !!usuario.demo && new URLSearchParams(window.location.search).get('ejemplo') === '1' } catch { return false }
 }
 const GRUPOS_MUESTRA = [
   { id: 'm1', nombre: 'Cine Express', redes: ['facebook', 'tiktok', 'youtube', 'drive'] },
@@ -78,7 +80,9 @@ const cuentaMuestra = (grupo, estado = 'conectado') => ({ grupo_id: grupo, conec
 // Al recargar la página la app se queda en la vista donde estabas (por pestaña). Solo se restauran las vistas que se pueden
 // abrir sin contexto previo; facebook/youtube/tiktok/crear dependen de un grupo elegido y vuelven a Inicio.
 const CLAVE_VISTA = `dk_vista:${window.location.pathname}`
-const VISTAS_RESTAURABLES = ['home', 'grupos', 'publicar', 'calendario', 'estadisticas', 'drive', 'gemini', 'ajustes', 'muse']
+// Agentes: en el servidor local (npm run dev) lo ve cualquiera; en producción SOLO el admin (pruebas del dueño, hasta cerrar pagos y suscripciones).
+const AGENTES_EN_PRUEBA = import.meta.env.MODE === 'development'
+const VISTAS_RESTAURABLES = ['home', 'grupos', 'publicar', 'calendario', 'estadisticas', 'drive', 'gemini', 'ajustes', 'muse', 'agentes']
 function leerVistaGuardada() {
   try {
     const v = window.sessionStorage.getItem(CLAVE_VISTA)
@@ -126,7 +130,8 @@ export default function Inicio({ usuario, onSalir }) {
     if (!usuario.demo) guardarTema(nuevo).catch(() => {}) // si falla el servidor, igual queda en este navegador
   }
   const escena = useEscena()
-  const [grupos, setGrupos] = useState(() => (muestraPanel(usuario) ? GRUPOS_MUESTRA : []))
+  const verAgentes = AGENTES_EN_PRUEBA || (usuario.rol === 'admin' && !usuario.demo)
+  const [grupos, setGrupos] = useDemoEstado('prueba.grupos', () => (muestraPanel(usuario) ? GRUPOS_MUESTRA : []), !!usuario.demo)
   const [cargando, setCargando] = useState(!usuario.demo)
   const [errorCarga, setErrorCarga] = useState(false)
   const [driveRetorno] = useState(leerRetornoDrive) // al volver de Google con la cuenta de Drive conectada
@@ -141,38 +146,39 @@ export default function Inicio({ usuario, onSalir }) {
   const avisoMuse = vueltaMuse
     ? (driveRetorno && { ...driveRetorno, red: 'drive' }) || (ytRetorno && { ...ytRetorno, red: 'youtube' }) || (fbRetorno && { ...fbRetorno, red: 'facebook' }) || (ttRetorno && { ...ttRetorno, red: 'tiktok' })
     : null
-  const [vista, setVista] = useState(vueltaMuse ? 'muse' : driveRetorno ? 'drive' : ytRetorno ? 'youtube' : fbRetorno ? 'facebook' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube' | 'muse'
+  const [vista, setVista] = useState(vueltaMuse ? 'muse' : driveRetorno ? 'drive' : ytRetorno ? 'youtube' : fbRetorno ? 'facebook' : ttRetorno ? 'tiktok' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube' | 'muse'
   useEffect(() => { try { window.sessionStorage.setItem(CLAVE_VISTA, vista) } catch { /* sin almacenamiento: no se recuerda la vista */ } }, [vista])
-  const [gemini, setGemini] = useState({ configurada: false, ultimos4: null })
-  const [voz, setVoz] = useState({ configurada: false, ultimos4: null, activa: true })
+  useEffect(() => { if (vista === 'agentes' && !verAgentes) setVista('home') }, [vista, verAgentes]) // Agentes solo para admin: si no corresponde, vuelve a Inicio
+  const [gemini, setGemini] = useDemoEstado('prueba.gemini', { configurada: false, ultimos4: null }, !!usuario.demo)
+  const [voz, setVoz] = useDemoEstado('prueba.voz', { configurada: false, ultimos4: null, activa: true }, !!usuario.demo)
   const [ajustesListos, setAjustesListos] = useState(!!usuario.demo)
   // Drive (obligatorio por grupo). En demo vive en memoria; en Railway es la API real.
   const driveApi = useMemo(() => (usuario.demo ? crearDriveDemo() : driveReal), [usuario.demo])
-  const [cuentasDrive, setCuentasDrive] = useState([])
+  const [cuentasDrive, setCuentasDrive] = useDemoEstado('prueba.cuentasDrive', [], !!usuario.demo)
   const [driveListo, setDriveListo] = useState(!!usuario.demo)
   const [driveAbrir, setDriveAbrir] = useState(null)
   // Calendario: en demo se inventa a partir de los grupos; en Railway lee la API. Cambia solo si cambian los grupos (en demo).
-  const leerCalendario = useMemo(() => (usuario.demo ? calendarioDemo(grupos) : calendarioReal), [usuario.demo, grupos])
+  const leerCalendario = useMemo(() => (usuario.demo ? calendarioDemo(grupos, muestraPanel(usuario)) : calendarioReal), [usuario, grupos])
   // Estadísticas: en demo se inventan a partir de los grupos; en Railway lee la API.
-  const leerEstadisticas = useMemo(() => (usuario.demo ? estadisticasDemo(grupos) : estadisticasReal), [usuario.demo, grupos])
+  const leerEstadisticas = useMemo(() => (usuario.demo ? estadisticasDemo(grupos, muestraPanel(usuario)) : estadisticasReal), [usuario, grupos])
   // Facebook (opcional por grupo): nombre + ID + token de la pagina. Instagram cuelga de esa pagina y usa su token.
   // En demo viven en memoria (comparten estado); en Railway son la API real.
   const meta = useMemo(() => (usuario.demo ? crearMetaDemo() : { facebook: facebookReal, instagram: instagramReal }), [usuario.demo])
   const facebookApi = meta.facebook
   const instagramApi = meta.instagram
-  const [cuentasFb, setCuentasFb] = useState(() => (muestraPanel(usuario) ? [cuentaMuestra('m1'), cuentaMuestra('m2', 'reautorizar')] : []))
-  const [cuentasIg, setCuentasIg] = useState([])
+  const [cuentasFb, setCuentasFb] = useDemoEstado('prueba.cuentasFb', () => (muestraPanel(usuario) ? [cuentaMuestra('m1'), cuentaMuestra('m2', 'reautorizar')] : []), !!usuario.demo)
+  const [cuentasIg, setCuentasIg] = useDemoEstado('prueba.cuentasIg', [], !!usuario.demo)
   const [fbListo, setFbListo] = useState(!!usuario.demo)
   const [fbAbrir, setFbAbrir] = useState(fbRetorno?.grupo || null)
   // YouTube (opcional por grupo): el dueño del canal autoriza con su Google. En demo vive en memoria.
   const ytApi = useMemo(() => (usuario.demo ? crearYoutubeDemo() : youtubeReal), [usuario.demo])
-  const [cuentasYt, setCuentasYt] = useState(() => (muestraPanel(usuario) ? [cuentaMuestra('m1'), cuentaMuestra('m3')] : []))
+  const [cuentasYt, setCuentasYt] = useDemoEstado('prueba.cuentasYt', () => (muestraPanel(usuario) ? [cuentaMuestra('m1'), cuentaMuestra('m3')] : []), !!usuario.demo)
   const [ytListo, setYtListo] = useState(!!usuario.demo)
   // TikTok (opcional por grupo): API key de BulkPublish de cada cuenta, guardada cifrada. La foto de perfil la pone la persona.
   const ttApi = useMemo(() => (usuario.demo ? crearTiktokDemo() : tiktokReal), [usuario.demo])
   const publicarApi = useMemo(() => (usuario.demo ? crearPublicarDemo() : publicarReal), [usuario.demo])
   // En el demo TikTok arranca desconectado: se conecta con el login oficial (Sandbox) desde Publicar.
-  const [cuentasTt, setCuentasTt] = useState([])
+  const [cuentasTt, setCuentasTt] = useDemoEstado('prueba.cuentasTt', [], !!usuario.demo)
   const [ttListo, setTtListo] = useState(!!usuario.demo)
   const [ttAbrir, setTtAbrir] = useState(null)
 
@@ -360,6 +366,11 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
               <Clapperboard size={20} strokeWidth={1.8} aria-hidden="true" /><span>Muse Publish</span>
             </button>
           )}
+          {verAgentes && (
+            <button type="button" onClick={() => setVista('agentes')} aria-current={vista === 'agentes' ? 'page' : undefined} className={itemMenu(vista === 'agentes')}>
+              <Bot size={20} strokeWidth={1.8} aria-hidden="true" /><span>Agentes</span>
+            </button>
+          )}
           {/* Gemini: despierto si hay API key; "fantasmita" apagado si no (al pulsarlo pide la clave). */}
           <button type="button" onClick={() => setVista('gemini')} aria-current={vista === 'gemini' ? 'page' : undefined}
             className={`${itemMenu(vista === 'gemini')} ${gemini.configurada ? '' : 'opacity-60'}`}>
@@ -430,7 +441,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             ) : <Home grupos={grupos} cargando={cargando} onNuevo={() => setVista('crear')} onVer={() => setVista('grupos')} />)}
             {vista === 'publicar' && (
               <Publicar grupos={grupos} cargando={cargando} driveApi={driveApi} api={publicarApi} fotoPagina={fotoPagina}
-                onNuevoGrupo={() => setVista('crear')} onDrive={irADrive} />
+                onNuevoGrupo={() => setVista('crear')} onDrive={irADrive} onConectar={() => setVista('grupos')} />
             )}
             {vista === 'calendario' && (
               <Calendario grupos={grupos} cargando={cargando} leer={leerCalendario} fotoPagina={fotoPagina}
@@ -444,6 +455,8 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
                 abrir={driveAbrir} aviso={driveRetorno} onNuevo={() => setVista('crear')} />
             )}
             {vista === 'muse' && usuario.rol === 'admin' && !usuario.demo && <MusePublish aviso={avisoMuse} onCalendario={() => setVista('calendario')} />}
+            {vista === 'agentes' && verAgentes && <Agentes grupos={grupos} cargando={cargando} onCrearGrupo={() => setVista('crear')} driveApi={driveApi} cuentasDrive={cuentasDrive}
+              geminiListo={!!gemini.configurada} onIrGemini={() => setVista('gemini')} onIrDrive={irADrive} />}
             {vista === 'facebook' && (
               <FacebookConfig grupos={grupos} cuentas={cuentasFb} listo={fbListo && !cargando} onCuentas={setCuentasFb} api={facebookApi}
                 igApi={instagramApi} cuentasIg={cuentasIg} onCuentasIg={setCuentasIg} onRedesInstagram={ponerRedInstagram}
@@ -455,7 +468,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             )}
             {vista === 'tiktok' && (
               <TiktokConfig grupos={grupos} cuentas={cuentasTt} listo={ttListo && !cargando} onCuentas={setCuentasTt} api={ttApi}
-                puedeConectar={String(usuario.email || '').trim().toLowerCase() === 'multicu3ntas1@gmail.com'}
+                aviso={ttRetorno}
                 abrir={ttAbrir} onVolver={() => setVista('grupos')} />
             )}
             {vista === 'grupos' && <MisGrupos grupos={grupos} cargando={cargando} errorCarga={errorCarga} onNuevo={() => setVista('crear')} onGuardar={guardarGrupo} onEliminar={borrarGrupo}

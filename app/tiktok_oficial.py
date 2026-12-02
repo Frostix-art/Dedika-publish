@@ -216,6 +216,12 @@ def retorno():
               "nombre": datos.get("display_name") or "Cuenta de TikTok", "avatar": datos.get("avatar_url"),
               "access": tok["access_token"], "vence": time.time() + int(tok.get("expires_in", 86400)),
               "refresh": tok.get("refresh_token") or ""}
+    if cuenta["open_id"] and _db().uno("SELECT 1 AS hay FROM tiktok_oficial_cuentas WHERE open_id = %s AND grupo_id <> %s AND usuario_id <> %s",
+                                       (cuenta["open_id"], grupo_id, d["u"])):
+        return _volver("cuenta_otro_usuario", destino)   # la cuenta ya es de OTRO usuario
+    if cuenta["open_id"] and _db().uno("SELECT 1 AS hay FROM tiktok_oficial_cuentas WHERE open_id = %s AND grupo_id <> %s",
+                                       (cuenta["open_id"], grupo_id)):
+        return _volver("cuenta_repetida", destino)   # una misma cuenta de TikTok solo puede estar en un grupo
     _guardar(dict(cuenta, grupo_id=grupo_id, usuario_id=d["u"]))
     return _volver("ok", destino)
 

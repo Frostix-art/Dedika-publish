@@ -65,6 +65,16 @@ class PruebasFacebook(unittest.TestCase):
         return self.db.run("SELECT * FROM facebook_cuentas")
 
     # ------------------------------------------------------------------ conectar
+    def test_una_pagina_tampoco_sirve_a_dos_usuarios(self):
+        c = self.cliente()
+        self.assertEqual(self.conectar(c, self.grupo(c)["id"]).status_code, 200)
+        c2 = self.cliente(sub="s2", email="bea@gmail.com")
+        g2 = self.grupo(c2, "Otro")["id"]
+        r = self.conectar(c2, g2)
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("enlazada a otro usuario", r.get_json()["error"])
+        self.assertEqual(len(self.filas()), 1)
+
     def test_exige_sesion(self):
         c = create_app(dict(CFG), db=self.db).test_client()
         self.assertEqual(c.get("/api/facebook/cuentas").status_code, 401)

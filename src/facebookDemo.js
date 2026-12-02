@@ -1,18 +1,19 @@
-// Facebook e Instagram de mentira para el modo demo (npm run dev): mismo contrato que facebookReal e instagramReal, todo en memoria.
+// Facebook e Instagram de mentira para la prueba local (npm run dev): mismo contrato que facebookReal e instagramReal. Se guardan en la base local (demoDb.js); el token nunca se guarda.
 // No habla con Meta. Trucos para ver cada caso al conectar una página:
 //   token con "malo"        -> Facebook rechaza el token.
 //   token con "sinlecturas" -> la página conecta, pero fallan las lecturas de publicaciones y estadísticas.
 //   token con "sinpermiso"  -> la página conecta, pero el token no tiene permiso de Instagram.
 //   token con "sinig"       -> la página no tiene Instagram vinculado.
 //   cualquier otro          -> la página tiene un Instagram vinculado (se ofrece agregarlo).
+import { mapaDemo } from './demoDb.js'
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 const falla = (mensaje, extra = {}) => Object.assign(new Error(mensaje), extra)
 const usuarioDe = (nombre) => String(nombre || 'pagina').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 30) || 'pagina'
 
 export function crearMetaDemo() {
-  const cuentas = new Map()      // grupoId -> cuenta de Facebook pública (sin token)
-  const detecciones = new Map()  // grupoId -> { estado, usuario, id } del Instagram vinculado a la página
-  const instagram = new Map()    // grupoId -> cuenta de Instagram agregada
+  const cuentas = mapaDemo('facebook.cuentas', ({ _t, ...resto }) => resto) // grupoId -> cuenta de Facebook pública (sin token)
+  const detecciones = mapaDemo('facebook.detecciones') // grupoId -> { estado, usuario, id } del Instagram vinculado a la página
+  const instagram = mapaDemo('facebook.instagram') // grupoId -> cuenta de Instagram agregada
 
   const ahora = () => new Date().toISOString()
 
@@ -64,7 +65,7 @@ export function crearMetaDemo() {
       const t = String(token || '').trim()
       if (t.length < 20 || t.length > 1000 || /\s/.test(t)) throw falla('Pega el token de la página completo, sin espacios.')
       for (const c of cuentas.values()) {
-        if (c.pagina_id === paginaId.trim() && c.grupo_id !== grupoId) throw falla('Esa página ya está conectada a otro de tus grupos. Cada grupo necesita su propia página.')
+        if (c.pagina_id === paginaId.trim() && c.grupo_id !== grupoId) throw falla('Esa página ya está conectada a otro grupo. Cada grupo necesita su propia página.')
       }
       if (t.toLowerCase().includes('malo')) throw falla('Facebook no aceptó el token: venció, se revocó o está incompleto. Genera uno nuevo y pégalo completo.')
       const previa = cuentas.get(grupoId)
@@ -75,25 +76,25 @@ export function crearMetaDemo() {
       cuentas.set(grupoId, c)
       if (previa && previa.pagina_id !== c.pagina_id) soltarInstagram(grupoId) // el Instagram era de la página anterior
       detecciones.set(grupoId, detectar(t, c.nombre, c.pagina_id))
-      // El demo recuerda el token solo para repetir los mismos casos en "Probar"; nunca se devuelve.
+      // La prueba recuerda el token solo para repetir los mismos casos en "Probar"; nunca se devuelve.
       c._t = t
       return { cuenta: sinSecreto(c), lecturas: lecturas(t), instagram: publica(grupoId) }
     },
 
     async conectarOAuth(grupoId) {
       await espera(300)
-      return this.conectar(grupoId, { nombre: 'Página Demo', pagina_id: '10987654321', token: 'EAAB_DEMO_TOKEN_1234' })
+      return this.conectar(grupoId, { nombre: 'Página de prueba', pagina_id: '10987654321', token: 'EAAB_PRUEBA_TOKEN_1234' })
     },
 
     async paginasOAuth() {
       return [
-        { id: '10987654321', nombre: 'Página Demo', instagram: 'demopage', foto: null },
-        { id: '10987654322', nombre: 'Segunda Página Demo', instagram: null, foto: null },
+        { id: '10987654321', nombre: 'Página de prueba', instagram: 'paginaprueba', foto: null },
+        { id: '10987654322', nombre: 'Segunda página de prueba', instagram: null, foto: null },
       ]
     },
 
     async elegirOAuth(grupoId, paginaId) {
-      return this.conectar(grupoId, { nombre: 'Página Demo', pagina_id: paginaId, token: 'EAAB_DEMO_TOKEN_1234' })
+      return this.conectar(grupoId, { nombre: 'Página de prueba', pagina_id: paginaId, token: 'EAAB_PRUEBA_TOKEN_1234' })
     },
 
     async probar(grupoId) {
@@ -136,7 +137,7 @@ export function crearMetaDemo() {
         throw falla('El token de la página no tiene permiso para usar Instagram. Genera uno con instagram_basic e instagram_content_publish, cámbialo en Facebook y vuelve a intentarlo.')
       }
       for (const x of instagram.values()) {
-        if (x.ig_id === d.id && x.grupo_id !== grupoId) throw falla('Ese Instagram ya está en otro de tus grupos. Una cuenta de Instagram solo puede estar en un grupo.')
+        if (x.ig_id === d.id && x.grupo_id !== grupoId) throw falla('Ese Instagram ya está en otro grupo. Una cuenta de Instagram solo puede estar en un grupo.')
       }
       const cuenta = { grupo_id: grupoId, conectado: true, usuario: d.usuario, ig_id: d.id, estado: 'conectado', conectado_en: ahora(), verificado: ahora() }
       instagram.set(grupoId, cuenta)

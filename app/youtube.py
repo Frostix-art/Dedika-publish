@@ -237,8 +237,11 @@ def retorno():
         if not tok.get("refresh_token"):
             return _volver("sin_permiso_offline")
         canal = _leer_canal(tok["access_token"])
+        if _db().uno("SELECT y.grupo_id FROM youtube_cuentas y JOIN grupos g ON g.id = y.grupo_id "
+                     "WHERE y.canal_id = %s AND y.grupo_id <> %s AND g.usuario_id <> %s", (canal["canal_id"], grupo_id, u["id"])):
+            return _volver("canal_otro_usuario")
         otra = _db().uno("SELECT y.grupo_id FROM youtube_cuentas y JOIN grupos g ON g.id = y.grupo_id "
-                         "WHERE g.usuario_id = %s AND y.canal_id = %s AND y.grupo_id <> %s", (u["id"], canal["canal_id"], grupo_id))
+                         "WHERE y.canal_id = %s AND y.grupo_id <> %s", (canal["canal_id"], grupo_id))
         if otra:
             return _volver("canal_repetido")  # cada grupo debe tener su propio canal
     except YoutubeError as e:

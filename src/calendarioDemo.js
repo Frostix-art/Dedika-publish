@@ -26,7 +26,9 @@ function generar(grupos, desde, hasta) {
   return salida
 }
 
-export function calendarioDemo(grupos) {
+// Calendario de la prueba local: empieza en cero (sin publicaciones). Con ejemplos (/cuenta?ejemplo=1) inventa publicaciones a partir de los grupos.
+export function calendarioDemo(grupos, conEjemplos = false) {
+  if (!conEjemplos) return () => Promise.resolve({ publicaciones: [], resumen: { programadas: 0, publicadas: 0, problemas: 0 }, proximas: [] })
   return (desde, hasta) => {
     const hoy = new Date()
     const adelante = generar(grupos, iso(hoy), iso(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 21)))

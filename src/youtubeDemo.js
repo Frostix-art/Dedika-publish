@@ -1,8 +1,9 @@
-// YouTube de mentira para el modo demo (npm run dev): mismo contrato que youtubeReal, todo en memoria.
+// YouTube de mentira para el modo demo (npm run dev): mismo contrato que youtubeReal. Se guarda en la base del demo (ver demoDb.js).
+import { mapaDemo } from './demoDb.js'
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 
 export function crearYoutubeDemo() {
-  const cuentas = new Map() // grupoId -> { titulo, usuario, estado }
+  const cuentas = mapaDemo('youtube.cuentas') // grupoId -> { titulo, usuario, estado }
   const resumen = (gid) => {
     const c = cuentas.get(gid)
     return { grupo_id: gid, conectado: true, canal_id: 'demo-' + gid, titulo: c.titulo, usuario: c.usuario, estado: c.estado }

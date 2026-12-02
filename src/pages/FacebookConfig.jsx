@@ -15,7 +15,8 @@ const MOTIVOS = {
   sin_facebook: 'Ese grupo no tiene Facebook activado en su configuración.',
   facebook_no_configurado: 'Faltan las claves de Facebook en Railway (FACEBOOK_APP_ID y FACEBOOK_APP_SECRET).',
   facebook_fallo: 'Facebook no respondió bien. Inténtalo de nuevo en un momento.',
-  pagina_repetida: 'Esa página ya está conectada a otro de tus grupos. Cada grupo necesita su propia página.',
+  pagina_repetida: 'Esa página ya está conectada a otro grupo. Cada grupo necesita su propia página.',
+  pagina_otro_usuario: 'Esta cuenta ya está enlazada a otro usuario.',
   token_malo: 'Facebook no aceptó el permiso de esa página. Vuelve a pulsar «Conectar con Facebook» y deja marcada la página.',
   grupo_no_existe: 'Ese grupo ya no existe.',
 }

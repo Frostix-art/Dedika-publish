@@ -78,6 +78,7 @@ export const EN_1 = [
   [`Modificado`, `Modified`],
   [`Algo salio mal.`, `Something went wrong.`],
   [`Usuario Demo`, `Demo User`],
+  [`Usuario de prueba`, `Test user`],
 
   // --- Drive / almacenamiento ---
   [`Ya publicados · caché`, `Already published · cache`],

@@ -1,12 +1,13 @@
-// Drive de mentira para el modo demo (npm run dev): mismo contrato que driveReal, todo en memoria.
+// Drive de mentira para el modo demo (npm run dev): mismo contrato que driveReal. Se guarda en la base del demo (ver demoDb.js).
+import { mapaDemo } from './demoDb.js'
 const GB = 1024 ** 3
 const MB = 1024 ** 2
 const espera = (ms) => new Promise((r) => setTimeout(r, ms))
 
 export function crearDriveDemo() {
-  const cuentas = new Map() // grupoId -> { email, estado, raiz, publicados, base }
-  const nodos = new Map()   // id -> { id, nombre, carpeta, padre, tamano, modificado }
-  let n = 0
+  const cuentas = mapaDemo('drive.cuentas') // grupoId -> { email, estado, raiz, publicados, base }
+  const nodos = mapaDemo('drive.nodos')     // id -> { id, nombre, carpeta, padre, tamano, modificado }
+  let n = Math.max(0, ...[...nodos.keys()].map((k) => Number(String(k).replace('demo', '')) || 0)) // sigue contando después de lo guardado
 
   function nodo(nombre, padre, carpeta = false, tamano = null, dias = 0) {
     n += 1

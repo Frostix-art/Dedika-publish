@@ -182,10 +182,13 @@ def conectar(grupo_id):
         return _error("El ID de la página son solo números (entre 5 y 25 dígitos).", 400)
     if len(token) < TOKEN_MIN or len(token) > TOKEN_MAX or any(c.isspace() for c in token):
         return _error("Pega el token de la página completo, sin espacios.", 400)
+    if _db().uno("SELECT x.grupo_id FROM facebook_cuentas x JOIN grupos g ON g.id = x.grupo_id "
+                 "WHERE x.pagina_id = %s AND x.grupo_id <> %s AND g.usuario_id <> %s", (pagina_id, grupo_id, current_user()["id"])):
+        return _error("Esta cuenta ya está enlazada a otro usuario.", 409)   # la pagina ya es de OTRO usuario
     otro = _db().uno("SELECT x.grupo_id FROM facebook_cuentas x JOIN grupos g ON g.id = x.grupo_id "
-                     "WHERE g.usuario_id = %s AND x.pagina_id = %s AND x.grupo_id <> %s", (current_user()["id"], pagina_id, grupo_id))
+                     "WHERE x.pagina_id = %s AND x.grupo_id <> %s", (pagina_id, grupo_id))
     if otro:
-        return _error("Esa página ya está conectada a otro de tus grupos. Cada grupo necesita su propia página.", 409)
+        return _error("Esa página ya está conectada a otro grupo. Cada grupo necesita su propia página.", 409)
     v = _verificar(token, pagina_id)
     if not v["ok"]:
         return _error(v["error"], 502 if v["red"] else 400)
@@ -282,7 +285,8 @@ COOKIE_USUARIO = "dk_facebook_u"   # token de usuario cifrado, solo mientras se 
 ESPERA_ELEGIR = 600                # segundos
 
 MOTIVOS = {
-    "pagina_repetida": "Esa página ya está conectada a otro de tus grupos. Cada grupo necesita su propia página.",
+    "pagina_otro_usuario": "Esta cuenta ya está enlazada a otro usuario.",
+    "pagina_repetida": "Esa página ya está conectada a otro grupo. Cada grupo necesita su propia página.",
     "token_malo": "Facebook no aceptó el permiso de esa página. Vuelve a pulsar «Conectar con Facebook» y deja marcada la página.",
     "facebook_fallo": "Facebook no respondió bien. Inténtalo de nuevo en un momento.",
 }
@@ -366,8 +370,11 @@ def _paginas(token):
 def _guardar_oauth(grupo_id, usuario_id, pagina):
     """Comprueba la pagina con SU token y la guarda en el grupo. Devuelve None si quedo bien o un codigo de MOTIVOS."""
     db = _db()
+    if db.uno("SELECT x.grupo_id FROM facebook_cuentas x JOIN grupos g ON g.id = x.grupo_id "
+              "WHERE x.pagina_id = %s AND x.grupo_id <> %s AND g.usuario_id <> %s", (pagina["id"], grupo_id, usuario_id)):
+        return "pagina_otro_usuario"
     otro = db.uno("SELECT x.grupo_id FROM facebook_cuentas x JOIN grupos g ON g.id = x.grupo_id "
-                  "WHERE g.usuario_id = %s AND x.pagina_id = %s AND x.grupo_id <> %s", (usuario_id, pagina["id"], grupo_id))
+                  "WHERE x.pagina_id = %s AND x.grupo_id <> %s", (pagina["id"], grupo_id))
     if otro:
         return "pagina_repetida"
     v = _verificar(pagina["access_token"], pagina["id"])

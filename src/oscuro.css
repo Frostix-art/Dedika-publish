@@ -87,3 +87,7 @@ html.oscuro .card-bloque-fb {
   background-color: #1f1e24 !important;
   border-color: #34333b !important;
 }
+
+/* Lienzo de los flujos de agente (estilo n8n): puntos sobre blanco; en oscuro, puntos sobre #13121c. */
+.flujo-lienzo { background-color: #fff; background-image: radial-gradient(circle, #d3d3dd 1.3px, transparent 1.4px); background-size: 24px 24px; }
+html.oscuro .flujo-lienzo { background-color: #13121c; background-image: radial-gradient(circle, #2e2d3d 1.3px, transparent 1.4px); }
