@@ -455,7 +455,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
                 abrir={driveAbrir} aviso={driveRetorno} onNuevo={() => setVista('crear')} />
             )}
             {vista === 'muse' && usuario.rol === 'admin' && !usuario.demo && <MusePublish aviso={avisoMuse} onCalendario={() => setVista('calendario')} />}
-            {vista === 'agentes' && verAgentes && <Agentes grupos={grupos} cargando={cargando} onCrearGrupo={() => setVista('crear')} driveApi={driveApi} cuentasDrive={cuentasDrive}
+            {vista === 'agentes' && verAgentes && <Agentes grupos={grupos} cargando={cargando} real={!usuario.demo} onCrearGrupo={() => setVista('crear')} driveApi={driveApi} cuentasDrive={cuentasDrive}
               geminiListo={!!gemini.configurada} onIrGemini={() => setVista('gemini')} onIrDrive={irADrive} />}
             {vista === 'facebook' && (
               <FacebookConfig grupos={grupos} cuentas={cuentasFb} listo={fbListo && !cargando} onCuentas={setCuentasFb} api={facebookApi}

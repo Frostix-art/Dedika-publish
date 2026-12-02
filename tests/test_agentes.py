@@ -124,6 +124,63 @@ class PruebasAgentes(unittest.TestCase):
         self.assertEqual(anonimo.get("/api/agentes").status_code, 401)
         self.assertEqual(anonimo.post("/api/agentes", json={}, headers=ORIGEN).status_code, 401)
 
+    def test_pausar_y_reanudar(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        r, j = self.crear(c, [gid])
+        llave, aid = j["llave"], j["agente"]["id"]
+        self.assertEqual(self.llamar(llave).status_code, 200)
+        p = c.patch("/api/agentes/" + aid, json={"activo": False}, headers=ORIGEN)
+        self.assertEqual((p.status_code, p.get_json()["agente"]["estado"]), (200, "pausada"))
+        self.assertEqual(self.llamar(llave).status_code, 401)                                  # en pausa la llave no sirve
+        self.assertEqual(self.crear(c, [gid])[0].status_code, 400)                             # pero su grupo sigue ocupado
+        self.assertEqual(c.patch("/api/agentes/" + aid, json={"activo": "si"}, headers=ORIGEN).status_code, 400)
+        p = c.patch("/api/agentes/" + aid, json={"activo": True}, headers=ORIGEN)
+        self.assertEqual((p.status_code, p.get_json()["agente"]["estado"]), (200, "activa"))
+        self.assertEqual(self.llamar(llave).status_code, 200)                                  # la misma llave vuelve a servir
+        c.patch("/api/agentes/" + aid, json={"activo": False}, headers=ORIGEN)
+        self.assertEqual(c.delete("/api/agentes/" + aid, headers=ORIGEN).status_code, 200)    # se puede revocar uno en pausa
+        self.assertEqual(self.db.uno("SELECT estado FROM agentes_llaves WHERE id = %s", (aid,))["estado"], "revocada")
+        self.assertEqual(c.patch("/api/agentes/" + aid, json={"activo": True}, headers=ORIGEN).status_code, 409)
+        self.assertEqual(self.crear(c, [gid])[0].status_code, 201)                             # revocado = grupo libre
+
+    def test_skills_se_guardan_en_la_config(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        r, j = self.crear(c, [gid], config={"skills": ["s1", "s2", "s1", "  "]})
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(j["agente"]["config"]["skills"], ["s1", "s2"])                        # sin repetidos ni vacios
+        aid = j["agente"]["id"]
+        self.assertEqual(c.get("/api/agentes").get_json()["agentes"][0]["config"]["skills"], ["s1", "s2"])
+        p = c.patch("/api/agentes/" + aid, json={"nombre": "Otro"}, headers=ORIGEN)            # editar otra cosa no las borra
+        self.assertEqual(p.get_json()["agente"]["config"]["skills"], ["s1", "s2"])
+        p = c.patch("/api/agentes/" + aid, json={"config": {"skills": ["s3"]}}, headers=ORIGEN)
+        self.assertEqual(p.get_json()["agente"]["config"]["skills"], ["s3"])
+        p = c.patch("/api/agentes/" + aid, json={"config": {"skills": []}}, headers=ORIGEN)
+        self.assertNotIn("skills", p.get_json()["agente"]["config"])
+        self.assertEqual(c.patch("/api/agentes/" + aid, json={"config": {"skills": "s1"}}, headers=ORIGEN).status_code, 400)
+
+    def test_el_cuerpo_que_manda_la_pantalla_se_guarda(self):
+        """Mismo cuerpo que arma src/pages/Agentes.jsx (permisos traducidos con A_SERVIDOR, reglas por red y skills)."""
+        c = self.cliente()
+        gid = self.grupo(c)
+        cuerpo = {"nombre": "Mi agente de contenido", "grupos": [gid],
+                  "permisos": ["leer", "estadisticas", "crear", "programar", "flujos", "publicar_youtube", "publicar_tiktok"],
+                  "config": {"youtube": {"privacidad": "private", "max_por_dia": 3},
+                             "tiktok": {"privacidad": "SELF_ONLY", "comentarios": False, "duo": False, "stitch": False,
+                                        "consentimiento": True, "max_por_dia": 3, "aprobacion": True},
+                             "skills": ["s1", "s3"]}}
+        r = c.post("/api/agentes", json=cuerpo, headers=ORIGEN)
+        self.assertEqual(r.status_code, 201, r.get_json())
+        j = r.get_json()
+        self.assertTrue(j["llave"].startswith("dk_ag_"))
+        guardado = c.get("/api/agentes").get_json()["agentes"][0]                      # lo que la pantalla lee al recargar
+        self.assertEqual((guardado["nombre"], guardado["estado"], guardado["grupos"]), ("Mi agente de contenido", "activa", [gid]))
+        self.assertEqual(guardado["config"]["skills"], ["s1", "s3"])
+        self.assertEqual(guardado["config"]["tiktok"]["privacidad"], "SELF_ONLY")
+        self.assertEqual(guardado["config"]["youtube"]["max_por_dia"], 3)
+        self.assertIn("publicar_tiktok", guardado["permisos"])
+
     # ------------------------------------------------------------------ Bearer
     def test_bearer_valido_ve_sus_grupos_y_permisos(self):
         c = self.cliente()

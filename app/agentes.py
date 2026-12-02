@@ -135,7 +135,7 @@ def _limpiar_grupos(usuario_id, pedidos, excepto_llave=None):
     if any(i not in propios for i in ids):
         return None, "Alguno de los grupos no existe."
     corte = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")     # un agente vencido ya no ocupa su grupo
-    for otra in _db().run("SELECT id, nombre, grupos FROM agentes_llaves WHERE usuario_id = %s AND estado = 'activa' "
+    for otra in _db().run("SELECT id, nombre, grupos FROM agentes_llaves WHERE usuario_id = %s AND estado IN ('activa', 'pausada') "
                           "AND (vence IS NULL OR vence > %s)", (usuario_id, corte)):
         if otra["id"] == excepto_llave:
             continue
@@ -202,6 +202,13 @@ def _limpiar_config(pedida, permisos, anterior=None):
                 return None, "Para TikTok debes aceptar el aviso de consentimiento."
             item.update({"privacidad": c["privacidad"], "consentimiento": True, "consentimiento_en": ahora(), "aprobacion": True})
         salida[red] = item
+    skills = pedida["skills"] if "skills" in pedida else anterior.get("skills")     # skills, plantillas y procesos que la persona le dio a leer (opcional)
+    if skills is not None:
+        if not isinstance(skills, list) or any(not isinstance(s, str) for s in skills):
+            return None, "Las skills son una lista de nombres."
+        skills = list(dict.fromkeys(s.strip()[:40] for s in skills if s.strip()))[:30]
+        if skills:
+            salida["skills"] = skills
     return salida, None
 
 
@@ -268,7 +275,7 @@ def crear():
     vence, error = _vence(d.get("dias"))
     if error:
         return _error(error, 400)
-    if db.uno("SELECT COUNT(*) AS n FROM agentes_llaves WHERE usuario_id = %s AND estado = 'activa'", (u["id"],))["n"] >= MAX_LLAVES:
+    if db.uno("SELECT COUNT(*) AS n FROM agentes_llaves WHERE usuario_id = %s AND estado IN ('activa', 'pausada')", (u["id"],))["n"] >= MAX_LLAVES:
         return _error("Llegaste al maximo de %d agentes activos. Revoca alguno para crear otro." % MAX_LLAVES, 400)
     llave = _nueva_llave()
     fila = {"id": nuevo_id(), "nombre": nombre, "ultimos4": llave[-4:], "grupos": json.dumps(grupos), "permisos": json.dumps(permisos),
@@ -288,9 +295,14 @@ def cambiar(llave_id):
     f = _propia(llave_id)
     if not f:
         return _error("Ese agente no existe.", 404)
-    if f["estado"] != "activa":
+    if f["estado"] == "revocada":
         return _error("Ese agente ya esta revocado.", 409)
     d = request.get_json(silent=True) or {}
+    estado = f["estado"]
+    if "activo" in d:                  # pausar / reanudar: en pausa la llave no sirve, pero conserva sus grupos y su configuracion
+        if not isinstance(d["activo"], bool):
+            return _error("Activo es true o false.", 400)
+        estado = "activa" if d["activo"] else "pausada"
     nombre, grupos, permisos = f["nombre"], f["grupos"], f["permisos"]
     if "nombre" in d:
         nombre = _limpiar_nombre(d["nombre"]) or NOMBRE_POR_DEFECTO
@@ -310,9 +322,9 @@ def cambiar(llave_id):
         if error:
             return _error(error, 400)
         config = json.dumps(nueva)
-    _db().run("UPDATE agentes_llaves SET nombre = %s, grupos = %s, permisos = %s, config = %s WHERE id = %s",
-              (nombre, grupos, permisos, config, f["id"]))
-    return jsonify({"agente": _publica(dict(f, nombre=nombre, grupos=grupos, permisos=permisos, config=config))})
+    _db().run("UPDATE agentes_llaves SET nombre = %s, grupos = %s, permisos = %s, config = %s, estado = %s WHERE id = %s",
+              (nombre, grupos, permisos, config, estado, f["id"]))
+    return jsonify({"agente": _publica(dict(f, nombre=nombre, grupos=grupos, permisos=permisos, config=config, estado=estado))})
 
 
 @bp.post("/api/agentes/<llave_id>/rotar")
@@ -321,7 +333,7 @@ def rotar(llave_id):
     f = _propia(llave_id)
     if not f:
         return _error("Ese agente no existe.", 404)
-    if f["estado"] != "activa":
+    if f["estado"] == "revocada":
         return _error("Ese agente ya esta revocado.", 409)
     llave = _nueva_llave()
     _db().run("UPDATE agentes_llaves SET llave_hash = %s, ultimos4 = %s WHERE id = %s", (_huella(llave), llave[-4:], f["id"]))
@@ -335,7 +347,7 @@ def revocar(llave_id):
     f = _propia(llave_id)
     if not f:
         return _error("Ese agente no existe.", 404)
-    if f["estado"] == "activa":
+    if f["estado"] != "revocada":
         _db().run("UPDATE agentes_llaves SET estado = 'revocada', revocada = %s WHERE id = %s", (ahora(), f["id"]))
         _db().run("UPDATE agentes_flujos SET activo = 0, actualizado = %s WHERE llave_id = %s", (ahora(), f["id"]))   # sin agente no corre nada
         _anotar(f, None, "revocar llave", "ok", "La persona revoco la llave.")

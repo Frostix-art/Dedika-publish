@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Bot, Workflow, Check, Copy, KeyRound, Pause, Play, Plus, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
 import { Facebook, TikTok, YouTube } from '../components/Iconos.jsx'
 import { useDemoEstado } from '../demoDb.js'
+import { agentesReal } from '../api.js'
 import FlujoAgente from './FlujoAgente.jsx'
 
 // Agentes (EN PRUEBAS, solo local): la persona conecta su propio agente de IA y le da acceso a sus grupos, a las skills,
 // plantillas y procesos de Dedika, y a los permisos que ella elija (ver, crear, programar, mover, publicar).
-// Esta versión es el diseño de prueba: empieza vacía (sin agentes ni actividad) y lo que hagas se guarda solo en la base local; todavía no existe la API de agentes.
+// Con `real` (usuario de verdad) los agentes se guardan en la base por /api/agentes; en la prueba local (`real` falso) se guardan en la base local de prueba.
 const TARJETA = 'rounded-2xl border border-edge bg-white p-6 shadow-[0_10px_30px_-14px_rgba(23,21,63,0.16)]'
 const BOTON = 'inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white transition hover:bg-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50'
 const BOTON_SUAVE = 'inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-edge bg-white px-4 text-sm font-semibold text-navy transition hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
@@ -16,6 +17,7 @@ const PERMISOS = [
   { id: 'leer', titulo: 'Ver estadísticas y calendario', nota: 'Solo lectura de los grupos que le des.' },
   { id: 'crear', titulo: 'Crear y programar publicaciones', nota: 'Usa los videos de tu Drive (carpeta DEDIKA APP).' },
   { id: 'mover', titulo: 'Mover, editar y cancelar programadas', nota: 'Cambia fechas y textos de lo que todavía no sale.' },
+  { id: 'flujos', titulo: 'Crear y manejar flujos', nota: 'Lo que se publica solo cada día. El número depende de tu plan.' },
   { id: 'youtube', titulo: 'Publicar en YouTube', nota: 'Con la cuenta de YouTube conectada a cada grupo.', red: 'youtube' },
   { id: 'tiktok', titulo: 'Publicar en TikTok', nota: 'Por el sistema oficial de TikTok. Tú fijas sus reglas abajo.', red: 'tiktok' },
   { id: 'facebook', titulo: 'Publicar en Facebook', nota: 'Modo desarrollador: solo con el token de tus propias páginas.', red: 'facebook' },
@@ -34,6 +36,19 @@ const BIBLIOTECA = [
   { id: 's4', tipo: 'Skill', titulo: 'Revisión semanal de estadísticas', nota: 'Qué mirar y cómo resumirlo.' },
   { id: 's5', tipo: 'Skill', titulo: 'Mover programadas sin perder el orden', nota: 'Cambios de fecha con el calendario a la vista.' },
 ]
+
+// Lo que la pantalla llama «permiso» y lo que guarda el servidor (app/agentes.py: PERMISOS).
+const A_SERVIDOR = { leer: ['leer', 'estadisticas'], crear: ['crear', 'programar'], mover: ['mover'], flujos: ['flujos'], youtube: ['publicar_youtube'], tiktok: ['publicar_tiktok'], facebook: ['publicar_facebook'] }
+const DE_SERVIDOR = { leer: 'leer', crear: 'crear', mover: 'mover', flujos: 'flujos', publicar_youtube: 'youtube', publicar_tiktok: 'tiktok', publicar_facebook: 'facebook' }
+function deServidor(a) {
+  const { skills = [], ...redes } = a.config || {}
+  return { id: a.id, nombre: a.nombre, activo: a.estado === 'activa', grupos: a.grupos || [], permisos: [...new Set((a.permisos || []).map((p) => DE_SERVIDOR[p]).filter(Boolean))], config: redes, skills }
+}
+function cuandoServidor(iso) {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+const textoActividad = (x) => `«${x.agente}»: ${x.accion}${x.resultado && x.resultado !== 'ok' ? ` (${x.resultado})` : ''}${x.detalle ? ` · ${x.detalle}` : ''}`
 
 function Insignia({ red }) {
   if (red === 'facebook') return <span className="text-[#1877f2]" title="Facebook"><Facebook size={16} /></span>
@@ -101,6 +116,7 @@ function FormularioNuevo({ grupos, ocupados = new Map(), onCrear, onCancelar }) 
   const [tt, setTt] = useState({ privacidad: '', comentarios: false, duo: false, stitch: false, consentimiento: false, max: '3' })
   const [skillsSel, setSkillsSel] = useState([])
   const [error, setError] = useState(null)
+  const [guardando, setGuardando] = useState(false)
 
   const redes = ['facebook', 'youtube', 'tiktok'].filter((r) => permisos.includes(r))
   const pasos = ['basico', 'permisos', ...redes, 'skills', 'resumen']
@@ -133,7 +149,7 @@ function FormularioNuevo({ grupos, ocupados = new Map(), onCrear, onCancelar }) 
   }
   function atras() { setError(null); setPaso((p) => Math.max(0, p - 1)) }
 
-  function enviar(e) {
+  async function enviar(e) {
     e.preventDefault()
     if (!ultimo) return siguiente()
     const fallo = pasos.slice(0, -1).map(validar).find(Boolean)
@@ -142,7 +158,10 @@ function FormularioNuevo({ grupos, ocupados = new Map(), onCrear, onCancelar }) 
     if (redes.includes('facebook')) config.facebook = { max_por_dia: Number(fb.max) }
     if (redes.includes('youtube')) config.youtube = { privacidad: yt.privacidad, max_por_dia: Number(yt.max) }
     if (redes.includes('tiktok')) config.tiktok = { privacidad: tt.privacidad, comentarios: tt.comentarios, duo: tt.duo, stitch: tt.stitch, consentimiento: true, max_por_dia: Number(tt.max), aprobacion: true }
-    onCrear({ nombre: nombre.trim(), grupos: gruposSel, permisos, config, skills: skillsSel })
+    setGuardando(true)
+    const mensaje = await onCrear({ nombre: nombre.trim(), grupos: gruposSel, permisos, config, skills: skillsSel })
+    setGuardando(false)
+    if (mensaje) setError(mensaje)
   }
 
   return (
@@ -259,7 +278,7 @@ function FormularioNuevo({ grupos, ocupados = new Map(), onCrear, onCancelar }) 
       <div className="mt-6 flex flex-wrap gap-3">
         {paso > 0 && <button type="button" onClick={atras} className={BOTON_SUAVE}>Atrás</button>}
         {ultimo
-          ? <button type="submit" className={BOTON}><KeyRound size={18} aria-hidden="true" />Crear acceso</button>
+          ? <button type="submit" disabled={guardando} className={BOTON}><KeyRound size={18} aria-hidden="true" />{guardando ? 'Creando…' : 'Crear acceso'}</button>
           : <button type="submit" className={BOTON}>Siguiente</button>}
         <button type="button" onClick={onCancelar} className={BOTON_SUAVE}>Cancelar</button>
       </div>
@@ -267,7 +286,7 @@ function FormularioNuevo({ grupos, ocupados = new Map(), onCrear, onCancelar }) 
   )
 }
 
-function AccesoNuevo({ nuevo, onListo }) {
+function AccesoNuevo({ nuevo, onListo, prueba }) {
   const [copiado, setCopiado] = useState(null)   // qué se copió último: 'llave' | 'direccion' | 'encabezado' | 'todo'
   const base = `${window.location.origin}/api/agente/v1`
   const encabezado = `Authorization: Bearer ${nuevo.token}`
@@ -295,7 +314,7 @@ function AccesoNuevo({ nuevo, onListo }) {
       <button type="button" onClick={() => copiarCampo('todo', todo)} className={`${BOTON_SUAVE} mt-4`}>
         {copiado === 'todo' ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}{copiado === 'todo' ? 'Todo copiado' : 'Copiar dirección y encabezado'}
       </button>
-      <p className="mt-2 text-xs text-slate">Es una llave de prueba: la API de agentes todavía no existe, así que esta llave no abre nada real.</p>
+      {prueba && <p className="mt-2 text-xs text-slate">Es una llave de prueba: la API de agentes todavía no existe, así que esta llave no abre nada real.</p>}
       <button type="button" onClick={onListo} className={`${BOTON} mt-5`}>Listo, ya la copié</button>
     </section>
   )
@@ -303,31 +322,65 @@ function AccesoNuevo({ nuevo, onListo }) {
 
 const ahora = () => new Date().toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
-export default function Agentes({ grupos = [], cargando = false, onCrearGrupo, driveApi, cuentasDrive = [], geminiListo = false, onIrGemini, onIrDrive }) {
-  const [agentes, setAgentes] = useDemoEstado('prueba.agentes', [])
+export default function Agentes({ grupos = [], cargando = false, real = false, onCrearGrupo, driveApi, cuentasDrive = [], geminiListo = false, onIrGemini, onIrDrive }) {
+  const [agentes, setAgentes] = useDemoEstado('prueba.agentes', [], !real)
   const [abierto, setAbierto] = useState(false)
   const [flujoDe, setFlujoDe] = useState(null)   // id del agente cuyos flujos se están viendo (sub-pantalla)
-  const [flujos, setFlujos] = useDemoEstado('prueba.agentes.flujos', [])
+  const [flujos, setFlujos] = useDemoEstado('prueba.agentes.flujos', [], !real)
   const sinGrupos = !cargando && grupos.length === 0   // sin grupos no hay a dónde dar acceso: primero se crea uno
   const [nuevo, setNuevo] = useState(null)
   const [revocando, setRevocando] = useState(null)
-  const [registro, setRegistro] = useDemoEstado('prueba.agentes.actividad', [])
+  const [registro, setRegistro] = useDemoEstado('prueba.agentes.actividad', [], !real)
+  const [cargandoAg, setCargandoAg] = useState(real)
+  const [errorApi, setErrorApi] = useState(null)
+
+  // Usuario real: los agentes y su actividad vienen de la base (nada se guarda en el navegador).
+  async function cargarReal() {
+    const [lista, actividad] = await Promise.all([agentesReal.listar(), agentesReal.actividad()])
+    setAgentes(lista.agentes.filter((a) => a.estado !== 'revocada').map(deServidor))
+    setRegistro(actividad.map((x) => ({ cuando: cuandoServidor(x.creado), texto: textoActividad(x) })))
+    setErrorApi(null)
+  }
+  useEffect(() => {
+    if (!real) return
+    cargarReal().catch((e) => setErrorApi(e.message || 'No pude cargar tus agentes.')).finally(() => setCargandoAg(false))
+  }, [real]) // eslint-disable-line react-hooks/exhaustive-deps
   const nombreGrupo = useMemo(() => { const m = new Map(grupos.map((g) => [g.id, g.nombre])); return (id) => m.get(id) || 'Grupo' }, [grupos])
   const ocupados = useMemo(() => { const m = new Map(); agentes.forEach((a) => (a.grupos || []).forEach((g) => m.set(g, a.nombre))); return m }, [agentes])   // un grupo = un agente
   const titulo = (id) => PERMISOS.find((p) => p.id === id)?.titulo || id
 
-  function crear(datos) {
-    if (datos.grupos.some((g) => ocupados.has(g))) return   // por si acaso: un grupo solo puede tener un agente
+  async function crear(datos) {
+    if (datos.grupos.some((g) => ocupados.has(g))) return 'Alguno de esos grupos ya tiene un agente.'   // un grupo solo puede tener un agente
+    if (real) {
+      try {
+        const config = datos.skills.length ? { ...datos.config, skills: datos.skills } : datos.config
+        const j = await agentesReal.crear({ nombre: datos.nombre, grupos: datos.grupos, permisos: datos.permisos.flatMap((p) => A_SERVIDOR[p] || []), config })
+        setNuevo({ nombre: j.agente.nombre, token: j.llave })
+        setAbierto(false)
+        await cargarReal().catch(() => {})
+        return null
+      } catch (e) { return e.message || 'No pude crear el acceso.' }
+    }
     const id = 'a' + Date.now()
     setAgentes((a) => [...a, { id, nombre: datos.nombre, activo: true, grupos: datos.grupos, permisos: datos.permisos, config: datos.config, skills: datos.skills || [] }])
     setRegistro((r) => [{ cuando: ahora(), texto: `Creaste el acceso de «${datos.nombre}»` }, ...r])
     setNuevo({ nombre: datos.nombre, token: generarToken() })
     setAbierto(false)
+    return null
   }
-  function alternarActivo(id) {
+  async function alternarActivo(id) {
+    if (real) {
+      try { await agentesReal.cambiar(id, { activo: !agentes.find((x) => x.id === id)?.activo }); await cargarReal() } catch (e) { setErrorApi(e.message || 'No pude cambiarlo.') }
+      return
+    }
     setAgentes((a) => a.map((x) => (x.id === id ? { ...x, activo: !x.activo } : x)))
   }
-  function revocar(id) {
+  async function revocar(id) {
+    if (real) {
+      try { await agentesReal.revocar(id); await cargarReal() } catch (e) { setErrorApi(e.message || 'No pude revocar el acceso.') }
+      setRevocando(null)
+      return
+    }
     const a = agentes.find((x) => x.id === id)
     setAgentes((l) => l.filter((x) => x.id !== id))
     setFlujos((l) => l.filter((f) => f.agenteId !== id))
@@ -345,11 +398,12 @@ export default function Agentes({ grupos = [], cargando = false, onCrearGrupo, d
     <div className="w-full px-4 pb-14 pt-3 sm:px-8">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-semibold tracking-tight text-navy sm:text-4xl">Agentes</h1>
-        <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">En pruebas · solo local</span>
+        <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">{real ? 'En pruebas · solo administrador' : 'En pruebas · solo local'}</span>
       </div>
       <p className="mt-1 max-w-3xl text-[15px] text-navy/70">Conecta tu propio agente de IA para que trabaje en Dedika por ti: aprende con nuestras skills, plantillas y procesos, y puede programar, crear, mover, publicar y analizar tus estadísticas, solo en lo que tú le permitas.</p>
 
-      {nuevo && <AccesoNuevo nuevo={nuevo} onListo={() => setNuevo(null)} />}
+      {nuevo && <AccesoNuevo nuevo={nuevo} onListo={() => setNuevo(null)} prueba={!real} />}
+      {errorApi && <p role="alert" className="mt-4 text-sm text-rec">{errorApi}</p>}
 
       <section aria-label="Tus agentes" className="mt-6">
         <div className="flex items-center justify-between gap-3">
@@ -364,7 +418,7 @@ export default function Agentes({ grupos = [], cargando = false, onCrearGrupo, d
           </div>
         )}
         {abierto && !sinGrupos && <FormularioNuevo grupos={grupos} ocupados={ocupados} onCrear={crear} onCancelar={() => setAbierto(false)} />}
-        {!cargando && !sinGrupos && agentes.length === 0 && !abierto && <p className="mt-4 text-sm text-slate">Aún no has conectado ningún agente.</p>}
+        {!cargando && !cargandoAg && !sinGrupos && agentes.length === 0 && !abierto && <p className="mt-4 text-sm text-slate">Aún no has conectado ningún agente.</p>}
         <div className="mt-4 grid gap-5 lg:grid-cols-2">
           {agentes.map((a) => (
             <article key={a.id} className={TARJETA}>
@@ -396,7 +450,9 @@ export default function Agentes({ grupos = [], cargando = false, onCrearGrupo, d
                 </p>
               ))}
               <div className="mt-5 flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => setFlujoDe(a.id)} className={BOTON}><Workflow size={16} aria-hidden="true" />Flujos ({flujos.filter((f) => f.agenteId === a.id).length})</button>
+                {real
+                  ? <p className="w-full text-xs text-slate">Los flujos de este agente se crean por su API (permiso «Crear y manejar flujos»). Verlos y editarlos aquí viene después.</p>
+                  : <button type="button" onClick={() => setFlujoDe(a.id)} className={BOTON}><Workflow size={16} aria-hidden="true" />Flujos ({flujos.filter((f) => f.agenteId === a.id).length})</button>}
                 <button type="button" onClick={() => alternarActivo(a.id)} className={BOTON_SUAVE}>
                   {a.activo ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}{a.activo ? 'Pausar' : 'Reanudar'}
                 </button>

@@ -159,6 +159,15 @@ export const publicarReal = {
 }
 export const estadisticasReal = () => pedir('/api/estadisticas')
 
+// Agentes (llaves de acceso de la persona, guardadas en la base). La llave completa solo llega al crear o rotar.
+export const agentesReal = {
+  listar: () => pedir('/api/agentes'),
+  crear: (datos) => pedir('/api/agentes', enJson('POST', datos)),
+  cambiar: (id, cambios) => pedir(`/api/agentes/${g(id)}`, enJson('PATCH', cambios)).then((j) => j.agente),
+  revocar: (id) => pedir(`/api/agentes/${g(id)}`, { method: 'DELETE' }),
+  actividad: () => pedir('/api/agentes/actividad?limite=50').then((j) => j.actividad),
+}
+
 
 // Muse Publish (solo administradores): vigila una carpeta de Drive y publica cada video nuevo en Facebook y YouTube.
 export const museReal = {
