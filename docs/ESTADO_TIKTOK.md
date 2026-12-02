@@ -324,3 +324,23 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Reglas de la persona: la privacidad de YouTube sale de `config.youtube.privacidad` (el agente no la elige) y el tope diario `config.<red>.max_por_dia` cuenta lo creado hoy (UTC) en ese grupo y red, sin las canceladas.
 - Respuesta: 201 si al menos una red se envió, 409 si ninguna; cada red trae su `ok` o `error`. El video debe estar dentro de DEDIKA APP del grupo.
 - Catálogo único: `app/agentes_api.json` (de él salen /docs, docs/API_AGENTES.md y la pestaña Documentación); `python docs/generar_api_agentes.py` regenera el .md. Pruebas: `PruebasPublicacionesAgente` y `PruebasApiAgenteDocs` en tests/test_agentes.py.
+
+
+## Programar publicación del agente (02/12/2026) - SIN commit
+- Misma ruta que crear, con `cuando` en el cuerpo (ISO 8601, sin zona = hora local de la app, a 2 minutos o más). Pide además el permiso `programar` (403 si falta; 400 si la fecha no es válida o ya pasó).
+- Pasa `cuando` a los mismos `programar` de los publicadores: guardan la publicación como «programado» y el reloj de cada uno (`tick`) la envía a su hora; no hay ejecutor nuevo.
+- Tope diario: ahora se cuenta por el día de `programada_para` (hora local de la app), no por «creada hoy (UTC)». Una programada gasta el tope de su día; una que sale ya, el de hoy.
+- Respuesta por red: `programada_para` y mensaje «Programado para ...». Pruebas nuevas en `PruebasPublicacionesAgente` (4). Siguen en «próximamente»: mover de fecha, estadísticas, TikTok y el ejecutor diario.
+
+## Mover publicación de fecha del agente (02/12/2026) - SIN commit
+- Ruta: `PATCH /api/agente/v1/grupos/{grupo_id}/publicaciones/{red}/{post_id}` con `{cuando}` (app/agentes.py, `publicaciones_mover`). Permiso `mover` + poder publicar en esa red (`publicar_<red>`); `red` = facebook o youtube.
+- Solo mueve las `programado` o `vencido` (la vencida vuelve a `programado`); `UPDATE ... WHERE estado IN (...) RETURNING` atómico, así no choca con el reloj. Ya salió, subiendo o cancelada: 409. Otro grupo: 403; id inexistente: 404; fecha inválida, pasada o a menos de 2 min: 400.
+- Tope diario por el día nuevo (`_publicadas_el_dia(..., excepto=post_id)`: la que se mueve no cuenta contra sí misma).
+- Pruebas: 5 nuevas en `PruebasPublicacionesAgente`; la prueba de catálogo vs rutas reales ahora conoce `{red}` y `{post_id}`. Siguen en «próximamente»: estadísticas, TikTok y el ejecutor diario.
+
+## Estadísticas del agente (02/12/2026) - SIN commit
+- Ruta: `GET /api/agente/v1/grupos/{grupo_id}/estadisticas` (app/agentes.py, `estadisticas_grupo`). Permiso `estadisticas`; el grupo debe ser de la llave.
+- Solo lectura de lo ya guardado: nunca llama a las redes (la lectura es una vez al día, en estadisticas.py). Para eso se sacó el cuerpo del bucle de `/api/estadisticas` a `estadisticas.datos_grupo(..., leer_nuevas=True)`; la pantalla se comporta igual y el agente usa `leer_nuevas=False`.
+- Respuesta: `grupo`, `redes` (seguidores, alcance, estado ok/sin_dato/reconectar), `serie`, `proxima`, `ultima`, `mejor`, `avisos`, `nota`. null = la red no lo entregó (nunca un cero inventado).
+- Pruebas: clase `PruebasEstadisticasAgente` (3) en tests/test_agentes.py; test_agentes + test_gemini_dedika + test_estadisticas 245 OK. Siguen en «próximamente»: TikTok y el ejecutor diario.
+- TikTok por agente (02/12): `POST /api/agente/v1/grupos/{grupo}/publicaciones` acepta `tiktok: {descripcion}` (permiso `publicar_tiktok`, ya disponible). Sale YA por el sistema oficial (`tiktok_oficial.publicar_video`, cuenta oficial del grupo) con la privacidad, comentarios, duo y stitch que la persona fijo al crear la llave; el agente solo manda la descripcion. Decision del dueno: sin aprobacion por video (la persona autorizo al crear el agente). Tope diario por grupo contado en `agentes_actividad` (accion `tiktok.publicado`; un envio fallido no cuenta). Sin TikTok conectado en el grupo: error en esa red. Con `cuando` da 400: programar en TikTok todavia no existe (haria falta tabla y reloj propios; reutilizar muse_publish.py). No marca el video en YA PUBLICADOS (igual que la pantalla Publicar de /cuenta).

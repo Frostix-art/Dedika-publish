@@ -337,6 +337,27 @@ def _ultimo(db, gid, red, columna, desde=None):
     return f["v"] if f else None
 
 
+def datos_grupo(app, db, cfg, gid, nombre, hoy, ahora_iso, avisos, leer_nuevas=True):
+    """Las estadisticas de UN grupo, tal como las muestra la pantalla; los avisos se agregan a la lista `avisos`.
+    Con leer_nuevas=False NUNCA llama a las redes (solo lo ya guardado): lo usa la API de agentes."""
+    redes = []
+    for red, estado, leer_red in _tareas(db, cfg, gid, hoy):
+        if leer_nuevas and leer_red and estado == "conectado":
+            _leer_cuenta(app, gid, red, leer_red, hoy, solo_nunca=True)  # solo si nunca se habia leido (recien conectada)
+        seg = _ultimo(db, gid, red, "seguidores")
+        alc = _ultimo(db, gid, red, "alcance", (hoy - timedelta(days=2)).isoformat())
+        marca = db.uno("SELECT aviso FROM estadisticas_lecturas WHERE grupo_id = %s AND red = %s", (gid, red))
+        if estado != "conectado":
+            avisos.append("%s: hay que reconectar %s." % (nombre, NOMBRE_RED[red]))
+        elif marca and marca["aviso"]:
+            avisos.append("%s: %s" % (nombre, marca["aviso"][0].upper() + marca["aviso"][1:]))
+        redes.append({"red": red, "seguidores": seg, "alcance": alc,
+                      "estado": "reconectar" if estado != "conectado" else ("ok" if seg is not None or alc is not None else "sin_dato")})
+    proxima, ultima = _lanzamientos(db, gid, ahora_iso)
+    return {"grupo_id": gid, "redes": redes, "serie": _serie(db, gid, {r["red"] for r in redes}, hoy),
+            "proxima": proxima, "ultima": ultima, "mejor": _mejor(db, gid, [])}
+
+
 @bp.get("/api/estadisticas")
 def leer():
     db, cfg = _db(), _cfg()
@@ -345,22 +366,6 @@ def leer():
     ahora = tp._now(cfg)
     hoy, ahora_iso = ahora.date(), tp._iso(ahora)
     grupos = db.run("SELECT id, nombre FROM grupos WHERE usuario_id = %s AND interno = 0 ORDER BY creado, id", (current_user()["id"],))
-    salida, avisos = [], []
-    for g in grupos:
-        gid, redes = g["id"], []
-        for red, estado, leer_red in _tareas(db, cfg, gid, hoy):
-            if leer_red and estado == "conectado":
-                _leer_cuenta(app, gid, red, leer_red, hoy, solo_nunca=True)  # solo si nunca se habia leido (recien conectada)
-            seg = _ultimo(db, gid, red, "seguidores")
-            alc = _ultimo(db, gid, red, "alcance", (hoy - timedelta(days=2)).isoformat())
-            marca = db.uno("SELECT aviso FROM estadisticas_lecturas WHERE grupo_id = %s AND red = %s", (gid, red))
-            if estado != "conectado":
-                avisos.append("%s: hay que reconectar %s." % (g["nombre"], NOMBRE_RED[red]))
-            elif marca and marca["aviso"]:
-                avisos.append("%s: %s" % (g["nombre"], marca["aviso"][0].upper() + marca["aviso"][1:]))
-            redes.append({"red": red, "seguidores": seg, "alcance": alc,
-                          "estado": "reconectar" if estado != "conectado" else ("ok" if seg is not None or alc is not None else "sin_dato")})
-        proxima, ultima = _lanzamientos(db, gid, ahora_iso)
-        salida.append({"grupo_id": gid, "redes": redes, "serie": _serie(db, gid, {r["red"] for r in redes}, hoy),
-                       "proxima": proxima, "ultima": ultima, "mejor": _mejor(db, gid, [])})
+    avisos = []
+    salida = [datos_grupo(app, db, cfg, g["id"], g["nombre"], hoy, ahora_iso, avisos) for g in grupos]
     return jsonify({"grupos": salida, "avisos": avisos})

@@ -116,22 +116,62 @@
       "permiso": "crear",
       "llave": true,
       "estado": "disponible",
-      "titulo": "Crear una publicación (sale ya)",
-      "para": "Publica YA un video del Drive del grupo en Facebook y/o YouTube. Cada red pide además su permiso (publicar_facebook, publicar_youtube) y se rige por las reglas y el tope diario que fijó la persona en la llave.",
+      "titulo": "Crear o programar una publicación",
+      "para": "Publica YA (o programa con `cuando`, solo Facebook y YouTube) un video del Drive del grupo en Facebook, YouTube y/o TikTok. Cada red pide además su permiso (publicar_facebook, publicar_youtube, publicar_tiktok) y se rige por las reglas y el tope diario que fijó la persona en la llave.",
       "cuerpo": {
         "archivo_id": "Id del video dentro de DEDIKA APP en el Drive del grupo. (obligatorio)",
+        "cuando": "Hora futura en ISO 8601 (ej. 2026-12-05T18:30; sin zona es la hora local de la app), a 2 minutos o más. Opcional: sin ella sale ya. Pide además el permiso programar.",
         "facebook": "{descripcion}. Opcional: solo si la llave puede publicar en Facebook.",
-        "youtube": "{titulo, descripcion, tags}. Opcional: solo si la llave puede publicar en YouTube. La privacidad no se elige aquí: la fijó la persona."
+        "youtube": "{titulo, descripcion, tags}. Opcional: solo si la llave puede publicar en YouTube. La privacidad no se elige aquí: la fijó la persona.",
+        "tiktok": "{descripcion}. Opcional: solo si la llave puede publicar en TikTok. Privacidad, comentarios, dúo y stitch no se eligen aquí: los fijó la persona al crear la llave. Solo sale YA (con `cuando` da 400)."
       },
       "ejemplo": "{\"archivo_id\": \"1AbC...\", \"youtube\": {\"titulo\": \"Mi video\", \"descripcion\": \"Texto\", \"tags\": [\"dedika\"]}, \"facebook\": {\"descripcion\": \"Texto\"}}",
       "respuesta": "{\"archivo\": \"video.mp4\", \"resultado\": {\"youtube\": {\"ok\": true, \"id\": \"...\", \"mensaje\": \"Enviando ahora...\"}, \"facebook\": {\"ok\": false, \"error\": \"...\"}}}",
       "notas": [
         "Manda al menos una red. Una red que falla no frena a la otra: cada una trae su propio ok o error.",
         "201 si al menos una red se envió; 409 si ninguna se pudo enviar. 403 si la llave no puede publicar en una red pedida.",
-        "El tope diario por red (max_por_dia) lo fijó la persona; al llegar a él, esa red responde con error hasta el día siguiente (UTC).",
-        "Programar con `cuando` y publicar en TikTok todavía no existen: mandarlos da 400.",
+        "El tope diario por red (max_por_dia) lo fijó la persona; al llegar a él, esa red responde con error hasta el día siguiente (hora local de la app). Una publicación programada cuenta en el día de su hora, no en el que se creó.",
+        "Con `cuando` queda programada y la publica el reloj de la app a su hora. 403 si falta el permiso programar; 400 si la fecha no es válida o ya pasó (o está a menos de 2 minutos).",
+        "TikTok sale por el sistema oficial (Direct Post) de la cuenta de TikTok que la persona conectó en el grupo, con la privacidad, comentarios, dúo y stitch que fijó al crear la llave. Sale directo, sin pedir aprobación por video. Sin TikTok conectado en el grupo: error en esa red. Programar en TikTok todavía no existe: con `cuando` da 400.",
         "El video pasa solo a YA PUBLICADOS cuando ya salió en todas las redes de video que usa el grupo; mientras falte alguna, se queda en DEDIKA APP.",
         "Revisa el estado de lo enviado con GET /api/agente/v1/grupos/{grupo_id}/publicaciones."
+      ]
+    },
+    {
+      "id": "publicaciones_mover",
+      "metodo": "PATCH",
+      "ruta": "/api/agente/v1/grupos/{grupo_id}/publicaciones/{red}/{post_id}",
+      "permiso": "mover",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Mover una publicación de fecha",
+      "para": "Cambia la fecha de una publicación programada (o vencida) de Facebook o YouTube. Hace falta el permiso mover y poder publicar en esa red.",
+      "cuerpo": {
+        "cuando": "Nueva hora en ISO 8601 (ej. 2026-12-05T18:30; sin zona es la hora local de la app), a 2 minutos o más. (obligatorio)"
+      },
+      "ejemplo": "{\"cuando\": \"2026-12-05T18:30\"}",
+      "respuesta": "{\"ok\": true, \"red\": \"youtube\", \"id\": \"...\", \"programada_para\": \"2026-12-05T18:30:00\", \"mensaje\": \"Movida a 2026-12-05 18:30.\"}",
+      "notas": [
+        "{red} es facebook o youtube; {post_id} sale de la respuesta al programar o de GET /api/agente/v1/grupos/{grupo_id}/publicaciones.",
+        "Solo mueve las programadas o vencidas que aún no salen (una vencida vuelve a quedar programada); si ya salió, se canceló o está subiendo: 409.",
+        "403 si la llave no tiene mover o no puede publicar en esa red; 404 si la publicación no es de ese grupo; 400 si la fecha no es válida, ya pasó o está a menos de 2 minutos.",
+        "El tope diario (max_por_dia) cuenta por el día nuevo; la publicación que se mueve no cuenta contra sí misma."
+      ]
+    },
+    {
+      "id": "estadisticas_grupo",
+      "metodo": "GET",
+      "ruta": "/api/agente/v1/grupos/{grupo_id}/estadisticas",
+      "permiso": "estadisticas",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Ver las estadísticas de un grupo",
+      "para": "Seguidores, alcance, crecimiento, mejor video y lanzamientos programados de un grupo de la llave. Solo lectura.",
+      "respuesta": "{\"grupo\": {\"id\": \"...\", \"nombre\": \"...\"}, \"redes\": [{\"red\": \"facebook\", \"seguidores\": 1200, \"alcance\": 340, \"estado\": \"ok\"}], \"serie\": [{\"dia\": \"2026-12-01\", \"seguidores\": 1190}], \"proxima\": {\"titulo\": \"...\", \"red\": \"youtube\", \"cuando\": \"...\"}, \"ultima\": null, \"mejor\": null, \"avisos\": [], \"nota\": \"...\"}",
+      "notas": [
+        "Muestra lo que la app ya guardó: las redes se leen una sola vez al día, así que llamar muchas veces no gasta cuota de las redes ni trae datos más nuevos.",
+        "Un valor null es que la red no lo entregó (nunca un cero inventado). estado: ok, sin_dato (conectada pero aún sin lectura) o reconectar (la persona debe reconectar esa red).",
+        "El grupo debe estar entre los grupos de la llave; si no, 403. Sin el permiso estadisticas, 403."
       ]
     },
     {
@@ -163,7 +203,7 @@
         "dias": "Opcional: lista con al menos uno de lun, mar, mie, jue, vie, sab, dom. Por defecto, todos.",
         "toma": "Opcional: antiguo (por defecto), reciente, aleatorio o nombre.",
         "adaptar": "Opcional: true (por defecto) escribe una descripción distinta por red; false usa la misma.",
-        "mover": "Opcional: {activo: true|false, nombre: «Publicados»}. Con activo true, al publicar mueve el video a esa subcarpeta (hasta 60 letras, sin barras)."
+        "mover": "Opcional: {activo: true|false}. Con activo true (por defecto), al publicar mueve el video a YA PUBLICADOS; siempre esa carpeta, no se elige otra."
       },
       "ejemplo": "{\"nombre\": \"Diario\", \"horarios\": [\"09:00\", \"18:00\"], \"carpeta\": {\"grupo_id\": \"GRUPO_ID\", \"id\": \"CARPETA_ID\", \"ruta\": \"DEDIKA APP / Videos\"}, \"redes\": [\"youtube\"]}",
       "respuesta": "201 {\"flujo\": {...}, \"cupo\": {...}}",
@@ -221,22 +261,6 @@
     }
   ],
   "proximamente": [
-    {
-      "permiso": "programar",
-      "texto": "Programar publicaciones"
-    },
-    {
-      "permiso": "mover",
-      "texto": "Mover publicaciones de fecha"
-    },
-    {
-      "permiso": "estadisticas",
-      "texto": "Ver estadísticas"
-    },
-    {
-      "permiso": "publicar_tiktok",
-      "texto": "Publicar en TikTok (con las reglas de Direct Post: privacidad sin valor preseleccionado, comentarios/dúo/stitch activados por la persona y aviso de consentimiento)"
-    },
     {
       "permiso": "flujos (ejecución)",
       "texto": "Ejecutar los flujos solos cada día"

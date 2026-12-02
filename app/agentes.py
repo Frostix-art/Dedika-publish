@@ -43,11 +43,11 @@ MAX_USOS_MINUTO = 120         # llamadas por llave y por minuto
 PERMISOS = {
     "leer": {"texto": "Ver sus grupos y las publicaciones programadas", "disponible": True},
     "crear": {"texto": "Crear publicaciones", "disponible": True},
-    "programar": {"texto": "Programar publicaciones", "disponible": False},
-    "mover": {"texto": "Mover publicaciones de fecha", "disponible": False},
-    "estadisticas": {"texto": "Ver estadisticas", "disponible": False},
+    "programar": {"texto": "Programar publicaciones", "disponible": True},
+    "mover": {"texto": "Mover publicaciones de fecha", "disponible": True},
+    "estadisticas": {"texto": "Ver estadisticas", "disponible": True},
     "flujos": {"texto": "Crear, pausar y borrar flujos (lo que hace cada dia)", "disponible": True},
-    "publicar_tiktok": {"texto": "Publicar en TikTok", "disponible": False},
+    "publicar_tiktok": {"texto": "Publicar en TikTok", "disponible": True},
     "publicar_youtube": {"texto": "Publicar en YouTube", "disponible": True},
     "publicar_facebook": {"texto": "Publicar en Facebook (modo desarrollador)", "disponible": True},
 }
@@ -465,8 +465,7 @@ ESTILO_DEFECTO = {"fuente": "dedika", "tono": "cercano", "idioma": "es", "longit
 MAX_EXTRA_ESTILO = 300
 DIAS_FLUJO = ("lun", "mar", "mie", "jue", "vie", "sab", "dom")
 TOMAS_FLUJO = ("antiguo", "reciente", "aleatorio", "nombre")   # que video toma: mas antiguo, mas reciente, al azar, por orden de nombre
-MAX_NOMBRE_CARPETA = 60
-MOVER_DEFECTO = {"activo": True, "nombre": "Publicados"}
+MOVER_DEFECTO = {"activo": True}      # el nodo Mover siempre apunta a YA PUBLICADOS: no hay subcarpeta que elegir (decision del dueno, 02/12)
 
 
 def _opciones_estilo():
@@ -490,7 +489,10 @@ def _que_puede_hacer(llave):
     Es su guia (su 'skill' de arranque): lo que no aparezca aqui no esta permitido."""
     acciones = {
         "leer": [{"metodo": "GET", "ruta": PUBLICACIONES_RUTA, "para": "Ver las ultimas publicaciones de un grupo suyo."}],
-        "crear": [{"metodo": "POST", "ruta": PUBLICACIONES_RUTA, "para": "Publicar YA un video de Drive del grupo en las redes que tu llave puede publicar (Facebook y YouTube)."}],
+        "crear": [{"metodo": "POST", "ruta": PUBLICACIONES_RUTA, "para": "Publicar YA un video de Drive del grupo en las redes que tu llave puede publicar (Facebook, YouTube y TikTok)."}],
+        "programar": [{"metodo": "POST", "ruta": PUBLICACIONES_RUTA, "para": "Lo mismo que crear, pero con `cuando` (hora futura): deja el video programado en vez de publicarlo ya."}],
+        "mover": [{"metodo": "PATCH", "ruta": PUBLICACIONES_RUTA + "/{red}/{post_id}", "para": "Cambiar la fecha de una publicacion programada (o vencida) de Facebook o YouTube. Cuerpo: {cuando}."}],
+        "estadisticas": [{"metodo": "GET", "ruta": "/api/agente/v1/grupos/{grupo_id}/estadisticas", "para": "Ver las estadisticas de un grupo suyo: seguidores, alcance, crecimiento, mejor video y lanzamientos."}],
         "flujos": [
             {"metodo": "GET", "ruta": FLUJOS_RUTA, "para": "Ver sus flujos y cuantos mas puede crear."},
             {"metodo": "POST", "ruta": FLUJOS_RUTA, "para": "Crear un flujo (solo si su plan todavia lo permite)."},
@@ -510,16 +512,27 @@ def _que_puede_hacer(llave):
         if p in REDES_PUBLICAR.values() and PERMISOS[p]["disponible"]:
             item["nota"] = "Se usa con la accion de crear publicacion: sin este permiso no puedes publicar en esa red."
         if p == "crear":
-            redes = [r for r in _redes_del_agente(llave) if r in ("facebook", "youtube")]
+            redes = [r for r in _redes_del_agente(llave) if r in ("facebook", "youtube", "tiktok")]
             item["limites"] = {"redes": redes, "max_por_dia": {r: llave["config"].get(r, {}).get("max_por_dia") for r in redes},
                                "privacidad_youtube": llave["config"].get("youtube", {}).get("privacidad")}
             item["forma"] = {
                 "archivo_id": "Id del video dentro de DEDIKA APP en el Drive del grupo (obligatorio).",
                 "facebook": "Opcional: {descripcion}. Solo si tu llave puede publicar en Facebook.",
+                "tiktok": "Opcional: {descripcion}. Solo si tu llave puede publicar en TikTok. Privacidad, comentarios, duo y stitch los fijo la persona; sale YA (sin `cuando`).",
                 "youtube": "Opcional: {titulo, descripcion, tags}. La privacidad la fija la persona, no tu agente.",
-                "nota": "Manda al menos una red. Sale ya: programar con `cuando` y TikTok llegan despues.",
+                "cuando": "Opcional: hora futura en ISO 8601 (ej. 2026-12-05T18:30; sin zona es la hora local de la app), a 2 minutos o mas. Pide el permiso programar.",
+                "nota": "Manda al menos una red. Sale ya; con `cuando` queda programada (Facebook y YouTube; TikTok solo sale ya).",
             }
             item["nota"] = "Una red que falla no frena a la otra. Respeta el tope diario por red que fijo la persona."
+        if p == "programar":
+            item["forma"] = {"cuando": "Hora futura en ISO 8601 (ej. 2026-12-05T18:30; sin zona es la hora local de la app), a 2 minutos o mas. Va en el mismo cuerpo que crear."}
+            item["nota"] = "Necesitas tambien crear y el permiso de cada red. El tope diario (max_por_dia) cuenta por el dia de la hora programada."
+        if p == "estadisticas":
+            item["nota"] = "Solo lectura de lo que la app ya guardo: las redes se leen una vez al dia, no al llamar. Un valor null es que la red no lo entrego, no un cero."
+        if p == "mover":
+            item["forma"] = {"red": "facebook o youtube (va en la ruta).", "post_id": "Id de la publicacion, de la respuesta al programar o de GET .../publicaciones (va en la ruta).",
+                             "cuando": "Hora futura en ISO 8601, a 2 minutos o mas (va en el cuerpo)."}
+            item["nota"] = "Solo mueve las programadas o vencidas que aun no salen, en redes que tu llave puede publicar. El tope diario cuenta por el dia nuevo."
         if p == "flujos":
             redes = _redes_del_agente(llave)
             op = _opciones_estilo()
@@ -534,7 +547,7 @@ def _que_puede_hacer(llave):
                 "dias": "Opcional. Lista con al menos uno de: %s. Por defecto, todos." % ", ".join(DIAS_FLUJO),
                 "toma": "Opcional. Que video toma de la carpeta: %s (mas antiguo, mas reciente, al azar, por orden de nombre). Por defecto, antiguo." % ", ".join(TOMAS_FLUJO),
                 "adaptar": "Opcional, true o false. Con true se escribe una descripcion distinta por red (cuenta un uso del cupo de Gemini por red). Por defecto, true.",
-                "mover": {"activo": "true (por defecto): al publicar, mover el video a una subcarpeta.", "nombre": "Nombre de la subcarpeta (hasta %d letras, sin barras). Por defecto 'Publicados'." % MAX_NOMBRE_CARPETA},
+                "mover": {"activo": "true (por defecto): al publicar, mover el video a YA PUBLICADOS (siempre esa carpeta; no se elige otra)."},
             }
             item["nota"] = "Los flujos se guardan, se pausan y se borran. Ejecutarlos solos cada dia llegara despues."
         lista.append(item)
@@ -625,17 +638,15 @@ def _limpiar_extras(d, previo, redes):
     if not isinstance(adaptar, bool):
         return None, "Adaptar por red es true o false."
 
-    mov = dict(MOVER_DEFECTO, **(previo.get("mover") or {}))
+    mov = {"activo": (previo.get("mover") or {}).get("activo", MOVER_DEFECTO["activo"])}    # solo se guarda activo: siempre va a YA PUBLICADOS
     pedido = d.get("mover")
     if pedido is not None:
         if not isinstance(pedido, dict):
-            return None, "Mover debe ser un objeto {activo, nombre}."
-        mov.update({k: pedido[k] for k in MOVER_DEFECTO if k in pedido})
-    if not isinstance(mov["activo"], bool) or not isinstance(mov["nombre"], str):
-        return None, "En mover, activo es true o false y el nombre es un texto."
-    mov["nombre"] = " ".join(mov["nombre"].split())[:MAX_NOMBRE_CARPETA]
-    if mov["activo"] and (not mov["nombre"] or "/" in mov["nombre"] or "\\" in mov["nombre"]):
-        return None, "Ponle a la subcarpeta de publicados un nombre sin barras."
+            return None, "Mover debe ser un objeto {activo}."
+        if "activo" in pedido:
+            mov["activo"] = pedido["activo"]                  # un `nombre` que mande un cliente viejo se ignora
+    if not isinstance(mov["activo"], bool):
+        return None, "En mover, activo es true o false."
     return {"dias": [x for x in DIAS_FLUJO if x in dias], "toma": toma, "adaptar": adaptar, "mover": mov}, None
 
 
@@ -684,6 +695,8 @@ def _flujo_publico(f):
     base = {"dias": list(DIAS_FLUJO), "toma": "antiguo", "adaptar": True, "mover": dict(MOVER_DEFECTO)}   # flujos hechos antes de estos nodos
     datos = json.loads(f["datos"])
     datos.pop("comentario", None)   # el primer comentario se quito del producto
+    if isinstance(datos.get("mover"), dict):
+        datos["mover"] = {"activo": datos["mover"].get("activo", True)}     # flujos guardados con nombre de subcarpeta: ya no existe
     return dict(base, **datos, id=f["id"], nombre=f["nombre"], activo=bool(f["activo"]), creado=f["creado"], actualizado=f["actualizado"])
 
 
@@ -819,32 +832,89 @@ def publicaciones(grupo_id):
     return jsonify({"publicaciones": salida[:30]})
 
 
-def _publicadas_hoy(red, grupo_id):
-    """Cuantas publicaciones de esa red se han creado hoy (UTC) en el grupo, sin contar las canceladas: cuenta para el tope diario de la llave."""
+def _publicadas_el_dia(red, grupo_id, dia, excepto=None):
+    """Cuantas publicaciones de esa red caen en ese dia (AAAA-MM-DD, hora local de la app) en el grupo, sin contar las canceladas: cuenta para el
+    tope diario de la llave. Usa programada_para (hora local ISO): una programada cuenta en el dia de su hora, y una que sale ya, en hoy."""
     tabla = "facebook_posts" if red == "facebook" else "youtube_posts"
-    inicio = datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00Z")
-    return _db().uno("SELECT COUNT(*) AS n FROM %s WHERE grupo_id = %%s AND creada >= %%s AND estado <> 'cancelado'" % tabla, (grupo_id, inicio))["n"]
+    return _db().uno("SELECT COUNT(*) AS n FROM %s WHERE grupo_id = %%s AND programada_para LIKE %%s AND estado <> 'cancelado' AND id <> %%s" % tabla,
+                     (grupo_id, dia + "%", excepto or ""))["n"]      # `excepto`: la que se esta moviendo no cuenta contra si misma
+
+
+def _publicadas_hoy(red, grupo_id):
+    from . import tiktok_publicar as tp
+    return _publicadas_el_dia(red, grupo_id, tp._iso(tp._now(current_app.config["DK"]))[:10])
+
+
+def _tiktok_hoy(grupo_id):
+    """Cuantas veces se publico en TikTok desde llaves de este grupo hoy (hora local de la app). TikTok oficial no guarda publicaciones en una
+    tabla: cada una queda anotada en agentes_actividad (accion tiktok.publicado), y de ahi sale el tope diario."""
+    from . import tiktok_publicar as tp
+    tz = tp._tz(current_app.config["DK"])
+    local = datetime.now(tz) if tz else datetime.now().astimezone()
+    inicio = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return _db().uno("SELECT COUNT(*) AS n FROM agentes_actividad WHERE grupo_id = %s AND accion = 'tiktok.publicado' AND resultado = 'ok' "
+                     "AND creado >= %s", (grupo_id, inicio))["n"]
+
+
+def _publicar_tiktok(llave, grupo_id, archivo_id, datos, reglas):
+    """Publica YA un video de Drive en la cuenta OFICIAL de TikTok del grupo (Direct Post), con lo que la persona fijo al crear la llave:
+    privacidad, comentarios, duo y stitch (el agente solo manda la descripcion). Devuelve el dict de resultado de esa red."""
+    import tempfile
+    from . import tiktok_oficial as tto, tiktok_publicar as tp
+    cuenta = tto.cuenta_de_grupo(grupo_id, llave["usuario_id"])
+    if not cuenta:
+        return {"ok": False, "error": "Este grupo no tiene TikTok conectado: la persona debe conectarlo en la app (/cuenta)."}
+    ajustes = {"title": str(datos.get("descripcion") or "")[:2200], "privacy_level": reglas["privacidad"],
+               "disable_comment": not reglas.get("comentarios"), "disable_duet": not reglas.get("duo"),
+               "disable_stitch": not reglas.get("stitch"), "video_cover_timestamp_ms": 0}
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            ruta, _nombre = tp._bajar(current_app._get_current_object(), grupo_id, archivo_id, tmp)
+        except tp.BPError as e:
+            return {"ok": False, "error": str(e)}
+        mime = "video/quicktime" if ruta.suffix.lower() == ".mov" else "video/mp4"
+        with open(ruta, "rb") as fh:
+            def leer(ini, fin):
+                fh.seek(ini)
+                return fh.read(fin - ini)
+            try:
+                publish_id, mensaje = tto.publicar_video(cuenta, ruta.stat().st_size, leer, mime, ajustes)
+            except tto.TikTokError as e:
+                return {"ok": False, "error": str(e)}
+    _anotar(llave, grupo_id, "tiktok.publicado", "ok", archivo_id)
+    return {"ok": True, "id": publish_id, "mensaje": mensaje}
 
 
 @bp.post("/api/agente/v1/grupos/<grupo_id>/publicaciones")
 @agente_requerido("crear")
 def publicaciones_crear(grupo_id):
-    """Publica YA un video de Drive del grupo en Facebook y/o YouTube. Cuerpo: {archivo_id, facebook?: {descripcion}, youtube?: {titulo, descripcion, tags}}.
+    """Publica YA un video de Drive del grupo en Facebook y/o YouTube. Cuerpo: {archivo_id, facebook?: {descripcion}, youtube?: {titulo, descripcion, tags}, tiktok?: {descripcion}}.
     Cada red pide su permiso publicar_<red>; la privacidad de YouTube y el tope diario son los que fijo la persona en la llave.
-    Una red que falla no frena a la otra. Programar con `cuando` y TikTok llegan despues."""
+    Con `cuando` (ISO 8601, hora futura) y el permiso programar, la deja programada en vez de publicarla ya.
+    Una red que falla no frena a la otra. TikTok sale YA (no se programa todavia) por el sistema oficial, con la privacidad,
+    comentarios, duo y stitch que la persona fijo al crear la llave (y el consentimiento que acepto entonces)."""
     from . import drive, facebook_publicar as fbp, youtube_publicar as ytp   # import perezoso: esos modulos no deben cargar este
     llave, app, db = g.agente, current_app._get_current_object(), _db()
     j = request.get_json(silent=True) or {}
     archivo_id = str(j.get("archivo_id") or "").strip()
     if not archivo_id:
         return _error("Falta archivo_id: el id del video dentro de DEDIKA APP en el Drive del grupo.", 400)
-    if j.get("cuando"):
-        return _error("Programar con `cuando` todavia no existe: por ahora las publicaciones salen ya.", 400)
-    if j.get("tiktok") is not None:
-        return _error("Publicar en TikTok todavia no existe en la API de agentes.", 400)
-    pedidas = [r for r in ("facebook", "youtube") if isinstance(j.get(r), dict)]
+    tp, cfg = fbp.tp, app.config["DK"]
+    cuando, hora = str(j.get("cuando") or "").strip() or None, None
+    if cuando:
+        if "programar" not in llave["permisos"]:
+            return _error("Esta llave no puede programar (le falta el permiso programar). Sin `cuando` la publicacion sale ya.", 403)
+        try:
+            hora = tp._parse_cuando(cfg, cuando)
+        except (TypeError, ValueError):
+            return _error("`cuando` no es una fecha valida. Usa ISO 8601, por ejemplo 2026-12-05T18:30 (sin zona es la hora local de la app).", 400)
+        if hora < tp._now(cfg) + timedelta(minutes=2):
+            return _error("`cuando` ya paso o esta a menos de 2 minutos: elige una hora futura.", 400)
+    pedidas = [r for r in ("facebook", "youtube", "tiktok") if isinstance(j.get(r), dict)]
     if not pedidas:
-        return _error("Elige al menos una red: facebook o youtube.", 400)
+        return _error("Elige al menos una red: facebook, youtube o tiktok.", 400)
+    if "tiktok" in pedidas and cuando:
+        return _error("Programar en TikTok todavia no existe: publica ya (sin `cuando`).", 400)
     for red in pedidas:
         if REDES_PUBLICAR[red] not in llave["permisos"] or red not in llave["config"]:
             return _error("Esta llave no puede publicar en %s (le falta el permiso %s)." % (NOMBRES_RED[red], REDES_PUBLICAR[red]), 403)
@@ -859,20 +929,89 @@ def publicaciones_crear(grupo_id):
     resultado = {}
     for red in pedidas:
         datos, reglas = j[red], llave["config"][red]
-        if _publicadas_hoy(red, grupo_id) >= reglas["max_por_dia"]:
-            resultado[red] = {"ok": False, "error": "Tope diario de %s alcanzado (%d por dia, lo fijo la persona)." % (NOMBRES_RED[red], reglas["max_por_dia"])}
+        if red == "tiktok":
+            usadas = _tiktok_hoy(grupo_id)
+        else:
+            usadas = _publicadas_el_dia(red, grupo_id, tp._iso(hora)[:10]) if hora else _publicadas_hoy(red, grupo_id)
+        if usadas >= reglas["max_por_dia"]:
+            resultado[red] = {"ok": False, "error": "Tope diario de %s alcanzado (%d por dia, lo fijo la persona)%s." % (
+                NOMBRES_RED[red], reglas["max_por_dia"], " para ese dia" if hora else "")}
+            continue
+        if red == "tiktok":
+            resultado[red] = _publicar_tiktok(llave, grupo_id, archivo_id, datos, reglas)
             continue
         if red == "facebook":
-            pid, error = fbp.programar(app, grupo_id, archivo_id, archivo, str(datos.get("descripcion") or ""))
+            pid, error = fbp.programar(app, grupo_id, archivo_id, archivo, str(datos.get("descripcion") or ""), cuando=cuando)
         else:
             tags = datos.get("tags") or []
             if isinstance(tags, str):
                 tags = tags.replace("\n", ",").split(",")
             pid, error = ytp.programar(app, grupo_id, archivo_id, archivo, str(datos.get("titulo") or ""), str(datos.get("descripcion") or ""),
-                                       tags, reglas.get("privacidad"))
-        resultado[red] = {"ok": False, "error": error} if error else {"ok": True, "id": pid, "mensaje": "Enviando ahora. Revisalo con GET .../publicaciones."}
+                                       tags, reglas.get("privacidad"), cuando=cuando)
+        if error:
+            resultado[red] = {"ok": False, "error": error}
+        elif hora:
+            resultado[red] = {"ok": True, "id": pid, "programada_para": tp._iso(hora),
+                              "mensaje": "Programado para %s. Revisalo con GET .../publicaciones." % tp._iso(hora).replace("T", " ")[:16]}
+        else:
+            resultado[red] = {"ok": True, "id": pid, "mensaje": "Enviando ahora. Revisalo con GET .../publicaciones."}
     algo = any(r["ok"] for r in resultado.values())
     return make_response(jsonify({"archivo": archivo, "resultado": resultado}), 201 if algo else 409)
+
+
+@bp.patch("/api/agente/v1/grupos/<grupo_id>/publicaciones/<red>/<post_id>")
+@agente_requerido("mover")
+def publicaciones_mover(grupo_id, red, post_id):
+    """Cambia la fecha de una publicacion programada (o vencida) de Facebook o YouTube. Cuerpo: {cuando} (ISO 8601, hora futura).
+    Hace falta el permiso mover y poder publicar en esa red; el tope diario cuenta por el dia nuevo. Solo las que aun no salen."""
+    from . import tiktok_publicar as tp
+    llave, app, db = g.agente, current_app._get_current_object(), _db()
+    if red not in ("facebook", "youtube"):
+        return _error("Solo se pueden mover publicaciones de facebook o youtube.", 400)
+    if REDES_PUBLICAR[red] not in llave["permisos"] or red not in llave["config"]:
+        return _error("Esta llave no puede tocar publicaciones de %s (le falta el permiso %s)." % (NOMBRES_RED[red], REDES_PUBLICAR[red]), 403)
+    cfg = app.config["DK"]
+    try:
+        hora = tp._parse_cuando(cfg, str((request.get_json(silent=True) or {}).get("cuando") or ""))
+    except (TypeError, ValueError):
+        return _error("Falta `cuando` o no es una fecha valida. Usa ISO 8601, por ejemplo 2026-12-05T18:30 (sin zona es la hora local de la app).", 400)
+    if hora < tp._now(cfg) + timedelta(minutes=2):
+        return _error("`cuando` ya paso o esta a menos de 2 minutos: elige una hora futura.", 400)
+    tabla = "facebook_posts" if red == "facebook" else "youtube_posts"
+    fila = db.uno("SELECT id, estado FROM %s WHERE id = %%s AND grupo_id = %%s" % tabla, (post_id, grupo_id))
+    if not fila:
+        return _error("No existe esa publicacion en este grupo.", 404)
+    if fila["estado"] not in ("programado", "vencido"):
+        return _error("Solo se pueden mover las publicaciones programadas (o vencidas) que aun no salen.", 409)
+    iso, tope = tp._iso(hora), llave["config"][red]["max_por_dia"]
+    if _publicadas_el_dia(red, grupo_id, iso[:10], excepto=post_id) >= tope:
+        return _error("Tope diario de %s alcanzado para ese dia (%d por dia, lo fijo la persona)." % (NOMBRES_RED[red], tope), 409)
+    texto = iso.replace("T", " ")[:16]
+    filas = db.run("UPDATE %s SET programada_para = %%s, estado = 'programado', mensaje = %%s, actualizada = %%s "
+                   "WHERE id = %%s AND grupo_id = %%s AND estado IN ('programado', 'vencido') RETURNING id" % tabla,
+                   (iso, "Movido a %s por el agente." % texto, ahora(), post_id, grupo_id))
+    if not filas:                    # salio o se cancelo justo ahora
+        return _error("Esa publicacion ya no se puede mover: acaba de salir o se cancelo.", 409)
+    return jsonify({"ok": True, "red": red, "id": post_id, "programada_para": iso, "mensaje": "Movida a %s." % texto})
+
+
+@bp.get("/api/agente/v1/grupos/<grupo_id>/estadisticas")
+@agente_requerido("estadisticas")
+def estadisticas_grupo(grupo_id):
+    """Las estadisticas de UN grupo de la llave (seguidores, alcance, crecimiento, mejor video y lanzamientos). Solo lectura de lo que la app
+    ya guardo: nunca llama a las redes, que se leen una sola vez al dia."""
+    from . import estadisticas, tiktok_publicar as tp
+    app, db = current_app._get_current_object(), _db()
+    cfg = app.config["DK"]
+    grupo = db.uno("SELECT id, nombre FROM grupos WHERE id = %s", (grupo_id,))
+    if not grupo:
+        return _error("Ese grupo no existe.", 404)
+    estadisticas._tablas(db)
+    ahora, avisos = tp._now(cfg), []
+    datos = estadisticas.datos_grupo(app, db, cfg, grupo_id, grupo["nombre"], ahora.date(), tp._iso(ahora), avisos, leer_nuevas=False)
+    datos.pop("grupo_id")
+    return jsonify(dict(datos, grupo={"id": grupo_id, "nombre": grupo["nombre"]}, avisos=avisos,
+                        nota="Es lo que la app ya guardo: las redes se leen una vez al dia. Un dato null es que la red no lo entrego, no un cero."))
 
 
 @bp.route("/api/agente/v1/<path:resto>", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])

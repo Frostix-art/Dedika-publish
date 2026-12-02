@@ -40,7 +40,9 @@ Authorization: Bearer dk_ag_XXXXXXXX
 | GET | `/api/agente/v1/docs` | — | Esta documentación en JSON |
 | GET | `/api/agente/v1/yo` | — | Quién soy y qué puedo hacer |
 | GET | `/api/agente/v1/grupos/{grupo_id}/publicaciones` | `leer` | Ver publicaciones de un grupo |
-| POST | `/api/agente/v1/grupos/{grupo_id}/publicaciones` | `crear` | Crear una publicación (sale ya) |
+| POST | `/api/agente/v1/grupos/{grupo_id}/publicaciones` | `crear` | Crear o programar una publicación |
+| PATCH | `/api/agente/v1/grupos/{grupo_id}/publicaciones/{red}/{post_id}` | `mover` | Mover una publicación de fecha |
+| GET | `/api/agente/v1/grupos/{grupo_id}/estadisticas` | `estadisticas` | Ver las estadísticas de un grupo |
 | GET | `/api/agente/v1/flujos` | `flujos` | Ver mis flujos |
 | POST | `/api/agente/v1/flujos` | `flujos` | Crear un flujo |
 | PATCH | `/api/agente/v1/flujos/{flujo_id}` | `flujos` | Cambiar un flujo |
@@ -118,15 +120,17 @@ Responde:
 
 ### POST `/api/agente/v1/grupos/{grupo_id}/publicaciones`
 
-**Crear una publicación (sale ya).** Publica YA un video del Drive del grupo en Facebook y/o YouTube. Cada red pide además su permiso (publicar_facebook, publicar_youtube) y se rige por las reglas y el tope diario que fijó la persona en la llave.
+**Crear o programar una publicación.** Publica YA (o programa con `cuando`, solo Facebook y YouTube) un video del Drive del grupo en Facebook, YouTube y/o TikTok. Cada red pide además su permiso (publicar_facebook, publicar_youtube, publicar_tiktok) y se rige por las reglas y el tope diario que fijó la persona en la llave.
 
 - Llave: sí · Permiso: `crear`
 
 Cuerpo (JSON):
 
 - `archivo_id`: Id del video dentro de DEDIKA APP en el Drive del grupo. (obligatorio)
+- `cuando`: Hora futura en ISO 8601 (ej. 2026-12-05T18:30; sin zona es la hora local de la app), a 2 minutos o más. Opcional: sin ella sale ya. Pide además el permiso programar.
 - `facebook`: {descripcion}. Opcional: solo si la llave puede publicar en Facebook.
 - `youtube`: {titulo, descripcion, tags}. Opcional: solo si la llave puede publicar en YouTube. La privacidad no se elige aquí: la fijó la persona.
+- `tiktok`: {descripcion}. Opcional: solo si la llave puede publicar en TikTok. Privacidad, comentarios, dúo y stitch no se eligen aquí: los fijó la persona al crear la llave. Solo sale YA (con `cuando` da 400).
 
 Ejemplo:
 
@@ -142,8 +146,9 @@ Responde:
 
 - Manda al menos una red. Una red que falla no frena a la otra: cada una trae su propio ok o error.
 - 201 si al menos una red se envió; 409 si ninguna se pudo enviar. 403 si la llave no puede publicar en una red pedida.
-- El tope diario por red (max_por_dia) lo fijó la persona; al llegar a él, esa red responde con error hasta el día siguiente (UTC).
-- Programar con `cuando` y publicar en TikTok todavía no existen: mandarlos da 400.
+- El tope diario por red (max_por_dia) lo fijó la persona; al llegar a él, esa red responde con error hasta el día siguiente (hora local de la app). Una publicación programada cuenta en el día de su hora, no en el que se creó.
+- Con `cuando` queda programada y la publica el reloj de la app a su hora. 403 si falta el permiso programar; 400 si la fecha no es válida o ya pasó (o está a menos de 2 minutos).
+- TikTok sale por el sistema oficial (Direct Post) de la cuenta de TikTok que la persona conectó en el grupo, con la privacidad, comentarios, dúo y stitch que fijó al crear la llave. Sale directo, sin pedir aprobación por video. Sin TikTok conectado en el grupo: error en esa red. Programar en TikTok todavía no existe: con `cuando` da 400.
 - El video pasa solo a YA PUBLICADOS cuando ya salió en todas las redes de video que usa el grupo; mientras falte alguna, se queda en DEDIKA APP.
 - Revisa el estado de lo enviado con GET /api/agente/v1/grupos/{grupo_id}/publicaciones.
 
@@ -177,7 +182,7 @@ Cuerpo (JSON):
 - `dias`: Opcional: lista con al menos uno de lun, mar, mie, jue, vie, sab, dom. Por defecto, todos.
 - `toma`: Opcional: antiguo (por defecto), reciente, aleatorio o nombre.
 - `adaptar`: Opcional: true (por defecto) escribe una descripción distinta por red; false usa la misma.
-- `mover`: Opcional: {activo: true|false, nombre: «Publicados»}. Con activo true, al publicar mueve el video a esa subcarpeta (hasta 60 letras, sin barras).
+- `mover`: Opcional: {activo: true|false}. Con activo true (por defecto), al publicar mueve el video a YA PUBLICADOS; siempre esa carpeta, no se elige otra.
 
 Ejemplo:
 
@@ -266,8 +271,4 @@ Todos los errores son JSON: {"error": "texto en español"}.
 
 El permiso ya se puede dar a una llave, pero estas acciones todavía no existen en la API:
 
-- `programar`: Programar publicaciones
-- `mover`: Mover publicaciones de fecha
-- `estadisticas`: Ver estadísticas
-- `publicar_tiktok`: Publicar en TikTok (con las reglas de Direct Post: privacidad sin valor preseleccionado, comentarios/dúo/stitch activados por la persona y aviso de consentimiento)
 - `flujos (ejecución)`: Ejecutar los flujos solos cada día

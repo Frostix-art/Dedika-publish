@@ -32,7 +32,7 @@ const TOMAS = [
 ]
 const extras = () => ({
   dias: [...IDS_DIAS], toma: 'antiguo', adaptar: true,
-  mover: { activo: true, nombre: 'Publicados' },
+  mover: { activo: true },
 })
 
 const nuevoBorrador = () => ({
@@ -378,17 +378,13 @@ function PanelAdaptar({ valor, onCambia }) {
   )
 }
 
-function PanelMover({ valor, onCambia, carpeta }) {
+function PanelMover({ valor, onCambia }) {
   return (
     <>
-      <Interruptor id="fl-mover" activo={valor.activo} onCambia={(v) => onCambia({ ...valor, activo: v })}>Mover el video a una subcarpeta cuando se publique</Interruptor>
+      <Interruptor id="fl-mover" activo={valor.activo} onCambia={(v) => onCambia({ ...valor, activo: v })}>Mover el video a YA PUBLICADOS cuando se publique</Interruptor>
       {valor.activo ? (
-        <>
-          <label className="mt-4 block text-sm font-medium text-navy" htmlFor="fl-mover-nombre">Nombre de la subcarpeta</label>
-          <input id="fl-mover-nombre" value={valor.nombre} maxLength={60} onChange={(e) => onCambia({ ...valor, nombre: e.target.value.replace(/[\\/]/g, '') })} className={`${CAMPO} sm:max-w-sm`} />
-          <p className="mt-2 max-w-2xl text-sm text-slate">Se crea dentro de {carpeta ? `«${carpeta.ruta}»` : 'la carpeta que elijas'} si todavía no existe. Así los videos publicados no se repiten y la carpeta se queda solo con los pendientes.</p>
-        </>
-      ) : <p className="mt-2 max-w-2xl text-sm text-slate">Los videos se quedan donde están y tendrás que quitar tú los que ya salieron.</p>}
+        <p className="mt-3 max-w-2xl text-sm text-slate">Cuando el video sale en todas sus redes pasa a la carpeta YA PUBLICADOS de tu Drive. Así no se repite y la carpeta se queda solo con los pendientes.</p>
+      ) : <p className="mt-3 max-w-2xl text-sm text-slate">Los videos se quedan donde están y tendrás que quitar tú los que ya salieron.</p>}
     </>
   )
 }
@@ -413,7 +409,7 @@ export default function FlujoAgente({ agente, grupos = [], flujos = [], setFlujo
     dias: borrador.dias.length > 0,
     toma: TOMAS.some((o) => o.id === borrador.toma),
     adaptar: true,
-    mover: !borrador.mover.activo || borrador.mover.nombre.trim().length > 0,
+    mover: true,
     nombre: nombreLimpio.length > 0 && !repetido,
     horarios: borrador.horarios.length > 0 && borrador.horarios.every((h) => /^\d{2}:\d{2}$/.test(h)) && new Set(borrador.horarios).size === borrador.horarios.length && excede.length === 0,
     carpeta: !!borrador.carpeta,
@@ -430,7 +426,7 @@ export default function FlujoAgente({ agente, grupos = [], flujos = [], setFlujo
     setBorrador(id === 'nuevo' ? nuevoBorrador() : completar(propios.find((f) => f.id === id)))
   }
   async function guardar() {
-    const b = { ...copia(borrador), agenteId: agente.id, nombre: nombreLimpio, horarios: [...new Set(borrador.horarios)].sort(), dias: IDS_DIAS.filter((d) => borrador.dias.includes(d)), mover: { ...borrador.mover, nombre: borrador.mover.nombre.trim() } }
+    const b = { ...copia(borrador), agenteId: agente.id, nombre: nombreLimpio, horarios: [...new Set(borrador.horarios)].sort(), dias: IDS_DIAS.filter((d) => borrador.dias.includes(d)), mover: { activo: borrador.mover.activo } }
     if (real) {   // usuario real: se guarda en la base con las mismas reglas que cuando el agente lo crea por su API
       setOcupado(true); setAviso(null); setErrorApi(null)
       try {
@@ -480,7 +476,7 @@ export default function FlujoAgente({ agente, grupos = [], flujos = [], setFlujo
 
   const redesTxt = unir(borrador.redes.map((r) => NOMBRE_RED[r]))
   const diasTxt = borrador.dias.length === 7 ? 'Cada día' : `Los ${unir(DIAS.filter((d) => borrador.dias.includes(d.id)).map((d) => d.texto.toLowerCase())) || '…'}`
-  const resumen = `${diasTxt} a las ${unir([...borrador.horarios].sort()) || '…'} revisa ${borrador.carpeta ? `la carpeta «${borrador.carpeta.ruta}»` : 'la carpeta que elijas'} y toma ${TOMAS.find((o) => o.id === borrador.toma)?.frase}. Si hay uno, Gemini escribe la descripción (tono ${texto(TONOS, borrador.estilo.tono).toLowerCase()}${borrador.adaptar ? ', distinta para cada red' : ''}) y se publica en ${redesTxt || 'las redes que elijas'}.${borrador.mover.activo ? ` Al terminar mueve el video a la subcarpeta «${borrador.mover.nombre.trim() || '…'}».` : ''} Si no hay video, se salta ese horario y no se publica nada.`
+  const resumen = `${diasTxt} a las ${unir([...borrador.horarios].sort()) || '…'} revisa ${borrador.carpeta ? `la carpeta «${borrador.carpeta.ruta}»` : 'la carpeta que elijas'} y toma ${TOMAS.find((o) => o.id === borrador.toma)?.frase}. Si hay uno, Gemini escribe la descripción (tono ${texto(TONOS, borrador.estilo.tono).toLowerCase()}${borrador.adaptar ? ', distinta para cada red' : ''}) y se publica en ${redesTxt || 'las redes que elijas'}.${borrador.mover.activo ? ` Al terminar mueve el video a YA PUBLICADOS.` : ''} Si no hay video, se salta ese horario y no se publica nada.`
 
   return (
     <div className="w-full px-4 pb-14 pt-3 sm:px-8">
@@ -541,7 +537,7 @@ export default function FlujoAgente({ agente, grupos = [], flujos = [], setFlujo
             <Conector hecho={ok.adaptar} />
             <Nodo n={8} icono={Send} titulo="Redes" resumen={redesTxt || 'Elige dónde publicar'} ok={ok.redes} activo={nodo === 'redes'} onClick={() => setNodo('redes')} />
             <Conector hecho={ok.redes} />
-            <Nodo n={9} icono={FolderInput} titulo="Mover a publicados" resumen={borrador.mover.activo ? `A «${borrador.mover.nombre.trim() || '…'}»` : 'No mueve nada'} ok={ok.mover} activo={nodo === 'mover'} onClick={() => setNodo('mover')} />
+            <Nodo n={9} icono={FolderInput} titulo="Mover a publicados" resumen={borrador.mover.activo ? 'A YA PUBLICADOS' : 'No mueve nada'} ok={ok.mover} activo={nodo === 'mover'} onClick={() => setNodo('mover')} />
           </div>
         </div>
       </section>

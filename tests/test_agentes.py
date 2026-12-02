@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from app import agentes, auth, cifrado, create_app, drive, facebook_publicar as fbp, youtube_publicar as ytp  # noqa: E402
+from app import tiktok_oficial as tto, tiktok_publicar as tpub  # noqa: E402
 from app.db import Database, ahora  # noqa: E402
 from test_tiktok_publicar import CFG, DriveFalso, ORIGEN  # noqa: E402
 
@@ -587,17 +588,17 @@ class PruebasFlujosAgente(PruebasAgentes):
         self.assertEqual(f["dias"], list(agentes.DIAS_FLUJO))
         self.assertEqual((f["toma"], f["adaptar"]), ("antiguo", True))
         self.assertNotIn("comentario", f)                                   # el primer comentario ya no existe
-        self.assertEqual(f["mover"], {"activo": True, "nombre": "Publicados"})
+        self.assertEqual(f["mover"], {"activo": True})                       # siempre a YA PUBLICADOS: no hay nombre de subcarpeta
 
     def test_crear_con_los_nodos_nuevos(self):
         c, gid, llave, _ = self.agente()
         r = self.api(llave, "POST", self.FLUJOS, self.cuerpo(
             gid, dias=["vie", "lun", "lun"], toma="aleatorio", adaptar=False,
-            mover={"nombre": "  Subidos "}))
+            mover={"nombre": "Subidos"}))                       # un nombre que mande un cliente viejo se ignora
         self.assertEqual(r.status_code, 201, r.get_json())
         f = r.get_json()["flujo"]
         self.assertEqual((f["dias"], f["toma"], f["adaptar"]), (["lun", "vie"], "aleatorio", False))
-        self.assertEqual(f["mover"], {"activo": True, "nombre": "Subidos"})
+        self.assertEqual(f["mover"], {"activo": True})
 
     def test_validaciones_de_los_nodos_nuevos(self):
         c, gid, llave, _ = self.agente()
@@ -606,27 +607,23 @@ class PruebasFlujosAgente(PruebasAgentes):
             self.cuerpo(gid, toma="el mejor"), self.cuerpo(gid, adaptar="si"),
             self.cuerpo(gid, mover="Publicados"),
             self.cuerpo(gid, mover={"activo": "si"}),
-            self.cuerpo(gid, mover={"nombre": "   "}),
-            self.cuerpo(gid, mover={"nombre": "a/b"}),
-            self.cuerpo(gid, mover={"nombre": "a\\b"}),
         ]
         for m in malos:
             self.assertEqual(self.api(llave, "POST", self.FLUJOS, m).status_code, 400, m)
         self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM agentes_flujos")["n"], 0)
-        # apagado, no estorba: mover apagado no pide nombre
-        ok = self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid, mover={"activo": False, "nombre": ""}))
+        ok = self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid, mover={"activo": False}))
         self.assertEqual(ok.status_code, 201, ok.get_json())
 
     def test_cambiar_un_nodo_nuevo_conserva_los_demas(self):
         c, gid, llave, _ = self.agente()
-        fid = self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid, dias=["sab", "dom"], toma="nombre", mover={"nombre": "Listos"})).get_json()["flujo"]["id"]
+        fid = self.api(llave, "POST", self.FLUJOS, self.cuerpo(gid, dias=["sab", "dom"], toma="nombre", mover={"activo": False})).get_json()["flujo"]["id"]
         r = self.api(llave, "PATCH", self.FLUJOS + "/" + fid, {"adaptar": False})
         self.assertEqual(r.status_code, 200, r.get_json())
         f = r.get_json()["flujo"]
-        self.assertEqual((f["dias"], f["toma"], f["mover"]["nombre"], f["adaptar"]), (["sab", "dom"], "nombre", "Listos", False))
-        r2 = self.api(llave, "PATCH", self.FLUJOS + "/" + fid, {"mover": {"nombre": "Subidos"}})        # solo el nombre: lo demas queda
-        self.assertEqual(r2.get_json()["flujo"]["mover"], {"activo": True, "nombre": "Subidos"})
-        self.assertEqual(self.api(llave, "PATCH", self.FLUJOS + "/" + fid, {"mover": {"nombre": ""}}).status_code, 400)   # activo no puede quedar sin nombre
+        self.assertEqual((f["dias"], f["toma"], f["mover"]["activo"], f["adaptar"]), (["sab", "dom"], "nombre", False, False))
+        r2 = self.api(llave, "PATCH", self.FLUJOS + "/" + fid, {"mover": {"activo": True}})
+        self.assertEqual(r2.get_json()["flujo"]["mover"], {"activo": True})
+        self.assertEqual(self.api(llave, "PATCH", self.FLUJOS + "/" + fid, {"mover": {"activo": "si"}}).status_code, 400)
 
     def test_flujo_hecho_antes_de_los_nodos_nuevos_recibe_valores_por_defecto(self):
         c, gid, llave, agente_id = self.agente()
@@ -635,7 +632,7 @@ class PruebasFlujosAgente(PruebasAgentes):
         self.db.run("INSERT INTO agentes_flujos (id, llave_id, usuario_id, nombre, datos, activo, creado, actualizado) VALUES (%s, %s, %s, %s, %s, 1, %s, %s)",
                     ("viejo1", agente_id, dueno, "Viejo", datos, "2026-12-01T00:00:00", "2026-12-01T00:00:00"))
         f = self.api(llave, "GET", self.FLUJOS).get_json()["flujos"][0]
-        self.assertEqual((f["dias"], f["toma"], f["adaptar"], f["mover"]["nombre"]), (list(agentes.DIAS_FLUJO), "antiguo", True, "Publicados"))
+        self.assertEqual((f["dias"], f["toma"], f["adaptar"], f["mover"]), (list(agentes.DIAS_FLUJO), "antiguo", True, {"activo": True}))
         self.assertNotIn("comentario", f)                                                                         # un comentario guardado antes ya no se muestra
         self.assertEqual(self.api(llave, "PATCH", self.FLUJOS + "/viejo1", {"toma": "reciente"}).status_code, 200)   # y se puede editar
 
@@ -790,7 +787,7 @@ class PruebasApiAgenteDocs(PruebasAgentes):
         documentadas = set()
         for e in agentes.CATALOGO_API["endpoints"]:
             ruta = e["ruta"].rstrip("/")
-            for parte in ("{grupo_id}", "{flujo_id}"):
+            for parte in ("{grupo_id}", "{flujo_id}", "{red}", "{post_id}"):
                 ruta = ruta.replace(parte, "<" + parte[1:-1] + ">")
             documentadas.add((e["metodo"], ruta))
             self.assertEqual(e["estado"], "disponible", e["id"])
@@ -851,6 +848,55 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class PruebasEstadisticasAgente(PruebasAgentes):
+    """GET /api/agente/v1/grupos/<id>/estadisticas: solo lectura de lo ya guardado, con el permiso estadisticas y sin llamar a las redes."""
+
+    def agente(self, permisos=("leer", "estadisticas")):
+        from datetime import datetime, timedelta
+        from app import estadisticas
+        c = self.cliente()
+        self.n_est = getattr(self, "n_est", 0) + 1
+        gid = self.grupo(c, "Grupo E%d" % self.n_est)         # un grupo nuevo por llamada (no se repite el nombre)
+        self.db.run("INSERT INTO facebook_cuentas (grupo_id, pagina_id, nombre, token_enc, ultimos4, estado, conectado) "
+                    "VALUES (%s, 'P1', 'Pagina Uno', %s, '1234', 'conectado', %s)", (gid, cifrado.cifrar(CFG, "tok"), ahora()))
+        estadisticas._tablas(self.db)
+        hoy = datetime.now().date()
+        for atras, seg, alc in ((2, 100, 40), (1, 110, 55)):
+            self.db.run("INSERT INTO estadisticas_dias (grupo_id, red, dia, seguidores, alcance) VALUES (%s, 'facebook', %s, %s, %s)",
+                        (gid, (hoy - timedelta(days=atras)).isoformat(), seg, alc))
+        r, j = self.crear(c, [gid], permisos=list(permisos))
+        self.assertEqual(r.status_code, 201, j)
+        return c, gid, j["llave"]
+
+    def test_devuelve_lo_guardado_sin_llamar_a_las_redes(self):
+        from app import estadisticas
+        c, gid, llave = self.agente()
+        with mock.patch.object(estadisticas, "_leer_cuenta") as leer:
+            r = self.llamar(llave, "/api/agente/v1/grupos/%s/estadisticas" % gid)
+        self.assertEqual(r.status_code, 200, r.get_json())
+        leer.assert_not_called()                      # la lectura a las redes es una vez al dia, no al llamar
+        j = r.get_json()
+        self.assertEqual(j["grupo"], {"id": gid, "nombre": "Grupo E1"})
+        self.assertEqual([(x["red"], x["seguidores"], x["alcance"], x["estado"]) for x in j["redes"]], [("facebook", 110, 55, "ok")])
+        self.assertEqual([p["seguidores"] for p in j["serie"]], [100, 110])
+        self.assertNotIn("grupo_id", j)
+        self.assertIn("avisos", j)
+
+    def test_pide_su_permiso_y_el_grupo_debe_ser_de_la_llave(self):
+        c, gid, llave = self.agente(permisos=("leer",))
+        self.assertEqual(self.llamar(llave, "/api/agente/v1/grupos/%s/estadisticas" % gid).status_code, 403)
+        c, gid, llave = self.agente()
+        otro = self.grupo(c, "Otro")
+        self.assertEqual(self.llamar(llave, "/api/agente/v1/grupos/%s/estadisticas" % otro).status_code, 403)
+        self.assertEqual(self.llamar("dk_ag_inventada", "/api/agente/v1/grupos/%s/estadisticas" % gid).status_code, 401)
+
+    def test_el_manifiesto_anuncia_estadisticas(self):
+        c, gid, llave = self.agente()
+        est = [p for p in self.llamar(llave).get_json()["puede_hacer"] if p["id"] == "estadisticas"][0]
+        self.assertTrue(est["disponible"])
+        self.assertEqual((est["acciones"][0]["metodo"], est["acciones"][0]["ruta"]), ("GET", "/api/agente/v1/grupos/{grupo_id}/estadisticas"))
+
+
 class PruebasPublicacionesAgente(PruebasAgentes):
     """POST /api/agente/v1/grupos/<id>/publicaciones: publicar YA en Facebook y YouTube con los permisos, las reglas y el tope de la llave.
     Drive simulado; los publicadores no salen a ninguna red (se simula _lanzar, el que sube el video)."""
@@ -863,7 +909,7 @@ class PruebasPublicacionesAgente(PruebasAgentes):
             parche.start()
             self.addCleanup(parche.stop)
 
-    def agente(self, permisos=("leer", "crear", "publicar_youtube"), facebook=False, yt=True, fb=True, max_dia=2, privacidad="unlisted"):
+    def agente(self, permisos=("leer", "crear", "publicar_youtube"), facebook=False, yt=True, fb=True, max_dia=2, privacidad="unlisted", tiktok=False, tt_conectado=True):
         """(cliente, grupo, llave) con Drive y las cuentas conectadas. `facebook=True` le da publicar_facebook (solo admin: se escribe directo en la base)."""
         c = self.cliente()
         self.n_agentes = getattr(self, "n_agentes", 0) + 1
@@ -876,8 +922,16 @@ class PruebasPublicacionesAgente(PruebasAgentes):
         if yt:
             self.db.run("INSERT INTO youtube_cuentas (grupo_id, canal_id, titulo, usuario, refresh_enc, estado, conectado, verificado) "
                         "VALUES (%s, 'UC1', 'Canal Uno', '@uno', %s, 'conectado', %s, %s)", (gid, cifrado.cifrar(CFG, "r"), ahora(), ahora()))
-        r, j = self.crear(c, [gid], permisos=[p for p in permisos if p != "publicar_facebook"],
-                          config={"youtube": {"privacidad": privacidad, "max_por_dia": max_dia}})
+        permisos, config = [p for p in permisos if p != "publicar_facebook"], {"youtube": {"privacidad": privacidad, "max_por_dia": max_dia}}
+        if tiktok:
+            permisos.append("publicar_tiktok")
+            config["tiktok"] = dict(self.TT, comentarios=True, max_por_dia=max_dia)       # privacidad SELF_ONLY, comentarios si, duo y stitch no
+            if tt_conectado:
+                dueno = self.db.uno("SELECT usuario_id FROM grupos WHERE id = %s", (gid,))["usuario_id"]
+                self.db.run("INSERT INTO tiktok_oficial_cuentas (grupo_id, usuario_id, open_id, nombre, avatar, access_enc, refresh_enc, vence, conectado) "
+                            "VALUES (%s, %s, 'OP1', 'Tik Uno', '', %s, %s, %s, %s)",
+                            (gid, dueno, cifrado.cifrar(CFG, "at"), cifrado.cifrar(CFG, "rt"), "9999999999", ahora()))
+        r, j = self.crear(c, [gid], permisos=permisos, config=config)
         self.assertEqual(r.status_code, 201, j)
         if facebook:
             f = self.db.uno("SELECT permisos, config FROM agentes_llaves WHERE id = %s", (j["agente"]["id"],))
@@ -933,11 +987,80 @@ class PruebasPublicacionesAgente(PruebasAgentes):
 
     def test_validaciones_del_cuerpo(self):
         c, gid, llave = self.agente()
-        for cuerpo in ({}, {"archivo_id": "V1"}, {"youtube": {"titulo": "T"}},
-                       {"archivo_id": "V1", "youtube": {"titulo": "T"}, "cuando": "2030-01-01T10:00"},     # programar llega despues
-                       {"archivo_id": "V1", "tiktok": {"descripcion": "x"}}):
+        for cuerpo in ({}, {"archivo_id": "V1"}, {"youtube": {"titulo": "T"}}, {"archivo_id": "V1", "tiktok": "x"}):
             self.assertEqual(self.publicar(llave, gid, cuerpo).status_code, 400, cuerpo)
         self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM youtube_posts")["n"], 0)
+
+    def tiktok_falso(self, error=None):
+        """Parchea la bajada del video de Drive y el envio a TikTok: devuelve el mock de publicar_video (sin salir a ninguna red)."""
+        carpeta = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(carpeta, ignore_errors=True))
+        ruta = __import__("pathlib").Path(carpeta) / "video 1.mp4"
+        ruta.write_bytes(b"x" * 2048)
+        envio = mock.Mock(side_effect=error) if error else mock.Mock(return_value=("PUB1", "Publicado en TikTok."))
+        for parche in (mock.patch.object(tpub, "_bajar", return_value=(ruta, "video 1.mp4")), mock.patch.object(tto, "publicar_video", envio)):
+            parche.start()
+            self.addCleanup(parche.stop)
+        return envio
+
+    def test_publica_en_tiktok_con_las_reglas_de_la_llave(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear"), tiktok=True)
+        envio = self.tiktok_falso()
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "tiktok": {"descripcion": "hola", "privacidad": "PUBLIC_TO_EVERYONE", "duo": True}})
+        self.assertEqual(r.status_code, 201, r.get_json())
+        res = r.get_json()["resultado"]["tiktok"]
+        self.assertEqual((res["ok"], res["id"]), (True, "PUB1"))
+        envio.assert_called_once()
+        ajustes = envio.call_args.args[4]
+        self.assertEqual(ajustes["privacy_level"], "SELF_ONLY")                         # manda lo que fijo la persona, no el agente
+        self.assertEqual((ajustes["disable_comment"], ajustes["disable_duet"], ajustes["disable_stitch"]), (False, True, True))
+        self.assertEqual(ajustes["title"], "hola")
+        ytp._lanzar.assert_not_called()
+        fbp._lanzar.assert_not_called()
+
+    def test_tiktok_y_youtube_a_la_vez_y_una_falla_sin_frenar_a_la_otra(self):
+        c, gid, llave = self.agente(tiktok=True)
+        self.tiktok_falso(error=tto.TikTokError("TikTok no acepto el video.", 502))
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "youtube": {"titulo": "T"}, "tiktok": {"descripcion": "x"}})
+        self.assertEqual(r.status_code, 201, r.get_json())
+        res = r.get_json()["resultado"]
+        self.assertTrue(res["youtube"]["ok"])
+        self.assertFalse(res["tiktok"]["ok"])
+        self.assertIn("no acepto", res["tiktok"]["error"])
+
+    def test_tiktok_sin_permiso_o_sin_cuenta_conectada(self):
+        c, gid, llave = self.agente()                                                       # la llave no tiene publicar_tiktok
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "tiktok": {"descripcion": "x"}})
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("publicar_tiktok", r.get_json()["error"])
+        c, gid, llave = self.agente(permisos=("leer", "crear"), tiktok=True, tt_conectado=False)
+        envio = self.tiktok_falso()
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "tiktok": {"descripcion": "x"}})
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("TikTok conectado", r.get_json()["resultado"]["tiktok"]["error"])
+        envio.assert_not_called()
+
+    def test_tiktok_no_se_programa(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear", "programar"), tiktok=True)
+        envio = self.tiktok_falso()
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "tiktok": {"descripcion": "x"}, "cuando": self.futuro(2)})
+        self.assertEqual(r.status_code, 400)
+        envio.assert_not_called()
+
+    def test_tope_diario_de_tiktok(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear"), tiktok=True, max_dia=1)
+        envio = self.tiktok_falso()
+        self.assertEqual(self.publicar(llave, gid, {"archivo_id": "V1", "tiktok": {"descripcion": "a"}}).status_code, 201)
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "tiktok": {"descripcion": "b"}})
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("Tope diario", r.get_json()["resultado"]["tiktok"]["error"])
+        self.assertEqual(envio.call_count, 1)
+
+    def test_un_envio_fallido_de_tiktok_no_gasta_el_tope(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear"), tiktok=True, max_dia=1)
+        self.tiktok_falso(error=tto.TikTokError("fallo", 502))
+        self.assertEqual(self.publicar(llave, gid, {"archivo_id": "V1", "tiktok": {"descripcion": "a"}}).status_code, 409)
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM agentes_actividad WHERE grupo_id = %s AND accion = 'tiktok.publicado'", (gid,))["n"], 0)
 
     def test_el_video_debe_estar_en_el_drive_del_grupo(self):
         c, gid, llave = self.agente()
@@ -957,6 +1080,110 @@ class PruebasPublicacionesAgente(PruebasAgentes):
         self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM youtube_posts")["n"], 1)
         self.db.run("UPDATE youtube_posts SET estado = 'cancelado'")        # una cancelada ya no ocupa el tope
         self.assertEqual(self.publicar(llave, gid, {"archivo_id": "V2", "youtube": {"titulo": "Dos"}}).status_code, 201)
+
+    def futuro(self, dias=3, hora="10:00"):
+        from datetime import datetime, timedelta
+        return (datetime.now() + timedelta(days=dias)).strftime("%Y-%m-%dT") + hora
+
+    def test_programa_en_las_dos_redes_con_cuando(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear", "programar", "publicar_youtube"), facebook=True)
+        cuando = self.futuro()
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "cuando": cuando, "youtube": {"titulo": "T"}, "facebook": {"descripcion": "x"}})
+        self.assertEqual(r.status_code, 201, r.get_json())
+        res = r.get_json()["resultado"]
+        self.assertTrue(res["youtube"]["ok"] and res["facebook"]["ok"])
+        self.assertIn("Programado", res["youtube"]["mensaje"])
+        for tabla in ("youtube_posts", "facebook_posts"):
+            fila = self.db.uno("SELECT estado, programada_para FROM %s WHERE grupo_id = %%s" % tabla, (gid,))
+            self.assertEqual((fila["estado"], fila["programada_para"][:16]), ("programado", cuando))
+        ytp._lanzar.assert_not_called()      # no sale ya: lo manda el reloj a su hora
+        fbp._lanzar.assert_not_called()
+
+    def test_programar_pide_su_permiso_y_una_fecha_valida(self):
+        c, gid, llave = self.agente()      # tiene crear, pero no programar
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "cuando": self.futuro(), "youtube": {"titulo": "T"}})
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("programar", r.get_json()["error"])
+        c, gid, llave = self.agente(permisos=("leer", "crear", "programar", "publicar_youtube"))
+        for cuando in ("manana por la tarde", "2020-01-01T10:00"):
+            r = self.publicar(llave, gid, {"archivo_id": "V1", "cuando": cuando, "youtube": {"titulo": "T"}})
+            self.assertEqual(r.status_code, 400, cuando)
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM youtube_posts")["n"], 0)
+
+    def test_el_tope_diario_cuenta_por_el_dia_programado(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear", "programar", "publicar_youtube"), max_dia=1)
+        self.assertEqual(self.publicar(llave, gid, {"archivo_id": "V1", "cuando": self.futuro(3), "youtube": {"titulo": "Uno"}}).status_code, 201)
+        r = self.publicar(llave, gid, {"archivo_id": "V2", "cuando": self.futuro(3, "18:00"), "youtube": {"titulo": "Dos"}})
+        self.assertEqual(r.status_code, 409)            # mismo dia programado: tope
+        self.assertIn("Tope diario", r.get_json()["resultado"]["youtube"]["error"])
+        # lo programado para dentro de 3 dias no gasta el tope de hoy: esta sale ya
+        self.assertEqual(self.publicar(llave, gid, {"archivo_id": "V2", "youtube": {"titulo": "Hoy"}}).status_code, 201)
+
+    def test_el_manifiesto_anuncia_programar(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear", "programar", "publicar_youtube"))
+        j = self.llamar(llave).get_json()
+        prog = [p for p in j["puede_hacer"] if p["id"] == "programar"][0]
+        self.assertTrue(prog["disponible"])
+        self.assertEqual(prog["acciones"][0]["ruta"], agentes.PUBLICACIONES_RUTA)
+        self.assertIn("cuando", prog["forma"])
+
+    def mover(self, llave, gid, red, pid, cuerpo):
+        return self.app.test_client().patch(self.RUTA % gid + "/%s/%s" % (red, pid), json=cuerpo, headers={"Authorization": "Bearer " + llave})
+
+    def programada(self, llave, gid, archivo="V1", cuando=None, red="youtube"):
+        r = self.publicar(llave, gid, {"archivo_id": archivo, "cuando": cuando or self.futuro(3), red: {"titulo": "T", "descripcion": "x"}})
+        self.assertEqual(r.status_code, 201, r.get_json())
+        return r.get_json()["resultado"][red]["id"]
+
+    def test_mueve_una_programada_a_otra_fecha(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear", "programar", "mover", "publicar_youtube"))
+        pid = self.programada(llave, gid)
+        nueva = self.futuro(5, "09:30")
+        r = self.mover(llave, gid, "youtube", pid, {"cuando": nueva})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        fila = self.db.uno("SELECT estado, programada_para FROM youtube_posts WHERE id = %s", (pid,))
+        self.assertEqual((fila["estado"], fila["programada_para"][:16]), ("programado", nueva))
+        self.assertEqual(self.mover(llave, gid, "youtube", "NOEXISTE", {"cuando": nueva}).status_code, 404)
+        ytp._lanzar.assert_not_called()
+
+    def test_una_vencida_se_reprograma(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear", "programar", "mover", "publicar_youtube"))
+        pid = self.programada(llave, gid)
+        self.db.run("UPDATE youtube_posts SET estado = 'vencido' WHERE id = %s", (pid,))
+        self.assertEqual(self.mover(llave, gid, "youtube", pid, {"cuando": self.futuro(4)}).status_code, 200)
+        self.assertEqual(self.db.uno("SELECT estado FROM youtube_posts WHERE id = %s", (pid,))["estado"], "programado")
+
+    def test_mover_pide_permiso_red_estado_y_fecha_valida(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear", "programar", "publicar_youtube"))        # sin mover
+        pid = self.programada(llave, gid)
+        self.assertEqual(self.mover(llave, gid, "youtube", pid, {"cuando": self.futuro(5)}).status_code, 403)
+        c, gid, llave = self.agente(permisos=("leer", "crear", "programar", "mover", "publicar_youtube"))
+        pid = self.programada(llave, gid)
+        self.assertEqual(self.mover(llave, gid, "facebook", pid, {"cuando": self.futuro(5)}).status_code, 403)     # no puede publicar en Facebook
+        self.assertEqual(self.mover(llave, gid, "tiktok", pid, {"cuando": self.futuro(5)}).status_code, 400)
+        for cuerpo in ({}, {"cuando": "manana"}, {"cuando": "2020-01-01T10:00"}):
+            self.assertEqual(self.mover(llave, gid, "youtube", pid, cuerpo).status_code, 400, cuerpo)
+        for estado in ("publicado", "subiendo", "cancelado"):
+            self.db.run("UPDATE youtube_posts SET estado = %s WHERE id = %s", (estado, pid))
+            self.assertEqual(self.mover(llave, gid, "youtube", pid, {"cuando": self.futuro(5)}).status_code, 409, estado)
+        otro = self.grupo(c, "Otro")
+        self.assertEqual(self.mover(llave, otro, "youtube", pid, {"cuando": self.futuro(5)}).status_code, 403)    # grupo que no es de la llave
+
+    def test_mover_respeta_el_tope_diario_del_dia_nuevo(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear", "programar", "mover", "publicar_youtube"), max_dia=1)
+        p1 = self.programada(llave, gid, "V1", self.futuro(3))
+        p2 = self.programada(llave, gid, "V2", self.futuro(4))
+        r = self.mover(llave, gid, "youtube", p2, {"cuando": self.futuro(3, "20:00")})            # ese dia ya esta lleno
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("Tope diario", r.get_json()["error"])
+        self.assertEqual(self.mover(llave, gid, "youtube", p1, {"cuando": self.futuro(3, "20:00")}).status_code, 200)   # el mismo dia: no se cuenta a si misma
+
+    def test_el_manifiesto_anuncia_mover(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear", "mover", "publicar_youtube"))
+        mov = [p for p in self.llamar(llave).get_json()["puede_hacer"] if p["id"] == "mover"][0]
+        self.assertTrue(mov["disponible"])
+        self.assertEqual((mov["acciones"][0]["metodo"], mov["acciones"][0]["ruta"]), ("PATCH", agentes.PUBLICACIONES_RUTA + "/{red}/{post_id}"))
+        self.assertIn("cuando", mov["forma"])
 
     def test_una_red_falla_y_la_otra_sigue(self):
         c, gid, llave = self.agente(facebook=True, yt=False)            # el grupo no tiene YouTube conectado
