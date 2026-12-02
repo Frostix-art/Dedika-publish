@@ -1,0 +1,185 @@
+{
+  "version": "v1",
+  "titulo": "API de agentes de Dedika",
+  "resumen": "Con esta API un agente de IA trabaja dentro de una cuenta de Dedika con una llave propia. Esta guía lista cada ruta que existe HOY; lo que dice «próximamente» todavía no está en el servidor y no debe intentarse.",
+  "base": "https://dedika-app.up.railway.app/api/agente/v1",
+  "empezar": [
+    "1. La persona crea el agente en Dedika (menú Agentes) y copia la llave: empieza con dk_ag_ y se muestra UNA sola vez.",
+    "2. Llama GET /ping con la llave: si responde 200 {\"ok\": true}, la ruta y la llave funcionan.",
+    "3. Llama GET /yo: devuelve todo lo que ese agente puede hacer (puede_hacer), sus grupos y las reglas por red que fijó la persona. Léelo primero.",
+    "4. Usa solo las rutas que aparezcan en puede_hacer. Lo que no aparezca no está permitido para esa llave."
+  ],
+  "autenticacion": {
+    "tipo": "Bearer",
+    "encabezado": "Authorization: Bearer dk_ag_XXXXXXXX",
+    "notas": [
+      "No se usa cookie ni Origin: solo el encabezado Authorization.",
+      "La ruta debe llevar el prefijo completo /api/agente/v1/. /api/agente (sin v1) y /api/agentes (con s, es la gestión de llaves con sesión web) NO son esta API y responden 401 «No has iniciado sesion.» aunque lleves la llave.",
+      "La llave deja de servir si se revoca, se pausa el agente, vence, o si la cuenta de su dueño se bloquea.",
+      "Si rotas la llave desde la pantalla, la anterior muere al instante."
+    ]
+  },
+  "limites": [
+    "120 llamadas por minuto por llave (si pasas, 429).",
+    "20 llaves incorrectas por IP en 15 minutos (después, 429 para esa IP).",
+    "Cada llamada queda en el registro de actividad del agente (visible para la persona)."
+  ],
+  "errores": [
+    {"codigo": 400, "texto": "Datos inválidos. El cuerpo {\"error\": \"...\"} dice qué corregir."},
+    {"codigo": 401, "texto": "Falta la llave, es incorrecta, está vencida, revocada o pausada."},
+    {"codigo": 403, "texto": "La llave no tiene el permiso o el grupo de esa ruta, o ya llegaste al tope de tu plan."},
+    {"codigo": 404, "texto": "Esa ruta o ese recurso no existe (o es de otro agente)."},
+    {"codigo": 429, "texto": "Demasiadas llamadas o demasiados intentos con llaves malas. Espera."}
+  ],
+  "formato_error": "Todos los errores son JSON: {\"error\": \"texto en español\"}.",
+  "endpoints": [
+    {
+      "id": "indice",
+      "metodo": "GET",
+      "ruta": "/api/agente/v1",
+      "permiso": null,
+      "llave": false,
+      "estado": "disponible",
+      "titulo": "Índice",
+      "para": "Dice dónde empezar. No necesita llave.",
+      "respuesta": "{\"api\": \"dedika-agentes\", \"version\": \"v1\", \"empieza_aqui\": [\"GET /api/agente/v1/ping\", \"GET /api/agente/v1/yo\", \"GET /api/agente/v1/docs\"]}"
+    },
+    {
+      "id": "ping",
+      "metodo": "GET",
+      "ruta": "/api/agente/v1/ping",
+      "permiso": null,
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Comprobar conexión",
+      "para": "Verifica en una sola llamada que la ruta y la llave funcionan. Sirve cualquier llave válida.",
+      "respuesta": "{\"ok\": true, \"version\": \"v1\", \"agente\": {\"id\": \"...\", \"nombre\": \"Mi agente\"}, \"hora\": \"2026-12-02T10:00:00+00:00\"}"
+    },
+    {
+      "id": "docs",
+      "metodo": "GET",
+      "ruta": "/api/agente/v1/docs",
+      "permiso": null,
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Esta documentación en JSON",
+      "para": "Devuelve este mismo catálogo (rutas, permisos, cuerpos y errores) para que el agente lo lea solo.",
+      "respuesta": "El catálogo completo de la API."
+    },
+    {
+      "id": "yo",
+      "metodo": "GET",
+      "ruta": "/api/agente/v1/yo",
+      "permiso": null,
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Quién soy y qué puedo hacer",
+      "para": "Lo primero que debe leer el agente: sus permisos, sus grupos, las reglas por red que fijó la persona y, por cada habilidad, sus rutas y límites.",
+      "respuesta": "{\"empieza_aqui\": \"...\", \"puede_hacer\": [{\"id\": \"flujos\", \"acciones\": [...], \"limites\": {...}, \"forma\": {...}}], \"agente\": {\"id\", \"nombre\", \"vence\"}, \"permisos\": [{\"id\", \"disponible\"}], \"reglas\": {\"youtube\": {...}, \"tiktok\": {...}}, \"grupos\": [{\"id\", \"nombre\", \"redes\"}]}",
+      "notas": ["Si un permiso trae disponible: false, la llave lo puede tener pero la acción aún no existe en la API."]
+    },
+    {
+      "id": "publicaciones",
+      "metodo": "GET",
+      "ruta": "/api/agente/v1/grupos/{grupo_id}/publicaciones",
+      "permiso": "leer",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Ver publicaciones de un grupo",
+      "para": "Las últimas 30 publicaciones de Facebook y YouTube del grupo (programadas, en curso, publicadas o con error), de la más reciente a la más antigua. Solo lectura.",
+      "respuesta": "{\"publicaciones\": [{\"red\": \"youtube\", \"id\": \"...\", \"archivo\": \"video.mp4\", \"titulo\": \"...\", \"programada_para\": \"...\", \"estado\": \"programada\", \"mensaje\": \"...\"}]}",
+      "notas": ["El grupo debe estar entre los grupos de la llave; si no, 403."]
+    },
+    {
+      "id": "flujos_listar",
+      "metodo": "GET",
+      "ruta": "/api/agente/v1/flujos",
+      "permiso": "flujos",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Ver mis flujos",
+      "para": "Lista los flujos del agente y cuántos más puede crear según el plan.",
+      "respuesta": "{\"flujos\": [{\"id\", \"nombre\", \"activo\", \"horarios\", \"carpeta\", \"estilo\", \"redes\", \"dias\", \"toma\", \"adaptar\", \"mover\", \"creado\", \"actualizado\"}], \"cupo\": {\"plan\", \"max\", \"creados\", \"restantes\"}}"
+    },
+    {
+      "id": "flujos_crear",
+      "metodo": "POST",
+      "ruta": "/api/agente/v1/flujos",
+      "permiso": "flujos",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Crear un flujo",
+      "para": "Crea un flujo: qué hace el agente cada día (a qué hora, de qué carpeta de Drive toma el video, cómo se escribe la descripción y a qué redes va).",
+      "cuerpo": {
+        "nombre": "Texto de hasta 40 letras. No puede repetirse en tu agente. (obligatorio)",
+        "horarios": "Lista de 1 a 6 horas «HH:MM» (24 horas), sin repetir. Cada horario publica 1 video por red. No puede superar el máximo diario por red que fijó la persona. (obligatorio)",
+        "carpeta": "{grupo_id, id, ruta}: uno de tus grupos, el id de la carpeta de Drive de ese grupo y un texto para mostrar. (obligatorio)",
+        "redes": "Lista con las redes que tu llave puede publicar (permisos publicar_facebook, publicar_youtube, publicar_tiktok). (obligatorio)",
+        "estilo": "Opcional: {fuente: dedika|propia, tono, idioma, longitud, hashtags, emojis: true|false, extra: hasta 300 letras}. Las opciones válidas de tono, idioma, longitud y hashtags vienen en puede_hacer de /yo.",
+        "dias": "Opcional: lista con al menos uno de lun, mar, mie, jue, vie, sab, dom. Por defecto, todos.",
+        "toma": "Opcional: antiguo (por defecto), reciente, aleatorio o nombre.",
+        "adaptar": "Opcional: true (por defecto) escribe una descripción distinta por red; false usa la misma.",
+        "mover": "Opcional: {activo: true|false, nombre: «Publicados»}. Con activo true, al publicar mueve el video a esa subcarpeta (hasta 60 letras, sin barras)."
+      },
+      "ejemplo": "{\"nombre\": \"Diario\", \"horarios\": [\"09:00\", \"18:00\"], \"carpeta\": {\"grupo_id\": \"GRUPO_ID\", \"id\": \"CARPETA_ID\", \"ruta\": \"DEDIKA APP / Videos\"}, \"redes\": [\"youtube\"]}",
+      "respuesta": "201 {\"flujo\": {...}, \"cupo\": {...}}",
+      "notas": ["Si ya llegaste al tope de flujos de tu plan, responde 403.", "Los flujos se guardan, se pausan y se borran. Ejecutarlos solos cada día llegará después."]
+    },
+    {
+      "id": "flujos_cambiar",
+      "metodo": "PATCH",
+      "ruta": "/api/agente/v1/flujos/{flujo_id}",
+      "permiso": "flujos",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Cambiar un flujo",
+      "para": "Cambia cualquiera de los campos de crear. Lo que no mandes se conserva.",
+      "cuerpo": {"cualquiera": "Los mismos campos de «Crear un flujo», todos opcionales."},
+      "respuesta": "{\"flujo\": {...}, \"cupo\": {...}}"
+    },
+    {
+      "id": "flujos_pausar",
+      "metodo": "POST",
+      "ruta": "/api/agente/v1/flujos/{flujo_id}/pausar",
+      "permiso": "flujos",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Pausar un flujo",
+      "para": "Lo pausa sin borrarlo.",
+      "respuesta": "{\"flujo\": {... \"activo\": false}, \"cupo\": {...}}"
+    },
+    {
+      "id": "flujos_activar",
+      "metodo": "POST",
+      "ruta": "/api/agente/v1/flujos/{flujo_id}/activar",
+      "permiso": "flujos",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Activar un flujo",
+      "para": "Vuelve a activar un flujo pausado.",
+      "respuesta": "{\"flujo\": {... \"activo\": true}, \"cupo\": {...}}"
+    },
+    {
+      "id": "flujos_borrar",
+      "metodo": "DELETE",
+      "ruta": "/api/agente/v1/flujos/{flujo_id}",
+      "permiso": "flujos",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Borrar un flujo",
+      "para": "Lo borra para siempre y libera un lugar del cupo.",
+      "respuesta": "{\"borrado\": \"FLUJO_ID\", \"cupo\": {...}}"
+    }
+  ],
+  "proximamente": [
+    {"permiso": "crear", "texto": "Crear publicaciones"},
+    {"permiso": "programar", "texto": "Programar publicaciones"},
+    {"permiso": "mover", "texto": "Mover publicaciones de fecha"},
+    {"permiso": "estadisticas", "texto": "Ver estadísticas"},
+    {"permiso": "publicar_youtube", "texto": "Publicar en YouTube"},
+    {"permiso": "publicar_tiktok", "texto": "Publicar en TikTok (con las reglas de Direct Post: privacidad sin valor preseleccionado, comentarios/dúo/stitch activados por la persona y aviso de consentimiento)"},
+    {"permiso": "publicar_facebook", "texto": "Publicar en Facebook (solo modo desarrollador, con el token de páginas propias)"},
+    {"permiso": "flujos (ejecución)", "texto": "Ejecutar los flujos solos cada día"}
+  ],
+  "ejemplo_curl": "curl -H \"Authorization: Bearer dk_ag_TU_LLAVE\" https://dedika-app.up.railway.app/api/agente/v1/ping"
+}

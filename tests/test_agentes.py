@@ -722,6 +722,94 @@ class PruebasFlujosPantalla(PruebasAgentes):
         self.assertEqual(len(c.get("/api/agentes/" + aid + "/flujos").get_json()["flujos"]), 1)
 
 
+class PruebasApiAgenteDocs(PruebasAgentes):
+    """Ping, indice, docs y 404 con pista de /api/agente/v1, y que la documentacion no se contradiga con las rutas reales."""
+
+    def llave(self, permisos=("leer", "flujos")):
+        c = self.cliente()
+        gid = self.grupo(c)
+        r, j = self.crear(c, [gid], permisos=permisos)
+        self.assertEqual(r.status_code, 201, j)
+        return j["llave"]
+
+    def test_ping_con_llave_valida(self):
+        llave = self.llave()
+        r = self.llamar(llave, "/api/agente/v1/ping")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        j = r.get_json()
+        self.assertTrue(j["ok"])
+        self.assertEqual((j["version"], j["agente"]["nombre"]), ("v1", "Bot"))
+        self.assertTrue(j["hora"])
+
+    def test_ping_sin_llave_o_con_llave_mala_da_401_json(self):
+        self.llave()
+        for cab in ({}, {"Authorization": "Bearer dk_ag_inventada"}, {"Authorization": "Bearer otra_cosa"}):
+            r = self.app.test_client().get("/api/agente/v1/ping", headers=cab)
+            self.assertEqual(r.status_code, 401, cab)
+            self.assertIn("error", r.get_json())
+            self.assertEqual(r.headers.get("WWW-Authenticate"), "Bearer")
+
+    def test_ping_con_el_agente_pausado_da_401(self):
+        c = self.cliente()
+        gid = self.grupo(c)
+        r, j = self.crear(c, [gid])
+        self.assertEqual(self.llamar(j["llave"], "/api/agente/v1/ping").status_code, 200)
+        self.assertEqual(c.patch("/api/agentes/" + j["agente"]["id"], json={"activo": False}, headers=ORIGEN).status_code, 200)
+        self.assertEqual(self.llamar(j["llave"], "/api/agente/v1/ping").status_code, 401)
+
+    def test_indice_sin_llave_dice_donde_empezar(self):
+        self.cliente()
+        for ruta in ("/api/agente/v1", "/api/agente/v1/"):
+            r = self.app.test_client().get(ruta)
+            self.assertEqual(r.status_code, 200, ruta)
+            self.assertIn("GET /api/agente/v1/ping", r.get_json()["empieza_aqui"])
+
+    def test_docs_exige_llave_y_devuelve_el_catalogo(self):
+        llave = self.llave()
+        self.assertEqual(self.app.test_client().get("/api/agente/v1/docs").status_code, 401)
+        j = self.llamar(llave, "/api/agente/v1/docs").get_json()
+        self.assertEqual(j["version"], "v1")
+        self.assertIn("ping", [e["id"] for e in j["endpoints"]])
+        self.assertNotIn(llave, str(j))
+
+    def test_ruta_desconocida_da_404_json_con_la_pista(self):
+        self.llave()
+        for ruta in ("/api/agente/v1/health", "/api/agente/v1/videos", "/api/agente/v1/grupos"):
+            r = self.app.test_client().get(ruta, headers={"Authorization": "Bearer x"})
+            self.assertEqual(r.status_code, 404, ruta)
+            self.assertIn("GET /api/agente/v1/ping", r.get_json()["empieza_aqui"])
+
+    def test_la_documentacion_coincide_con_las_rutas_reales(self):
+        """Cada ruta marcada «disponible» existe con ese metodo, y toda ruta /api/agente/v1 del servidor esta documentada."""
+        self.cliente()
+        reales = set()
+        for regla in self.app.url_map.iter_rules():
+            if regla.rule.startswith("/api/agente/v1") and "<path:" not in regla.rule:
+                for m in regla.methods - {"HEAD", "OPTIONS"}:
+                    reales.add((m, regla.rule.rstrip("/") or "/"))
+        documentadas = set()
+        for e in agentes.CATALOGO_API["endpoints"]:
+            ruta = e["ruta"].rstrip("/")
+            for parte in ("{grupo_id}", "{flujo_id}"):
+                ruta = ruta.replace(parte, "<" + parte[1:-1] + ">")
+            documentadas.add((e["metodo"], ruta))
+            self.assertEqual(e["estado"], "disponible", e["id"])
+        self.assertEqual(documentadas - reales, set(), "documentadas pero no existen")
+        self.assertEqual(reales - documentadas, set(), "existen pero no estan documentadas")
+
+    def test_los_permisos_pendientes_estan_en_proximamente(self):
+        pendientes = {p for p, v in agentes.PERMISOS.items() if not v["disponible"]}
+        listados = {x["permiso"] for x in agentes.CATALOGO_API["proximamente"]}
+        self.assertTrue(pendientes <= listados, pendientes - listados)
+
+    def test_el_markdown_esta_al_dia_con_el_json(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs"))
+        import generar_api_agentes
+        ruta = os.path.join(generar_api_agentes.RAIZ, "docs", "API_AGENTES.md")
+        with open(ruta, encoding="utf-8", newline="") as f:
+            self.assertEqual(f.read().replace("\r\n", "\n"), generar_api_agentes.generar(), "Corre: python docs/generar_api_agentes.py")
+
+
 class PruebasAgentesSoloAdmin(PruebasAgentes):
     """AGENTES_SOLO_ADMIN: mientras los agentes estan en pruebas, /api/agentes es solo del administrador."""
 

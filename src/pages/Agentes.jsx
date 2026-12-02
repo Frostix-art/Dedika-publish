@@ -4,6 +4,7 @@ import { Facebook, TikTok, YouTube } from '../components/Iconos.jsx'
 import { useDemoEstado } from '../demoDb.js'
 import { agentesReal } from '../api.js'
 import FlujoAgente from './FlujoAgente.jsx'
+import DocsAgentes from './DocsAgentes.jsx'
 
 // Agentes (EN PRUEBAS, solo local): la persona conecta su propio agente de IA y le da acceso a sus grupos, a las skills,
 // plantillas y procesos de Dedika, y a los permisos que ella elija (ver, crear, programar, mover, publicar).
@@ -325,6 +326,7 @@ const ahora = () => new Date().toLocaleString('es-MX', { day: 'numeric', month: 
 export default function Agentes({ grupos = [], cargando = false, real = false, onCrearGrupo, driveApi, cuentasDrive = [], geminiListo = false, onIrGemini, onIrDrive }) {
   const [agentes, setAgentes] = useDemoEstado('prueba.agentes', [], !real)
   const [abierto, setAbierto] = useState(false)
+  const [pestana, setPestana] = useState('agentes')   // 'agentes' | 'docs' (documentación de la API)
   const [flujoDe, setFlujoDe] = useState(null)   // id del agente cuyos flujos se están viendo (sub-pantalla)
   const [flujos, setFlujos] = useDemoEstado('prueba.agentes.flujos', [], !real)
   const [cupoFlujos, setCupoFlujos] = useState(null)         // usuario real: {plan, max, creados, restantes} del agente abierto
@@ -415,6 +417,14 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
       </div>
       <p className="mt-1 max-w-3xl text-[15px] text-navy/70">Conecta tu propio agente de IA para que trabaje en Dedika por ti: aprende con nuestras skills, plantillas y procesos, y puede programar, crear, mover, publicar y analizar tus estadísticas, solo en lo que tú le permitas.</p>
 
+      <div role="tablist" aria-label="Secciones de Agentes" className="mt-5 flex gap-2 border-b border-edge">
+        {[['agentes', 'Mis agentes'], ['docs', 'Documentación']].map(([id, texto]) => (
+          <button key={id} type="button" role="tab" aria-selected={pestana === id} onClick={() => setPestana(id)}
+            className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold transition ${pestana === id ? 'border-brand text-brand' : 'border-transparent text-slate hover:text-navy'}`}>{texto}</button>
+        ))}
+      </div>
+
+      {pestana === 'docs' ? <DocsAgentes /> : (<>
       {nuevo && <AccesoNuevo nuevo={nuevo} onListo={() => setNuevo(null)} prueba={!real} />}
       {errorApi && <p role="alert" className="mt-4 text-sm text-rec">{errorApi}</p>}
 
@@ -495,6 +505,7 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
           ))}
         </ul>
       </section>
+      </>)}
     </div>
   )
 }

@@ -15,6 +15,7 @@ Reglas de seguridad:
 """
 import hashlib
 import json
+import os
 import re
 import secrets
 import time
@@ -70,6 +71,14 @@ TOPE_POR_DIA = {red: min(tope, TOPE_PLAN[PLAN_ACTUAL]) for red, tope in TOPE_RED
 POR_DIA_DEFECTO = 3
 PRIVACIDAD_YOUTUBE = ("private", "unlisted", "public")
 PRIVACIDAD_TIKTOK = ("PUBLIC_TO_EVERYONE", "FOLLOWER_OF_CREATOR", "MUTUAL_FOLLOW_FRIENDS", "SELF_ONLY")   # TikTok: sin valor por defecto
+
+def _cargar_catalogo():
+    """Catalogo de la API (rutas, permisos, cuerpos y errores): es la unica fuente de la pestana Documentacion, de docs/API_AGENTES.md y de GET /api/agente/v1/docs."""
+    with open(os.path.join(os.path.dirname(__file__), "agentes_api.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+CATALOGO_API = _cargar_catalogo()
 
 _FALLOS = {}    # ip -> momentos (time.time) de sus llaves malas recientes
 _USOS = {}      # llave_id -> momentos de sus llamadas del ultimo minuto
@@ -537,6 +546,29 @@ def yo():
                     "grupos": grupos})
 
 
+@bp.get("/api/agente/v1")
+@bp.get("/api/agente/v1/")
+def indice():
+    """Sin llave: solo dice por donde empezar (para quien prueba la direccion y solo ve 404 o 401)."""
+    return jsonify({"api": "dedika-agentes", "version": "v1",
+                    "empieza_aqui": ["GET /api/agente/v1/ping", "GET /api/agente/v1/yo", "GET /api/agente/v1/docs"],
+                    "autenticacion": "Authorization: Bearer dk_ag_..."})
+
+
+@bp.get("/api/agente/v1/ping")
+@agente_requerido()
+def ping():
+    """Comprobacion en una llamada: si responde 200, la ruta y la llave funcionan."""
+    return jsonify({"ok": True, "version": "v1", "agente": {"id": g.agente["id"], "nombre": g.agente["nombre"]}, "hora": ahora()})
+
+
+@bp.get("/api/agente/v1/docs")
+@agente_requerido()
+def docs():
+    """La documentacion de la API en JSON (el mismo catalogo de la pestana Documentacion)."""
+    return jsonify(CATALOGO_API)
+
+
 # --------------------------------------------------------------------------- flujos del agente (permiso "flujos")
 def _limpiar_estilo(pedido, anterior, usuario_id):
     """(estilo, None) o (None, mensaje). Lo que no se manda se queda como estaba (o con el valor por defecto)."""
@@ -771,3 +803,10 @@ def publicaciones(grupo_id):
                            "programada_para": f["programada_para"], "estado": f["estado"], "mensaje": f["mensaje"]})
     salida.sort(key=lambda x: x["programada_para"] or "", reverse=True)
     return jsonify({"publicaciones": salida[:30]})
+
+
+@bp.route("/api/agente/v1/<path:resto>", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])
+def ruta_desconocida(resto):
+    """Las rutas conocidas se resuelven antes (Flask prefiere la mas especifica). Aqui cae lo demas: 404 con la pista."""
+    return _error("Esa ruta no existe en la API de agentes.", 404,
+                  empieza_aqui=["GET /api/agente/v1/ping", "GET /api/agente/v1/yo", "GET /api/agente/v1/docs"])

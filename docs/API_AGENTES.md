@@ -1,0 +1,244 @@
+# API de agentes de Dedika (v1)
+
+> Generado desde `app/agentes_api.json` con `python docs/generar_api_agentes.py`. No lo edites a mano: cambia el JSON y vuelve a generarlo.
+> La misma documentación está en la pestaña **Documentación** de la pantalla Agentes y, en JSON, en `GET /api/agente/v1/docs`.
+
+Con esta API un agente de IA trabaja dentro de una cuenta de Dedika con una llave propia. Esta guía lista cada ruta que existe HOY; lo que dice «próximamente» todavía no está en el servidor y no debe intentarse.
+
+**Dirección base:** `https://dedika-app.up.railway.app/api/agente/v1`
+
+## Cómo empezar
+
+- 1. La persona crea el agente en Dedika (menú Agentes) y copia la llave: empieza con dk_ag_ y se muestra UNA sola vez.
+- 2. Llama GET /ping con la llave: si responde 200 {"ok": true}, la ruta y la llave funcionan.
+- 3. Llama GET /yo: devuelve todo lo que ese agente puede hacer (puede_hacer), sus grupos y las reglas por red que fijó la persona. Léelo primero.
+- 4. Usa solo las rutas que aparezcan en puede_hacer. Lo que no aparezca no está permitido para esa llave.
+
+Probar la conexión:
+
+```
+curl -H "Authorization: Bearer dk_ag_TU_LLAVE" https://dedika-app.up.railway.app/api/agente/v1/ping
+```
+
+## Autenticación
+
+```
+Authorization: Bearer dk_ag_XXXXXXXX
+```
+
+- No se usa cookie ni Origin: solo el encabezado Authorization.
+- La ruta debe llevar el prefijo completo /api/agente/v1/. /api/agente (sin v1) y /api/agentes (con s, es la gestión de llaves con sesión web) NO son esta API y responden 401 «No has iniciado sesion.» aunque lleves la llave.
+- La llave deja de servir si se revoca, se pausa el agente, vence, o si la cuenta de su dueño se bloquea.
+- Si rotas la llave desde la pantalla, la anterior muere al instante.
+
+## Resumen de rutas
+
+| Método | Ruta | Permiso | Para qué |
+|---|---|---|---|
+| GET | `/api/agente/v1` | sin llave | Índice |
+| GET | `/api/agente/v1/ping` | — | Comprobar conexión |
+| GET | `/api/agente/v1/docs` | — | Esta documentación en JSON |
+| GET | `/api/agente/v1/yo` | — | Quién soy y qué puedo hacer |
+| GET | `/api/agente/v1/grupos/{grupo_id}/publicaciones` | `leer` | Ver publicaciones de un grupo |
+| GET | `/api/agente/v1/flujos` | `flujos` | Ver mis flujos |
+| POST | `/api/agente/v1/flujos` | `flujos` | Crear un flujo |
+| PATCH | `/api/agente/v1/flujos/{flujo_id}` | `flujos` | Cambiar un flujo |
+| POST | `/api/agente/v1/flujos/{flujo_id}/pausar` | `flujos` | Pausar un flujo |
+| POST | `/api/agente/v1/flujos/{flujo_id}/activar` | `flujos` | Activar un flujo |
+| DELETE | `/api/agente/v1/flujos/{flujo_id}` | `flujos` | Borrar un flujo |
+
+## Conexión
+
+### GET `/api/agente/v1`
+
+**Índice.** Dice dónde empezar. No necesita llave.
+
+- Llave: no
+
+Responde:
+
+```
+{"api": "dedika-agentes", "version": "v1", "empieza_aqui": ["GET /api/agente/v1/ping", "GET /api/agente/v1/yo", "GET /api/agente/v1/docs"]}
+```
+
+### GET `/api/agente/v1/ping`
+
+**Comprobar conexión.** Verifica en una sola llamada que la ruta y la llave funcionan. Sirve cualquier llave válida.
+
+- Llave: sí
+
+Responde:
+
+```
+{"ok": true, "version": "v1", "agente": {"id": "...", "nombre": "Mi agente"}, "hora": "2026-12-02T10:00:00+00:00"}
+```
+
+### GET `/api/agente/v1/docs`
+
+**Esta documentación en JSON.** Devuelve este mismo catálogo (rutas, permisos, cuerpos y errores) para que el agente lo lea solo.
+
+- Llave: sí
+
+Responde:
+
+```
+El catálogo completo de la API.
+```
+
+### GET `/api/agente/v1/yo`
+
+**Quién soy y qué puedo hacer.** Lo primero que debe leer el agente: sus permisos, sus grupos, las reglas por red que fijó la persona y, por cada habilidad, sus rutas y límites.
+
+- Llave: sí
+
+Responde:
+
+```
+{"empieza_aqui": "...", "puede_hacer": [{"id": "flujos", "acciones": [...], "limites": {...}, "forma": {...}}], "agente": {"id", "nombre", "vence"}, "permisos": [{"id", "disponible"}], "reglas": {"youtube": {...}, "tiktok": {...}}, "grupos": [{"id", "nombre", "redes"}]}
+```
+
+- Si un permiso trae disponible: false, la llave lo puede tener pero la acción aún no existe en la API.
+
+## Lectura
+
+### GET `/api/agente/v1/grupos/{grupo_id}/publicaciones`
+
+**Ver publicaciones de un grupo.** Las últimas 30 publicaciones de Facebook y YouTube del grupo (programadas, en curso, publicadas o con error), de la más reciente a la más antigua. Solo lectura.
+
+- Llave: sí · Permiso: `leer`
+
+Responde:
+
+```
+{"publicaciones": [{"red": "youtube", "id": "...", "archivo": "video.mp4", "titulo": "...", "programada_para": "...", "estado": "programada", "mensaje": "..."}]}
+```
+
+- El grupo debe estar entre los grupos de la llave; si no, 403.
+
+## Flujos
+
+### GET `/api/agente/v1/flujos`
+
+**Ver mis flujos.** Lista los flujos del agente y cuántos más puede crear según el plan.
+
+- Llave: sí · Permiso: `flujos`
+
+Responde:
+
+```
+{"flujos": [{"id", "nombre", "activo", "horarios", "carpeta", "estilo", "redes", "dias", "toma", "adaptar", "mover", "creado", "actualizado"}], "cupo": {"plan", "max", "creados", "restantes"}}
+```
+
+### POST `/api/agente/v1/flujos`
+
+**Crear un flujo.** Crea un flujo: qué hace el agente cada día (a qué hora, de qué carpeta de Drive toma el video, cómo se escribe la descripción y a qué redes va).
+
+- Llave: sí · Permiso: `flujos`
+
+Cuerpo (JSON):
+
+- `nombre`: Texto de hasta 40 letras. No puede repetirse en tu agente. (obligatorio)
+- `horarios`: Lista de 1 a 6 horas «HH:MM» (24 horas), sin repetir. Cada horario publica 1 video por red. No puede superar el máximo diario por red que fijó la persona. (obligatorio)
+- `carpeta`: {grupo_id, id, ruta}: uno de tus grupos, el id de la carpeta de Drive de ese grupo y un texto para mostrar. (obligatorio)
+- `redes`: Lista con las redes que tu llave puede publicar (permisos publicar_facebook, publicar_youtube, publicar_tiktok). (obligatorio)
+- `estilo`: Opcional: {fuente: dedika|propia, tono, idioma, longitud, hashtags, emojis: true|false, extra: hasta 300 letras}. Las opciones válidas de tono, idioma, longitud y hashtags vienen en puede_hacer de /yo.
+- `dias`: Opcional: lista con al menos uno de lun, mar, mie, jue, vie, sab, dom. Por defecto, todos.
+- `toma`: Opcional: antiguo (por defecto), reciente, aleatorio o nombre.
+- `adaptar`: Opcional: true (por defecto) escribe una descripción distinta por red; false usa la misma.
+- `mover`: Opcional: {activo: true|false, nombre: «Publicados»}. Con activo true, al publicar mueve el video a esa subcarpeta (hasta 60 letras, sin barras).
+
+Ejemplo:
+
+```json
+{"nombre": "Diario", "horarios": ["09:00", "18:00"], "carpeta": {"grupo_id": "GRUPO_ID", "id": "CARPETA_ID", "ruta": "DEDIKA APP / Videos"}, "redes": ["youtube"]}
+```
+
+Responde:
+
+```
+201 {"flujo": {...}, "cupo": {...}}
+```
+
+- Si ya llegaste al tope de flujos de tu plan, responde 403.
+- Los flujos se guardan, se pausan y se borran. Ejecutarlos solos cada día llegará después.
+
+### PATCH `/api/agente/v1/flujos/{flujo_id}`
+
+**Cambiar un flujo.** Cambia cualquiera de los campos de crear. Lo que no mandes se conserva.
+
+- Llave: sí · Permiso: `flujos`
+
+Cuerpo (JSON):
+
+- `cualquiera`: Los mismos campos de «Crear un flujo», todos opcionales.
+
+Responde:
+
+```
+{"flujo": {...}, "cupo": {...}}
+```
+
+### POST `/api/agente/v1/flujos/{flujo_id}/pausar`
+
+**Pausar un flujo.** Lo pausa sin borrarlo.
+
+- Llave: sí · Permiso: `flujos`
+
+Responde:
+
+```
+{"flujo": {... "activo": false}, "cupo": {...}}
+```
+
+### POST `/api/agente/v1/flujos/{flujo_id}/activar`
+
+**Activar un flujo.** Vuelve a activar un flujo pausado.
+
+- Llave: sí · Permiso: `flujos`
+
+Responde:
+
+```
+{"flujo": {... "activo": true}, "cupo": {...}}
+```
+
+### DELETE `/api/agente/v1/flujos/{flujo_id}`
+
+**Borrar un flujo.** Lo borra para siempre y libera un lugar del cupo.
+
+- Llave: sí · Permiso: `flujos`
+
+Responde:
+
+```
+{"borrado": "FLUJO_ID", "cupo": {...}}
+```
+
+## Errores
+
+Todos los errores son JSON: {"error": "texto en español"}.
+
+- **400**: Datos inválidos. El cuerpo {"error": "..."} dice qué corregir.
+- **401**: Falta la llave, es incorrecta, está vencida, revocada o pausada.
+- **403**: La llave no tiene el permiso o el grupo de esa ruta, o ya llegaste al tope de tu plan.
+- **404**: Esa ruta o ese recurso no existe (o es de otro agente).
+- **429**: Demasiadas llamadas o demasiados intentos con llaves malas. Espera.
+
+## Límites
+
+- 120 llamadas por minuto por llave (si pasas, 429).
+- 20 llaves incorrectas por IP en 15 minutos (después, 429 para esa IP).
+- Cada llamada queda en el registro de actividad del agente (visible para la persona).
+
+## Próximamente
+
+El permiso ya se puede dar a una llave, pero estas acciones todavía no existen en la API:
+
+- `crear`: Crear publicaciones
+- `programar`: Programar publicaciones
+- `mover`: Mover publicaciones de fecha
+- `estadisticas`: Ver estadísticas
+- `publicar_youtube`: Publicar en YouTube
+- `publicar_tiktok`: Publicar en TikTok (con las reglas de Direct Post: privacidad sin valor preseleccionado, comentarios/dúo/stitch activados por la persona y aviso de consentimiento)
+- `publicar_facebook`: Publicar en Facebook (solo modo desarrollador, con el token de páginas propias)
+- `flujos (ejecución)`: Ejecutar los flujos solos cada día
