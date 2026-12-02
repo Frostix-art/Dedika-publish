@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { geminiDedikaDescripcion, geminiDedikaEstado } from '../api.js'
+import { agentesReal, geminiDedikaDescripcion, geminiDedikaEstado } from '../api.js'
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Clock, Folder, FolderInput, GitBranch, Layers, ListOrdered, Pause, Play, Plus, Send, SkipForward, Sparkles, Trash2, TriangleAlert, Workflow, X } from 'lucide-react'
 
 // Flujos de un agente (EN PRUEBAS, solo local): una sub-pantalla tipo n8n donde la persona arma "qué hace su agente cada día".
@@ -393,13 +393,16 @@ function PanelMover({ valor, onCambia, carpeta }) {
   )
 }
 
-export default function FlujoAgente({ agente, grupos = [], flujos = [], setFlujos, driveApi, cuentasDrive = [], geminiListo = false, onIrGemini, onIrDrive, onVolver }) {
+export default function FlujoAgente({ agente, grupos = [], flujos = [], setFlujos, real = false, cupo = null, setCupo, driveApi, cuentasDrive = [], geminiListo = false, onIrGemini, onIrDrive, onVolver }) {
   const propios = flujos.filter((f) => f.agenteId === agente.id)
   const [sel, setSel] = useState(propios[0]?.id || 'nuevo')
   const [borrador, setBorrador] = useState(() => (propios[0] ? completar(propios[0]) : nuevoBorrador()))
   const [nodo, setNodo] = useState('nombre')
   const [borrando, setBorrando] = useState(false)
   const [aviso, setAviso] = useState(null)
+  const [errorApi, setErrorApi] = useState(null)   // usuario real: lo que responde el servidor si no pudo guardar, pausar o borrar
+  const [ocupado, setOcupado] = useState(false)    // usuario real: hay una llamada al servidor en curso
+  const sinCupo = real && cupo && cupo.restantes <= 0
   const cfg = agente.config || (agente.tiktok ? { tiktok: agente.tiktok } : {})
   const guardado = propios.some((f) => f.id === borrador.id)
 
@@ -426,17 +429,48 @@ export default function FlujoAgente({ agente, grupos = [], flujos = [], setFlujo
     setSel(id); setNodo('nombre'); setBorrando(false); setAviso(null)
     setBorrador(id === 'nuevo' ? nuevoBorrador() : completar(propios.find((f) => f.id === id)))
   }
-  function guardar() {
+  async function guardar() {
     const b = { ...copia(borrador), agenteId: agente.id, nombre: nombreLimpio, horarios: [...new Set(borrador.horarios)].sort(), dias: IDS_DIAS.filter((d) => borrador.dias.includes(d)), mover: { ...borrador.mover, nombre: borrador.mover.nombre.trim() } }
+    if (real) {   // usuario real: se guarda en la base con las mismas reglas que cuando el agente lo crea por su API
+      setOcupado(true); setAviso(null); setErrorApi(null)
+      try {
+        const j = guardado ? await agentesReal.cambiarFlujo(agente.id, borrador.id, b) : await agentesReal.crearFlujo(agente.id, b)
+        const s = { ...j.flujo, agenteId: agente.id }
+        setFlujos((l) => (l.some((f) => f.id === borrador.id) ? l.map((f) => (f.id === borrador.id ? s : f)) : [...l, s]))
+        setCupo?.(j.cupo)
+        setBorrador(completar(s)); setSel(s.id); setAviso('Flujo guardado.')
+      } catch (e) { setErrorApi(e.message || 'No pude guardar el flujo.') }
+      setOcupado(false)
+      return
+    }
     setFlujos((l) => (l.some((f) => f.id === b.id) ? l.map((f) => (f.id === b.id ? b : f)) : [...l, b]))
     setBorrador(b); setSel(b.id); setAviso('Flujo guardado.')
   }
-  function alternarActivo() {
+  async function alternarActivo() {
+    if (real) {
+      setOcupado(true); setAviso(null); setErrorApi(null)
+      try {
+        const j = borrador.activo ? await agentesReal.pausarFlujo(agente.id, borrador.id) : await agentesReal.activarFlujo(agente.id, borrador.id)
+        const s = { ...j.flujo, agenteId: agente.id }
+        setFlujos((l) => l.map((f) => (f.id === s.id ? s : f)))
+        setBorrador((b) => ({ ...b, activo: s.activo }))
+      } catch (e) { setErrorApi(e.message || 'No pude cambiar el estado del flujo.') }
+      setOcupado(false)
+      return
+    }
     const activo = !borrador.activo
     setBorrador((b) => ({ ...b, activo }))
     setFlujos((l) => l.map((f) => (f.id === borrador.id ? { ...f, activo } : f)))
   }
-  function borrar() {
+  async function borrar() {
+    if (real) {
+      setOcupado(true); setAviso(null); setErrorApi(null)
+      try { const j = await agentesReal.borrarFlujo(agente.id, borrador.id); setCupo?.(j.cupo) } catch (e) {
+        setErrorApi(e.message || 'No pude borrar el flujo.'); setOcupado(false); setBorrando(false)
+        return
+      }
+      setOcupado(false)
+    }
     const resto = propios.filter((f) => f.id !== borrador.id)
     setFlujos((l) => l.filter((f) => f.id !== borrador.id))
     setBorrando(false)
@@ -453,7 +487,7 @@ export default function FlujoAgente({ agente, grupos = [], flujos = [], setFlujo
       <button type="button" onClick={onVolver} className={BOTON_SUAVE}><ArrowLeft size={16} aria-hidden="true" />Volver a agentes</button>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-semibold tracking-tight text-navy sm:text-4xl">Flujos de «{agente.nombre}»</h1>
-        <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">En pruebas · solo local</span>
+        <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">{real ? 'En pruebas · solo administrador' : 'En pruebas · solo local'}</span>
       </div>
       <p className="mt-1 max-w-3xl text-[15px] text-navy/70">Arma qué hace tu agente cada día: a qué hora sale, de qué carpeta toma el video, cómo se escribe la descripción y a qué redes va. Por ahora es el diseño: todavía no se ejecuta solo.</p>
 
@@ -464,7 +498,8 @@ export default function FlujoAgente({ agente, grupos = [], flujos = [], setFlujo
             <span className={`h-2 w-2 rounded-full ${f.activo ? 'bg-good' : 'bg-slate'}`} aria-hidden="true" />{f.nombre}<span className="sr-only">{f.activo ? ' (activo)' : ' (en pausa)'}</span>
           </button>
         ))}
-        {sel !== 'nuevo' && <button type="button" onClick={() => elegir('nuevo')} className={BOTON_SUAVE}><Plus size={16} aria-hidden="true" />Crear flujo</button>}
+        {sel !== 'nuevo' && <button type="button" disabled={sinCupo} onClick={() => elegir('nuevo')} className={`${BOTON_SUAVE} disabled:cursor-not-allowed disabled:opacity-50`}><Plus size={16} aria-hidden="true" />Crear flujo</button>}
+        {real && cupo && <span className="text-xs text-slate">{cupo.creados} de {cupo.max} {cupo.max === 1 ? 'flujo' : 'flujos'} de tu plan{sinCupo ? ': borra uno para crear otro' : ''}</span>}
       </div>
 
       <section aria-label="Lienzo del flujo" className="flujo-lienzo mt-4 rounded-2xl border border-edge">
@@ -540,14 +575,15 @@ export default function FlujoAgente({ agente, grupos = [], flujos = [], setFlujo
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-navy">{resumen}</p>
         {!listo && <p className="mt-3 text-xs text-slate">Faltan pasos por completar (los marcados con «!»).</p>}
         {aviso && <p role="status" className="mt-3 text-sm font-medium text-good">{aviso}</p>}
+        {errorApi && <p role="alert" className="mt-3 text-sm font-medium text-rec">{errorApi}</p>}
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <button type="button" disabled={!listo} onClick={guardar} className={BOTON}><Check size={18} aria-hidden="true" />{guardado ? 'Guardar cambios' : 'Guardar flujo'}</button>
+          <button type="button" disabled={!listo || ocupado} onClick={guardar} className={BOTON}><Check size={18} aria-hidden="true" />{guardado ? 'Guardar cambios' : 'Guardar flujo'}</button>
           {guardado && (
-            <button type="button" onClick={alternarActivo} className={BOTON_SUAVE}>{borrador.activo ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}{borrador.activo ? 'Pausar' : 'Activar'}</button>
+            <button type="button" disabled={ocupado} onClick={alternarActivo} className={BOTON_SUAVE}>{borrador.activo ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}{borrador.activo ? 'Pausar' : 'Activar'}</button>
           )}
           {guardado && (borrando ? (
             <>
-              <button type="button" onClick={borrar} className="inline-flex h-10 items-center gap-2 rounded-xl bg-rec px-4 text-sm font-semibold text-white"><Trash2 size={16} aria-hidden="true" />Sí, borrar</button>
+              <button type="button" disabled={ocupado} onClick={borrar} className="inline-flex h-10 items-center gap-2 rounded-xl bg-rec px-4 text-sm font-semibold text-white"><Trash2 size={16} aria-hidden="true" />Sí, borrar</button>
               <button type="button" onClick={() => setBorrando(false)} className={BOTON_SUAVE}>No</button>
             </>
           ) : <button type="button" onClick={() => setBorrando(true)} className={BOTON_SUAVE}><Trash2 size={16} aria-hidden="true" />Borrar flujo</button>)}

@@ -327,6 +327,8 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
   const [abierto, setAbierto] = useState(false)
   const [flujoDe, setFlujoDe] = useState(null)   // id del agente cuyos flujos se están viendo (sub-pantalla)
   const [flujos, setFlujos] = useDemoEstado('prueba.agentes.flujos', [], !real)
+  const [cupoFlujos, setCupoFlujos] = useState(null)         // usuario real: {plan, max, creados, restantes} del agente abierto
+  const [abriendoFlujos, setAbriendoFlujos] = useState(null)  // id del agente cuyos flujos se estan trayendo de la base
   const sinGrupos = !cargando && grupos.length === 0   // sin grupos no hay a dónde dar acceso: primero se crea uno
   const [nuevo, setNuevo] = useState(null)
   const [revocando, setRevocando] = useState(null)
@@ -368,6 +370,17 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
     setAbierto(false)
     return null
   }
+  // Usuario real: trae de la base los flujos del agente y abre la sub-pantalla (en la prueba local ya estan en la base local).
+  async function abrirFlujos(id) {
+    setAbriendoFlujos(id); setErrorApi(null)
+    try {
+      const j = await agentesReal.flujos(id)
+      setFlujos((l) => [...l.filter((f) => f.agenteId !== id), ...j.flujos.map((f) => ({ ...f, agenteId: id }))])
+      setCupoFlujos(j.cupo)
+      setFlujoDe(id)
+    } catch (e) { setErrorApi(e.message || 'No pude traer los flujos de este agente.') }
+    setAbriendoFlujos(null)
+  }
   async function alternarActivo(id) {
     if (real) {
       try { await agentesReal.cambiar(id, { activo: !agentes.find((x) => x.id === id)?.activo }); await cargarReal() } catch (e) { setErrorApi(e.message || 'No pude cambiarlo.') }
@@ -390,7 +403,7 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
 
   const agenteFlujo = flujoDe && agentes.find((x) => x.id === flujoDe)
   if (agenteFlujo) {
-    return <FlujoAgente agente={agenteFlujo} grupos={grupos} flujos={flujos} setFlujos={setFlujos} driveApi={driveApi} cuentasDrive={cuentasDrive}
+    return <FlujoAgente agente={agenteFlujo} grupos={grupos} flujos={flujos} setFlujos={setFlujos} real={real} cupo={cupoFlujos} setCupo={setCupoFlujos} driveApi={driveApi} cuentasDrive={cuentasDrive}
       geminiListo={geminiListo} onIrGemini={onIrGemini} onIrDrive={onIrDrive} onVolver={() => setFlujoDe(null)} />
   }
 
@@ -451,7 +464,9 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
               ))}
               <div className="mt-5 flex flex-wrap items-center gap-2">
                 {real
-                  ? <p className="w-full text-xs text-slate">Los flujos de este agente se crean por su API (permiso «Crear y manejar flujos»). Verlos y editarlos aquí viene después.</p>
+                  ? (a.permisos.includes('flujos')
+                    ? <button type="button" onClick={() => abrirFlujos(a.id)} disabled={abriendoFlujos === a.id} className={BOTON}><Workflow size={16} aria-hidden="true" />{abriendoFlujos === a.id ? 'Abriendo…' : 'Flujos'}</button>
+                    : <p className="w-full text-xs text-slate">Este agente no tiene el permiso «Crear y manejar flujos»: sin él no puede tener flujos.</p>)
                   : <button type="button" onClick={() => setFlujoDe(a.id)} className={BOTON}><Workflow size={16} aria-hidden="true" />Flujos ({flujos.filter((f) => f.agenteId === a.id).length})</button>}
                 <button type="button" onClick={() => alternarActivo(a.id)} className={BOTON_SUAVE}>
                   {a.activo ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}{a.activo ? 'Pausar' : 'Reanudar'}

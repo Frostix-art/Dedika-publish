@@ -647,6 +647,81 @@ class PruebasFlujosAgente(PruebasAgentes):
         self.assertNotIn("comentario", forma)
 
 
+class PruebasFlujosPantalla(PruebasAgentes):
+    """Flujos desde la pantalla (sesion de la persona, /api/agentes/<id>/flujos): mismas reglas que la API del agente."""
+
+    def agente(self, sub="s1", email="ana@gmail.com", permisos=("leer", "flujos", "publicar_youtube")):
+        c = self.cliente(sub, email)
+        gid = self.grupo(c, "G" + sub)
+        r = c.post("/api/agentes", json={"nombre": "Bot", "grupos": [gid], "permisos": list(permisos),
+                                         "config": {"youtube": {"privacidad": "private", "max_por_dia": 2}}}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 201, r.get_json())
+        j = r.get_json()
+        return c, gid, j["llave"], j["agente"]["id"]
+
+    def cuerpo(self, gid, **cambios):
+        base = {"nombre": "Diario", "horarios": ["18:00", "09:00"], "carpeta": {"grupo_id": gid, "id": "carp1", "ruta": "DEDIKA APP / Videos"}, "redes": ["youtube"]}
+        return dict(base, **cambios)
+
+    def test_crear_listar_cambiar_pausar_y_borrar_desde_la_pantalla(self):
+        c, gid, llave, aid = self.agente()
+        ruta = "/api/agentes/" + aid + "/flujos"
+        vacio = c.get(ruta).get_json()
+        self.assertEqual(vacio["flujos"], [])
+        self.assertEqual(vacio["cupo"]["creados"], 0)
+        r = c.post(ruta, json=self.cuerpo(gid), headers=ORIGEN)
+        self.assertEqual(r.status_code, 201, r.get_json())
+        f = r.get_json()["flujo"]
+        self.assertEqual((f["nombre"], f["horarios"], f["activo"]), ("Diario", ["09:00", "18:00"], True))
+        self.assertEqual(r.get_json()["cupo"]["creados"], 1)
+        r = c.patch(ruta + "/" + f["id"], json={"nombre": "Nuevo nombre"}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(r.get_json()["flujo"]["nombre"], "Nuevo nombre")
+        self.assertEqual(r.get_json()["flujo"]["horarios"], ["09:00", "18:00"])        # lo que no se manda se conserva
+        self.assertFalse(c.post(ruta + "/" + f["id"] + "/pausar", headers=ORIGEN).get_json()["flujo"]["activo"])
+        self.assertTrue(c.post(ruta + "/" + f["id"] + "/activar", headers=ORIGEN).get_json()["flujo"]["activo"])
+        # el agente ve por su API el MISMO flujo que se guardo en la pantalla
+        por_api = self.app.test_client().get("/api/agente/v1/flujos", headers={"Authorization": "Bearer " + llave}).get_json()
+        self.assertEqual([x["id"] for x in por_api["flujos"]], [f["id"]])
+        r = c.delete(ruta + "/" + f["id"], headers=ORIGEN)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["cupo"]["creados"], 0)
+        self.assertEqual(c.get(ruta).get_json()["flujos"], [])
+
+    def test_las_validaciones_y_el_limite_del_plan_valen_igual(self):
+        c, gid, llave, aid = self.agente()
+        ruta = "/api/agentes/" + aid + "/flujos"
+        self.assertEqual(c.post(ruta, json=self.cuerpo(gid, nombre="  "), headers=ORIGEN).status_code, 400)
+        self.assertEqual(c.post(ruta, json=self.cuerpo(gid, horarios=["08:00", "12:00", "18:00"]), headers=ORIGEN).status_code, 400)   # supera el maximo diario de YouTube (2)
+        self.assertEqual(c.post(ruta, json=self.cuerpo(gid, redes=["tiktok"]), headers=ORIGEN).status_code, 400)                        # red que la llave no puede publicar
+        with mock.patch.dict(agentes.FLUJOS_PLAN, {agentes.PLAN_ACTUAL: 1}):
+            self.assertEqual(c.post(ruta, json=self.cuerpo(gid), headers=ORIGEN).status_code, 201)
+            r = c.post(ruta, json=self.cuerpo(gid, nombre="Otro"), headers=ORIGEN)
+            self.assertEqual(r.status_code, 403, r.get_json())
+            self.assertEqual(c.get(ruta).get_json()["cupo"]["restantes"], 0)
+
+    def test_sin_permiso_ajeno_revocado_o_sin_sesion(self):
+        c, gid, llave, aid = self.agente(permisos=("leer",))
+        self.assertEqual(c.get("/api/agentes/" + aid + "/flujos").status_code, 403)                  # sin el permiso ?flujos?
+        self.assertEqual(c.post("/api/agentes/" + aid + "/flujos", json=self.cuerpo(gid), headers=ORIGEN).status_code, 403)
+        c2, gid2, _, aid2 = self.agente("s2", "beto@gmail.com")
+        self.assertEqual(c.get("/api/agentes/" + aid2 + "/flujos").status_code, 404)                 # agente de otra persona
+        self.assertEqual(c.get("/api/agentes/no-existe/flujos").status_code, 404)
+        self.assertIn(self.app.test_client().get("/api/agentes/" + aid2 + "/flujos").status_code, (401, 403))   # sin sesion
+        self.assertEqual(c2.delete("/api/agentes/" + aid2, headers=ORIGEN).status_code, 200)         # revocado
+        self.assertEqual(c2.get("/api/agentes/" + aid2 + "/flujos").status_code, 409)
+
+    def test_un_flujo_de_otro_agente_no_se_toca(self):
+        c, gid, llave, aid = self.agente()
+        c2, gid2, llave2, aid2 = self.agente("s2", "beto@gmail.com")
+        fid = c.post("/api/agentes/" + aid + "/flujos", json=self.cuerpo(gid), headers=ORIGEN).get_json()["flujo"]["id"]
+        for metodo, sufijo in (("patch", ""), ("delete", ""), ("post", "/pausar"), ("post", "/activar")):
+            kw = {"json": {"nombre": "X"}} if metodo == "patch" else {}
+            r = getattr(c2, metodo)("/api/agentes/" + aid2 + "/flujos/" + fid + sufijo, headers=ORIGEN, **kw)
+            self.assertEqual(r.status_code, 404, (metodo, sufijo))
+        self.assertEqual(len(c.get("/api/agentes/" + aid + "/flujos").get_json()["flujos"]), 1)
+
+
 class PruebasAgentesSoloAdmin(PruebasAgentes):
     """AGENTES_SOLO_ADMIN: mientras los agentes estan en pruebas, /api/agentes es solo del administrador."""
 

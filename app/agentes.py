@@ -713,6 +713,52 @@ def flujos_borrar(flujo_id):
     return jsonify({"borrado": f["id"], "cupo": _cupo_flujos(g.agente)})
 
 
+# --------------------------------------------------------------------------- flujos desde la pantalla (sesion de la persona)
+def _agente_de_sesion(llave_id):
+    """None si el agente es de la persona y puede tener flujos (y deja `g.agente` listo, con listas); si no, la respuesta de error.
+    Las rutas de abajo reutilizan las MISMAS funciones del agente por API: mismas reglas, mismo limite por plan, misma validacion."""
+    f = _propia(llave_id)
+    if not f:
+        return _error("Ese agente no existe.", 404)
+    if f["estado"] == "revocada":
+        return _error("Ese agente ya esta revocado.", 409)
+    permisos = json.loads(f["permisos"])
+    if "flujos" not in permisos:
+        return _error("Ese agente no tiene el permiso de flujos.", 403)
+    g.agente = dict(f, grupos=json.loads(f["grupos"]), permisos=permisos, config=json.loads(f.get("config") or "{}"))
+    return None
+
+
+@bp.get("/api/agentes/<llave_id>/flujos")
+def pantalla_flujos_listar(llave_id):
+    return _agente_de_sesion(llave_id) or flujos_listar.__wrapped__()
+
+
+@bp.post("/api/agentes/<llave_id>/flujos")
+def pantalla_flujos_crear(llave_id):
+    return _agente_de_sesion(llave_id) or flujos_crear.__wrapped__()
+
+
+@bp.patch("/api/agentes/<llave_id>/flujos/<flujo_id>")
+def pantalla_flujos_cambiar(llave_id, flujo_id):
+    return _agente_de_sesion(llave_id) or flujos_cambiar.__wrapped__(flujo_id)
+
+
+@bp.post("/api/agentes/<llave_id>/flujos/<flujo_id>/pausar")
+def pantalla_flujos_pausar(llave_id, flujo_id):
+    return _agente_de_sesion(llave_id) or flujos_pausar.__wrapped__(flujo_id)
+
+
+@bp.post("/api/agentes/<llave_id>/flujos/<flujo_id>/activar")
+def pantalla_flujos_activar(llave_id, flujo_id):
+    return _agente_de_sesion(llave_id) or flujos_activar.__wrapped__(flujo_id)
+
+
+@bp.delete("/api/agentes/<llave_id>/flujos/<flujo_id>")
+def pantalla_flujos_borrar(llave_id, flujo_id):
+    return _agente_de_sesion(llave_id) or flujos_borrar.__wrapped__(flujo_id)
+
+
 @bp.get("/api/agente/v1/grupos/<grupo_id>/publicaciones")
 @agente_requerido("leer")
 def publicaciones(grupo_id):
