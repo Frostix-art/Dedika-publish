@@ -14,7 +14,7 @@ const COLOR_METODO = {
 }
 const GRUPOS = [
   { titulo: 'Conexión', ids: ['indice', 'ping', 'docs', 'yo'] },
-  { titulo: 'Lectura', ids: ['publicaciones'] },
+  { titulo: 'Publicaciones', ids: ['publicaciones', 'publicaciones_crear'] },
   { titulo: 'Flujos', ids: ['flujos_listar', 'flujos_crear', 'flujos_cambiar', 'flujos_pausar', 'flujos_activar', 'flujos_borrar'] },
 ]
 

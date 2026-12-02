@@ -25,11 +25,26 @@
     "Cada llamada queda en el registro de actividad del agente (visible para la persona)."
   ],
   "errores": [
-    {"codigo": 400, "texto": "Datos inválidos. El cuerpo {\"error\": \"...\"} dice qué corregir."},
-    {"codigo": 401, "texto": "Falta la llave, es incorrecta, está vencida, revocada o pausada."},
-    {"codigo": 403, "texto": "La llave no tiene el permiso o el grupo de esa ruta, o ya llegaste al tope de tu plan."},
-    {"codigo": 404, "texto": "Esa ruta o ese recurso no existe (o es de otro agente)."},
-    {"codigo": 429, "texto": "Demasiadas llamadas o demasiados intentos con llaves malas. Espera."}
+    {
+      "codigo": 400,
+      "texto": "Datos inválidos. El cuerpo {\"error\": \"...\"} dice qué corregir."
+    },
+    {
+      "codigo": 401,
+      "texto": "Falta la llave, es incorrecta, está vencida, revocada o pausada."
+    },
+    {
+      "codigo": 403,
+      "texto": "La llave no tiene el permiso o el grupo de esa ruta, o ya llegaste al tope de tu plan."
+    },
+    {
+      "codigo": 404,
+      "texto": "Esa ruta o ese recurso no existe (o es de otro agente)."
+    },
+    {
+      "codigo": 429,
+      "texto": "Demasiadas llamadas o demasiados intentos con llaves malas. Espera."
+    }
   ],
   "formato_error": "Todos los errores son JSON: {\"error\": \"texto en español\"}.",
   "endpoints": [
@@ -76,7 +91,9 @@
       "titulo": "Quién soy y qué puedo hacer",
       "para": "Lo primero que debe leer el agente: sus permisos, sus grupos, las reglas por red que fijó la persona y, por cada habilidad, sus rutas y límites.",
       "respuesta": "{\"empieza_aqui\": \"...\", \"puede_hacer\": [{\"id\": \"flujos\", \"acciones\": [...], \"limites\": {...}, \"forma\": {...}}], \"agente\": {\"id\", \"nombre\", \"vence\"}, \"permisos\": [{\"id\", \"disponible\"}], \"reglas\": {\"youtube\": {...}, \"tiktok\": {...}}, \"grupos\": [{\"id\", \"nombre\", \"redes\"}]}",
-      "notas": ["Si un permiso trae disponible: false, la llave lo puede tener pero la acción aún no existe en la API."]
+      "notas": [
+        "Si un permiso trae disponible: false, la llave lo puede tener pero la acción aún no existe en la API."
+      ]
     },
     {
       "id": "publicaciones",
@@ -88,7 +105,34 @@
       "titulo": "Ver publicaciones de un grupo",
       "para": "Las últimas 30 publicaciones de Facebook y YouTube del grupo (programadas, en curso, publicadas o con error), de la más reciente a la más antigua. Solo lectura.",
       "respuesta": "{\"publicaciones\": [{\"red\": \"youtube\", \"id\": \"...\", \"archivo\": \"video.mp4\", \"titulo\": \"...\", \"programada_para\": \"...\", \"estado\": \"programada\", \"mensaje\": \"...\"}]}",
-      "notas": ["El grupo debe estar entre los grupos de la llave; si no, 403."]
+      "notas": [
+        "El grupo debe estar entre los grupos de la llave; si no, 403."
+      ]
+    },
+    {
+      "id": "publicaciones_crear",
+      "metodo": "POST",
+      "ruta": "/api/agente/v1/grupos/{grupo_id}/publicaciones",
+      "permiso": "crear",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Crear una publicación (sale ya)",
+      "para": "Publica YA un video del Drive del grupo en Facebook y/o YouTube. Cada red pide además su permiso (publicar_facebook, publicar_youtube) y se rige por las reglas y el tope diario que fijó la persona en la llave.",
+      "cuerpo": {
+        "archivo_id": "Id del video dentro de DEDIKA APP en el Drive del grupo. (obligatorio)",
+        "facebook": "{descripcion}. Opcional: solo si la llave puede publicar en Facebook.",
+        "youtube": "{titulo, descripcion, tags}. Opcional: solo si la llave puede publicar en YouTube. La privacidad no se elige aquí: la fijó la persona."
+      },
+      "ejemplo": "{\"archivo_id\": \"1AbC...\", \"youtube\": {\"titulo\": \"Mi video\", \"descripcion\": \"Texto\", \"tags\": [\"dedika\"]}, \"facebook\": {\"descripcion\": \"Texto\"}}",
+      "respuesta": "{\"archivo\": \"video.mp4\", \"resultado\": {\"youtube\": {\"ok\": true, \"id\": \"...\", \"mensaje\": \"Enviando ahora...\"}, \"facebook\": {\"ok\": false, \"error\": \"...\"}}}",
+      "notas": [
+        "Manda al menos una red. Una red que falla no frena a la otra: cada una trae su propio ok o error.",
+        "201 si al menos una red se envió; 409 si ninguna se pudo enviar. 403 si la llave no puede publicar en una red pedida.",
+        "El tope diario por red (max_por_dia) lo fijó la persona; al llegar a él, esa red responde con error hasta el día siguiente (UTC).",
+        "Programar con `cuando` y publicar en TikTok todavía no existen: mandarlos da 400.",
+        "El video pasa solo a YA PUBLICADOS cuando ya salió en todas las redes de video que usa el grupo; mientras falte alguna, se queda en DEDIKA APP.",
+        "Revisa el estado de lo enviado con GET /api/agente/v1/grupos/{grupo_id}/publicaciones."
+      ]
     },
     {
       "id": "flujos_listar",
@@ -123,7 +167,10 @@
       },
       "ejemplo": "{\"nombre\": \"Diario\", \"horarios\": [\"09:00\", \"18:00\"], \"carpeta\": {\"grupo_id\": \"GRUPO_ID\", \"id\": \"CARPETA_ID\", \"ruta\": \"DEDIKA APP / Videos\"}, \"redes\": [\"youtube\"]}",
       "respuesta": "201 {\"flujo\": {...}, \"cupo\": {...}}",
-      "notas": ["Si ya llegaste al tope de flujos de tu plan, responde 403.", "Los flujos se guardan, se pausan y se borran. Ejecutarlos solos cada día llegará después."]
+      "notas": [
+        "Si ya llegaste al tope de flujos de tu plan, responde 403.",
+        "Los flujos se guardan, se pausan y se borran. Ejecutarlos solos cada día llegará después."
+      ]
     },
     {
       "id": "flujos_cambiar",
@@ -134,7 +181,9 @@
       "estado": "disponible",
       "titulo": "Cambiar un flujo",
       "para": "Cambia cualquiera de los campos de crear. Lo que no mandes se conserva.",
-      "cuerpo": {"cualquiera": "Los mismos campos de «Crear un flujo», todos opcionales."},
+      "cuerpo": {
+        "cualquiera": "Los mismos campos de «Crear un flujo», todos opcionales."
+      },
       "respuesta": "{\"flujo\": {...}, \"cupo\": {...}}"
     },
     {
@@ -172,14 +221,26 @@
     }
   ],
   "proximamente": [
-    {"permiso": "crear", "texto": "Crear publicaciones"},
-    {"permiso": "programar", "texto": "Programar publicaciones"},
-    {"permiso": "mover", "texto": "Mover publicaciones de fecha"},
-    {"permiso": "estadisticas", "texto": "Ver estadísticas"},
-    {"permiso": "publicar_youtube", "texto": "Publicar en YouTube"},
-    {"permiso": "publicar_tiktok", "texto": "Publicar en TikTok (con las reglas de Direct Post: privacidad sin valor preseleccionado, comentarios/dúo/stitch activados por la persona y aviso de consentimiento)"},
-    {"permiso": "publicar_facebook", "texto": "Publicar en Facebook (solo modo desarrollador, con el token de páginas propias)"},
-    {"permiso": "flujos (ejecución)", "texto": "Ejecutar los flujos solos cada día"}
+    {
+      "permiso": "programar",
+      "texto": "Programar publicaciones"
+    },
+    {
+      "permiso": "mover",
+      "texto": "Mover publicaciones de fecha"
+    },
+    {
+      "permiso": "estadisticas",
+      "texto": "Ver estadísticas"
+    },
+    {
+      "permiso": "publicar_tiktok",
+      "texto": "Publicar en TikTok (con las reglas de Direct Post: privacidad sin valor preseleccionado, comentarios/dúo/stitch activados por la persona y aviso de consentimiento)"
+    },
+    {
+      "permiso": "flujos (ejecución)",
+      "texto": "Ejecutar los flujos solos cada día"
+    }
   ],
   "ejemplo_curl": "curl -H \"Authorization: Bearer dk_ag_TU_LLAVE\" https://dedika-app.up.railway.app/api/agente/v1/ping"
 }

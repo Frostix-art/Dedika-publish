@@ -316,3 +316,11 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 ## Agentes solo para el administrador (02/12/2026) - SIN commit
 - Mientras se conecta Stripe y se ajustan suscripciones, la pantalla Agentes se ve en produccion SOLO si la persona es admin (Inicio.jsx: verAgentes); en npm run dev se ve siempre. Si no corresponde, la vista vuelve a Inicio.
 - Backend: AGENTES_SOLO_ADMIN (app/config.py, por defecto true; en Railway se pone en false cuando el dueno abra la funcion). Guardia _solo_admin_en_pruebas en app/agentes.py: /api/agentes responde 403 a quien no sea admin. La API con llave (/api/agente/v1) no se toca: solo existen llaves creadas por un admin. Pruebas: PruebasAgentesSoloAdmin en tests/test_agentes.py.
+
+## Crear publicación del agente (02/12/2026) - SIN commit
+- Ruta: `POST /api/agente/v1/grupos/{grupo_id}/publicaciones` (app/agentes.py, `publicaciones_crear`). Permiso `crear` y, por cada red pedida, `publicar_facebook` (solo admin) o `publicar_youtube`.
+- Cuerpo: `{archivo_id, facebook?: {descripcion}, youtube?: {titulo, descripcion, tags}}`. Sale YA: `cuando` y `tiktok` dan 400 (siguen en «próximamente»).
+- Usa los publicadores de siempre (`facebook_publicar.programar` / `youtube_publicar.programar`): guardan la publicación y su `_lanzar` la sube. Ellos marcan la red y mueven el video a YA PUBLICADOS cuando salió en todas las redes del grupo (`publicados.py`).
+- Reglas de la persona: la privacidad de YouTube sale de `config.youtube.privacidad` (el agente no la elige) y el tope diario `config.<red>.max_por_dia` cuenta lo creado hoy (UTC) en ese grupo y red, sin las canceladas.
+- Respuesta: 201 si al menos una red se envió, 409 si ninguna; cada red trae su `ok` o `error`. El video debe estar dentro de DEDIKA APP del grupo.
+- Catálogo único: `app/agentes_api.json` (de él salen /docs, docs/API_AGENTES.md y la pestaña Documentación); `python docs/generar_api_agentes.py` regenera el .md. Pruebas: `PruebasPublicacionesAgente` y `PruebasApiAgenteDocs` en tests/test_agentes.py.

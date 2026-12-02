@@ -9,9 +9,9 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from app import agentes, auth, create_app  # noqa: E402
-from app.db import Database  # noqa: E402
-from test_tiktok_publicar import CFG, ORIGEN  # noqa: E402
+from app import agentes, auth, cifrado, create_app, drive, facebook_publicar as fbp, youtube_publicar as ytp  # noqa: E402
+from app.db import Database, ahora  # noqa: E402
+from test_tiktok_publicar import CFG, DriveFalso, ORIGEN  # noqa: E402
 
 
 class PruebasAgentes(unittest.TestCase):
@@ -849,3 +849,139 @@ for _nombre in [n for n in vars(PruebasAgentes) if n.startswith("test_")]:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PruebasPublicacionesAgente(PruebasAgentes):
+    """POST /api/agente/v1/grupos/<id>/publicaciones: publicar YA en Facebook y YouTube con los permisos, las reglas y el tope de la llave.
+    Drive simulado; los publicadores no salen a ninguna red (se simula _lanzar, el que sube el video)."""
+    RUTA = "/api/agente/v1/grupos/%s/publicaciones"
+
+    def setUp(self):
+        super().setUp()
+        self.drive = DriveFalso()
+        for parche in (mock.patch.object(drive, "_http", self.drive), mock.patch.object(fbp, "_lanzar"), mock.patch.object(ytp, "_lanzar")):
+            parche.start()
+            self.addCleanup(parche.stop)
+
+    def agente(self, permisos=("leer", "crear", "publicar_youtube"), facebook=False, yt=True, fb=True, max_dia=2, privacidad="unlisted"):
+        """(cliente, grupo, llave) con Drive y las cuentas conectadas. `facebook=True` le da publicar_facebook (solo admin: se escribe directo en la base)."""
+        c = self.cliente()
+        self.n_agentes = getattr(self, "n_agentes", 0) + 1
+        gid = self.grupo(c, "Grupo %d" % self.n_agentes)                 # un grupo nuevo por llamada (no se repite el nombre)
+        self.db.run("INSERT INTO drive_cuentas (grupo_id, email, refresh_enc, estado, root_id, publicados_id, conectado) "
+                    "VALUES (%s, %s, %s, 'conectado', 'ROOT', 'PUB', %s)", (gid, "a@b.c", cifrado.cifrar(CFG, "rt"), ahora()))
+        if fb:
+            self.db.run("INSERT INTO facebook_cuentas (grupo_id, pagina_id, nombre, token_enc, ultimos4, estado, conectado) "
+                        "VALUES (%s, 'P1', 'Pagina Uno', %s, '1234', 'conectado', %s)", (gid, cifrado.cifrar(CFG, "tok"), ahora()))
+        if yt:
+            self.db.run("INSERT INTO youtube_cuentas (grupo_id, canal_id, titulo, usuario, refresh_enc, estado, conectado, verificado) "
+                        "VALUES (%s, 'UC1', 'Canal Uno', '@uno', %s, 'conectado', %s, %s)", (gid, cifrado.cifrar(CFG, "r"), ahora(), ahora()))
+        r, j = self.crear(c, [gid], permisos=[p for p in permisos if p != "publicar_facebook"],
+                          config={"youtube": {"privacidad": privacidad, "max_por_dia": max_dia}})
+        self.assertEqual(r.status_code, 201, j)
+        if facebook:
+            f = self.db.uno("SELECT permisos, config FROM agentes_llaves WHERE id = %s", (j["agente"]["id"],))
+            perm, conf = agentes.json.loads(f["permisos"]), agentes.json.loads(f["config"])
+            perm.append("publicar_facebook")
+            conf["facebook"] = {"max_por_dia": max_dia}
+            self.db.run("UPDATE agentes_llaves SET permisos = %s, config = %s WHERE id = %s",
+                        (agentes.json.dumps(perm), agentes.json.dumps(conf), j["agente"]["id"]))
+        return c, gid, j["llave"]
+
+    def publicar(self, llave, gid, cuerpo):
+        return self.app.test_client().post(self.RUTA % gid, json=cuerpo, headers={"Authorization": "Bearer " + llave})
+
+    def test_publica_en_youtube_con_la_privacidad_de_la_llave(self):
+        c, gid, llave = self.agente()
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "youtube": {"titulo": "Hola", "descripcion": "d", "tags": ["a", "b"], "privacidad": "public"}})
+        self.assertEqual(r.status_code, 201, r.get_json())
+        j = r.get_json()
+        self.assertEqual(j["archivo"], "video 1.mp4")
+        self.assertTrue(j["resultado"]["youtube"]["ok"])
+        fila = self.db.uno("SELECT * FROM youtube_posts WHERE grupo_id = %s", (gid,))
+        self.assertEqual((fila["titulo"], fila["privacidad"], fila["archivo_id"]), ("Hola", "unlisted", "V1"))    # manda la regla de la persona, no el agente
+        ytp._lanzar.assert_called_once()
+        fbp._lanzar.assert_not_called()
+
+    def test_publica_en_las_dos_redes(self):
+        c, gid, llave = self.agente(facebook=True)
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "youtube": {"titulo": "T"}, "facebook": {"descripcion": "texto"}})
+        self.assertEqual(r.status_code, 201, r.get_json())
+        res = r.get_json()["resultado"]
+        self.assertTrue(res["youtube"]["ok"] and res["facebook"]["ok"])
+        self.assertEqual(self.db.uno("SELECT descripcion FROM facebook_posts WHERE grupo_id = %s", (gid,))["descripcion"], "texto")
+        fbp._lanzar.assert_called_once()
+        ytp._lanzar.assert_called_once()
+
+    def test_sin_el_permiso_crear_o_el_de_la_red_da_403(self):
+        c, gid, llave = self.agente(permisos=("leer", "publicar_youtube"))
+        self.assertEqual(self.publicar(llave, gid, {"archivo_id": "V1", "youtube": {}}).status_code, 403)
+        c, gid, llave = self.agente(permisos=("leer", "crear", "publicar_youtube"))
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "facebook": {"descripcion": "x"}})     # tiene crear, pero no publicar_facebook
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("publicar_facebook", r.get_json()["error"])
+        c, gid, llave = self.agente(permisos=("leer", "crear", "publicar_youtube"))
+        self.assertEqual(self.publicar("dk_ag_inventada", gid, {"archivo_id": "V1", "youtube": {}}).status_code, 401)
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM youtube_posts")["n"], 0)
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM facebook_posts")["n"], 0)
+        ytp._lanzar.assert_not_called()
+
+    def test_grupo_que_no_es_de_la_llave_da_403(self):
+        c, gid, llave = self.agente()
+        otro = self.grupo(c, "Otro")
+        self.assertEqual(self.publicar(llave, otro, {"archivo_id": "V1", "youtube": {}}).status_code, 403)
+
+    def test_validaciones_del_cuerpo(self):
+        c, gid, llave = self.agente()
+        for cuerpo in ({}, {"archivo_id": "V1"}, {"youtube": {"titulo": "T"}},
+                       {"archivo_id": "V1", "youtube": {"titulo": "T"}, "cuando": "2030-01-01T10:00"},     # programar llega despues
+                       {"archivo_id": "V1", "tiktok": {"descripcion": "x"}}):
+            self.assertEqual(self.publicar(llave, gid, cuerpo).status_code, 400, cuerpo)
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM youtube_posts")["n"], 0)
+
+    def test_el_video_debe_estar_en_el_drive_del_grupo(self):
+        c, gid, llave = self.agente()
+        r = self.publicar(llave, gid, {"archivo_id": "AJENO", "youtube": {"titulo": "T"}})      # fuera de DEDIKA APP
+        self.assertGreaterEqual(r.status_code, 400)
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM youtube_posts")["n"], 0)
+        c, gid, llave = self.agente()
+        self.db.run("DELETE FROM drive_cuentas WHERE grupo_id = %s", (gid,))
+        self.assertEqual(self.publicar(llave, gid, {"archivo_id": "V1", "youtube": {"titulo": "T"}}).status_code, 409)
+
+    def test_tope_diario_de_la_llave(self):
+        c, gid, llave = self.agente(max_dia=1)
+        self.assertEqual(self.publicar(llave, gid, {"archivo_id": "V1", "youtube": {"titulo": "Uno"}}).status_code, 201)
+        r = self.publicar(llave, gid, {"archivo_id": "V2", "youtube": {"titulo": "Dos"}})
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("Tope diario", r.get_json()["resultado"]["youtube"]["error"])
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM youtube_posts")["n"], 1)
+        self.db.run("UPDATE youtube_posts SET estado = 'cancelado'")        # una cancelada ya no ocupa el tope
+        self.assertEqual(self.publicar(llave, gid, {"archivo_id": "V2", "youtube": {"titulo": "Dos"}}).status_code, 201)
+
+    def test_una_red_falla_y_la_otra_sigue(self):
+        c, gid, llave = self.agente(facebook=True, yt=False)            # el grupo no tiene YouTube conectado
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "youtube": {"titulo": "T"}, "facebook": {"descripcion": "x"}})
+        self.assertEqual(r.status_code, 201)
+        res = r.get_json()["resultado"]
+        self.assertFalse(res["youtube"]["ok"])
+        self.assertTrue(res["facebook"]["ok"])
+        c, gid, llave = self.agente(yt=False)
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "youtube": {"titulo": "T"}})             # ninguna sale: 409
+        self.assertEqual(r.status_code, 409)
+        self.assertFalse(r.get_json()["resultado"]["youtube"]["ok"])
+
+    def test_el_manifiesto_ya_lo_anuncia_y_el_registro_lo_anota(self):
+        c, gid, llave = self.agente()
+        j = self.llamar(llave).get_json()
+        crear = [p for p in j["puede_hacer"] if p["id"] == "crear"][0]
+        self.assertTrue(crear["disponible"])
+        self.assertEqual(crear["acciones"][0]["ruta"], agentes.PUBLICACIONES_RUTA)
+        self.assertEqual(crear["limites"]["redes"], ["youtube"])
+        self.assertEqual(crear["limites"]["max_por_dia"], {"youtube": 2})
+        self.assertEqual(crear["limites"]["privacidad_youtube"], "unlisted")
+        self.assertIn("archivo_id", crear["forma"])
+        yt = [p for p in j["puede_hacer"] if p["id"] == "publicar_youtube"][0]
+        self.assertTrue(yt["disponible"])
+        self.publicar(llave, gid, {"archivo_id": "V1", "youtube": {"titulo": "T"}})
+        a = self.db.uno("SELECT * FROM agentes_actividad WHERE accion LIKE 'POST %publicaciones'")
+        self.assertEqual(a["resultado"], "ok")

@@ -42,14 +42,14 @@ MAX_USOS_MINUTO = 120         # llamadas por llave y por minuto
 # disponible=False: la llave ya puede llevar el permiso, pero la accion todavia no existe en la API (la pantalla lo avisa).
 PERMISOS = {
     "leer": {"texto": "Ver sus grupos y las publicaciones programadas", "disponible": True},
-    "crear": {"texto": "Crear publicaciones", "disponible": False},
+    "crear": {"texto": "Crear publicaciones", "disponible": True},
     "programar": {"texto": "Programar publicaciones", "disponible": False},
     "mover": {"texto": "Mover publicaciones de fecha", "disponible": False},
     "estadisticas": {"texto": "Ver estadisticas", "disponible": False},
     "flujos": {"texto": "Crear, pausar y borrar flujos (lo que hace cada dia)", "disponible": True},
     "publicar_tiktok": {"texto": "Publicar en TikTok", "disponible": False},
-    "publicar_youtube": {"texto": "Publicar en YouTube", "disponible": False},
-    "publicar_facebook": {"texto": "Publicar en Facebook (modo desarrollador)", "disponible": False},
+    "publicar_youtube": {"texto": "Publicar en YouTube", "disponible": True},
+    "publicar_facebook": {"texto": "Publicar en Facebook (modo desarrollador)", "disponible": True},
 }
 SOLO_ADMIN = {"publicar_facebook"}   # la app no esta verificada para paginas ajenas: solo con el token de paginas propias
 
@@ -490,6 +490,7 @@ def _que_puede_hacer(llave):
     Es su guia (su 'skill' de arranque): lo que no aparezca aqui no esta permitido."""
     acciones = {
         "leer": [{"metodo": "GET", "ruta": PUBLICACIONES_RUTA, "para": "Ver las ultimas publicaciones de un grupo suyo."}],
+        "crear": [{"metodo": "POST", "ruta": PUBLICACIONES_RUTA, "para": "Publicar YA un video de Drive del grupo en las redes que tu llave puede publicar (Facebook y YouTube)."}],
         "flujos": [
             {"metodo": "GET", "ruta": FLUJOS_RUTA, "para": "Ver sus flujos y cuantos mas puede crear."},
             {"metodo": "POST", "ruta": FLUJOS_RUTA, "para": "Crear un flujo (solo si su plan todavia lo permite)."},
@@ -506,6 +507,19 @@ def _que_puede_hacer(llave):
         item = {"id": p, "texto": PERMISOS[p]["texto"], "disponible": PERMISOS[p]["disponible"], "acciones": acciones.get(p, [])}
         if not PERMISOS[p]["disponible"]:
             item["nota"] = "Todavia no existe en la API: no intentes usarlo."
+        if p in REDES_PUBLICAR.values() and PERMISOS[p]["disponible"]:
+            item["nota"] = "Se usa con la accion de crear publicacion: sin este permiso no puedes publicar en esa red."
+        if p == "crear":
+            redes = [r for r in _redes_del_agente(llave) if r in ("facebook", "youtube")]
+            item["limites"] = {"redes": redes, "max_por_dia": {r: llave["config"].get(r, {}).get("max_por_dia") for r in redes},
+                               "privacidad_youtube": llave["config"].get("youtube", {}).get("privacidad")}
+            item["forma"] = {
+                "archivo_id": "Id del video dentro de DEDIKA APP en el Drive del grupo (obligatorio).",
+                "facebook": "Opcional: {descripcion}. Solo si tu llave puede publicar en Facebook.",
+                "youtube": "Opcional: {titulo, descripcion, tags}. La privacidad la fija la persona, no tu agente.",
+                "nota": "Manda al menos una red. Sale ya: programar con `cuando` y TikTok llegan despues.",
+            }
+            item["nota"] = "Una red que falla no frena a la otra. Respeta el tope diario por red que fijo la persona."
         if p == "flujos":
             redes = _redes_del_agente(llave)
             op = _opciones_estilo()
@@ -803,6 +817,62 @@ def publicaciones(grupo_id):
                            "programada_para": f["programada_para"], "estado": f["estado"], "mensaje": f["mensaje"]})
     salida.sort(key=lambda x: x["programada_para"] or "", reverse=True)
     return jsonify({"publicaciones": salida[:30]})
+
+
+def _publicadas_hoy(red, grupo_id):
+    """Cuantas publicaciones de esa red se han creado hoy (UTC) en el grupo, sin contar las canceladas: cuenta para el tope diario de la llave."""
+    tabla = "facebook_posts" if red == "facebook" else "youtube_posts"
+    inicio = datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00Z")
+    return _db().uno("SELECT COUNT(*) AS n FROM %s WHERE grupo_id = %%s AND creada >= %%s AND estado <> 'cancelado'" % tabla, (grupo_id, inicio))["n"]
+
+
+@bp.post("/api/agente/v1/grupos/<grupo_id>/publicaciones")
+@agente_requerido("crear")
+def publicaciones_crear(grupo_id):
+    """Publica YA un video de Drive del grupo en Facebook y/o YouTube. Cuerpo: {archivo_id, facebook?: {descripcion}, youtube?: {titulo, descripcion, tags}}.
+    Cada red pide su permiso publicar_<red>; la privacidad de YouTube y el tope diario son los que fijo la persona en la llave.
+    Una red que falla no frena a la otra. Programar con `cuando` y TikTok llegan despues."""
+    from . import drive, facebook_publicar as fbp, youtube_publicar as ytp   # import perezoso: esos modulos no deben cargar este
+    llave, app, db = g.agente, current_app._get_current_object(), _db()
+    j = request.get_json(silent=True) or {}
+    archivo_id = str(j.get("archivo_id") or "").strip()
+    if not archivo_id:
+        return _error("Falta archivo_id: el id del video dentro de DEDIKA APP en el Drive del grupo.", 400)
+    if j.get("cuando"):
+        return _error("Programar con `cuando` todavia no existe: por ahora las publicaciones salen ya.", 400)
+    if j.get("tiktok") is not None:
+        return _error("Publicar en TikTok todavia no existe en la API de agentes.", 400)
+    pedidas = [r for r in ("facebook", "youtube") if isinstance(j.get(r), dict)]
+    if not pedidas:
+        return _error("Elige al menos una red: facebook o youtube.", 400)
+    for red in pedidas:
+        if REDES_PUBLICAR[red] not in llave["permisos"] or red not in llave["config"]:
+            return _error("Esta llave no puede publicar en %s (le falta el permiso %s)." % (NOMBRES_RED[red], REDES_PUBLICAR[red]), 403)
+    c = db.uno("SELECT * FROM drive_cuentas WHERE grupo_id = %s", (grupo_id,))
+    if not c:
+        return _error("Este grupo todavia no tiene Drive conectado.", 409)
+    try:
+        cadena = drive._cadena(c, archivo_id)      # falla si el archivo no esta dentro de DEDIKA APP de este grupo
+    except drive.DriveError as e:
+        return _error(e.mensaje, e.estado, reautorizar=bool(e.reautorizar))
+    archivo = (cadena[-1].get("nombre") if cadena else "") or "video"
+    resultado = {}
+    for red in pedidas:
+        datos, reglas = j[red], llave["config"][red]
+        if _publicadas_hoy(red, grupo_id) >= reglas["max_por_dia"]:
+            resultado[red] = {"ok": False, "error": "Tope diario de %s alcanzado (%d por dia, lo fijo la persona)." % (NOMBRES_RED[red], reglas["max_por_dia"])}
+            continue
+        if red == "facebook":
+            pid, error = fbp.programar(app, grupo_id, archivo_id, archivo, str(datos.get("descripcion") or ""))
+        else:
+            tags = datos.get("tags") or []
+            if isinstance(tags, str):
+                tags = tags.replace("\n", ",").split(",")
+            pid, error = ytp.programar(app, grupo_id, archivo_id, archivo, str(datos.get("titulo") or ""), str(datos.get("descripcion") or ""),
+                                       tags, reglas.get("privacidad"))
+        resultado[red] = {"ok": False, "error": error} if error else {"ok": True, "id": pid, "mensaje": "Enviando ahora. Revisalo con GET .../publicaciones."}
+    algo = any(r["ok"] for r in resultado.values())
+    return make_response(jsonify({"archivo": archivo, "resultado": resultado}), 201 if algo else 409)
 
 
 @bp.route("/api/agente/v1/<path:resto>", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])

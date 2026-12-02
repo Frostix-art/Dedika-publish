@@ -20,7 +20,7 @@ def generar():
     o += ["", "## Resumen de rutas", "", "| Método | Ruta | Permiso | Para qué |", "|---|---|---|---|"]
     for e in c["endpoints"]:
         o.append("| %s | `%s` | %s | %s |" % (e["metodo"], e["ruta"], ("`%s`" % e["permiso"]) if e["permiso"] else ("—" if e["llave"] else "sin llave"), e["titulo"]))
-    grupos = [("Conexión", ["indice", "ping", "docs", "yo"]), ("Lectura", ["publicaciones"]),
+    grupos = [("Conexión", ["indice", "ping", "docs", "yo"]), ("Publicaciones", ["publicaciones", "publicaciones_crear"]),
               ("Flujos", ["flujos_listar", "flujos_crear", "flujos_cambiar", "flujos_pausar", "flujos_activar", "flujos_borrar"])]
     for titulo, ids in grupos:
         o += ["", "## " + titulo]

@@ -40,6 +40,7 @@ Authorization: Bearer dk_ag_XXXXXXXX
 | GET | `/api/agente/v1/docs` | — | Esta documentación en JSON |
 | GET | `/api/agente/v1/yo` | — | Quién soy y qué puedo hacer |
 | GET | `/api/agente/v1/grupos/{grupo_id}/publicaciones` | `leer` | Ver publicaciones de un grupo |
+| POST | `/api/agente/v1/grupos/{grupo_id}/publicaciones` | `crear` | Crear una publicación (sale ya) |
 | GET | `/api/agente/v1/flujos` | `flujos` | Ver mis flujos |
 | POST | `/api/agente/v1/flujos` | `flujos` | Crear un flujo |
 | PATCH | `/api/agente/v1/flujos/{flujo_id}` | `flujos` | Cambiar un flujo |
@@ -99,7 +100,7 @@ Responde:
 
 - Si un permiso trae disponible: false, la llave lo puede tener pero la acción aún no existe en la API.
 
-## Lectura
+## Publicaciones
 
 ### GET `/api/agente/v1/grupos/{grupo_id}/publicaciones`
 
@@ -114,6 +115,37 @@ Responde:
 ```
 
 - El grupo debe estar entre los grupos de la llave; si no, 403.
+
+### POST `/api/agente/v1/grupos/{grupo_id}/publicaciones`
+
+**Crear una publicación (sale ya).** Publica YA un video del Drive del grupo en Facebook y/o YouTube. Cada red pide además su permiso (publicar_facebook, publicar_youtube) y se rige por las reglas y el tope diario que fijó la persona en la llave.
+
+- Llave: sí · Permiso: `crear`
+
+Cuerpo (JSON):
+
+- `archivo_id`: Id del video dentro de DEDIKA APP en el Drive del grupo. (obligatorio)
+- `facebook`: {descripcion}. Opcional: solo si la llave puede publicar en Facebook.
+- `youtube`: {titulo, descripcion, tags}. Opcional: solo si la llave puede publicar en YouTube. La privacidad no se elige aquí: la fijó la persona.
+
+Ejemplo:
+
+```json
+{"archivo_id": "1AbC...", "youtube": {"titulo": "Mi video", "descripcion": "Texto", "tags": ["dedika"]}, "facebook": {"descripcion": "Texto"}}
+```
+
+Responde:
+
+```
+{"archivo": "video.mp4", "resultado": {"youtube": {"ok": true, "id": "...", "mensaje": "Enviando ahora..."}, "facebook": {"ok": false, "error": "..."}}}
+```
+
+- Manda al menos una red. Una red que falla no frena a la otra: cada una trae su propio ok o error.
+- 201 si al menos una red se envió; 409 si ninguna se pudo enviar. 403 si la llave no puede publicar en una red pedida.
+- El tope diario por red (max_por_dia) lo fijó la persona; al llegar a él, esa red responde con error hasta el día siguiente (UTC).
+- Programar con `cuando` y publicar en TikTok todavía no existen: mandarlos da 400.
+- El video pasa solo a YA PUBLICADOS cuando ya salió en todas las redes de video que usa el grupo; mientras falte alguna, se queda en DEDIKA APP.
+- Revisa el estado de lo enviado con GET /api/agente/v1/grupos/{grupo_id}/publicaciones.
 
 ## Flujos
 
@@ -234,11 +266,8 @@ Todos los errores son JSON: {"error": "texto en español"}.
 
 El permiso ya se puede dar a una llave, pero estas acciones todavía no existen en la API:
 
-- `crear`: Crear publicaciones
 - `programar`: Programar publicaciones
 - `mover`: Mover publicaciones de fecha
 - `estadisticas`: Ver estadísticas
-- `publicar_youtube`: Publicar en YouTube
 - `publicar_tiktok`: Publicar en TikTok (con las reglas de Direct Post: privacidad sin valor preseleccionado, comentarios/dúo/stitch activados por la persona y aviso de consentimiento)
-- `publicar_facebook`: Publicar en Facebook (solo modo desarrollador, con el token de páginas propias)
 - `flujos (ejecución)`: Ejecutar los flujos solos cada día
