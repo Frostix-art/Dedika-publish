@@ -139,6 +139,17 @@ export const recordatoriosReal = {
   quitar: (id) => pedir(`/api/recordatorios/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 }
 export const calendarioReal = (desde, hasta) => pedir(`/api/calendario?desde=${encodeURIComponent(desde)}&hasta=${encodeURIComponent(hasta)}`)
+
+// Pantalla Publicar: publicar o programar un video de Drive en Facebook y YouTube; TikTok va por su ruta oficial (Direct Post).
+export const publicarReal = {
+  redes: (grupoId) => pedir(`/api/publicar/grupos/${g(grupoId)}/redes`),
+  // cuerpo: { cuando?: ISO con zona, facebook?: { descripcion }, youtube?: { titulo, descripcion, tags, privacidad } }
+  publicar: (grupoId, archivoId, cuerpo) => pedir(`/api/publicar/grupos/${g(grupoId)}/videos/${g(archivoId)}`, enJson('POST', cuerpo)),
+  estado: (grupoId) => pedir(`/api/publicar/grupos/${g(grupoId)}/estado`).then((j) => j.publicaciones),
+  cancelar: (grupoId, red, id) => pedir(`/api/publicar/grupos/${g(grupoId)}/${g(red)}/${g(id)}`, { method: 'DELETE' }),
+  tiktokCreador: (grupoId) => pedir(`/api/tiktok/cuenta/creador?grupo=${g(grupoId)}`),
+  tiktokPublicar: (grupoId, archivoId, ajustes) => pedir('/api/tiktok/cuenta/subir-drive', enJson('POST', { grupo_id: grupoId, archivo_id: archivoId, ...ajustes })),
+}
 export const estadisticasReal = () => pedir('/api/estadisticas')
 
 

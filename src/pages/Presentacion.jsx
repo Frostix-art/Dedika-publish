@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { idioma } from '../i18n/index.js'
 import { leerSesion } from '../api.js'
-import { RUTA_APP, RUTA_PUBLICADOR } from '../modoPublicador.js'
 import { TEXTOS } from './presentacionTextos.js'
 import logoDedika from '../assets/logo-dedika.png'
 
@@ -9,6 +8,7 @@ import logoDedika from '../assets/logo-dedika.png'
 // de revisión de TikTok / Meta / Google. Se ve sin iniciar sesión; solo consulta si ya hay sesión para cambiar el botón
 // de entrada por «Ir a mis cuentas». Si esa consulta falla, se queda como visitante (nunca bloquea la página).
 // Los textos y las capturas (modo demo, datos inventados) están en presentacionTextos.js y public/capturas.
+const RUTA_APP = '/cuenta' // la app real; la raíz "/" es esta presentación
 const ENLACE = 'underline underline-offset-2 hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black'
 const BOTON = 'flex h-12 w-64 items-center justify-center bg-black text-xs font-semibold text-white transition hover:bg-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black'
 const SECCION = 'border-t border-soft px-6 py-14 sm:px-14 sm:py-20'
@@ -52,7 +52,7 @@ export default function Presentacion() {
   const [usuario, setUsuario] = useState(undefined)
   useEffect(() => { leerSesion().then(setUsuario).catch(() => setUsuario(null)) }, [])
   const dentro = !!usuario
-  // Con o sin sesión, el botón lleva a la app real (/cuenta): ahí está el login de Google. /publicador es solo la demo de TikTok.
+  // Con o sin sesión, el botón lleva a la app real (/cuenta): ahí está el login de Google.
   const destino = RUTA_APP
   const textoEntrada = dentro ? t.irCuentas : t.entrar
   const textoGoogle = dentro ? t.irCuentas : t.google
@@ -89,8 +89,6 @@ export default function Presentacion() {
               <p className="mt-6 text-base font-light leading-relaxed text-[#333]">{t.intro}</p>
               <div className="mt-8 flex flex-col items-center gap-4 lg:items-start">
                 <a href={destino} className={BOTON}>{textoGoogle}</a>
-                <a href={RUTA_PUBLICADOR} className="flex h-12 w-64 items-center justify-center border border-black text-xs font-semibold transition hover:bg-black hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black">{t.demo}</a>
-                <p className="text-xs text-muted">{t.demoNota}</p>
                 {!dentro && <p className="text-xs text-muted">{t.nota}</p>}
               </div>
               <ul className="mt-8 flex flex-wrap justify-center gap-2 lg:justify-start">

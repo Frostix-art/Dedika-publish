@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { CalendarDays, ChartColumn, Clapperboard, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Send, Settings, Sparkles, Sun, Users } from 'lucide-react'
 import { guardarTema } from '../api.js'
 import { aplicarTema, leerTema } from '../tema.js'
-import { calendarioReal, cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, eliminarGrupo, estadisticasReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
+import { calendarioReal, cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, eliminarGrupo, estadisticasReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, publicarReal, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
 import { crearDriveDemo } from '../driveDemo.js'
+import { crearPublicarDemo } from '../publicarDemo.js'
 import { calendarioDemo } from '../calendarioDemo.js'
 import { estadisticasDemo } from '../estadisticasDemo.js'
 import { crearMetaDemo } from '../facebookDemo.js'
@@ -18,9 +19,9 @@ import { subidas } from '../subidas.js'
 import Ajustes from './Ajustes.jsx'
 import Panel from './Panel.jsx'
 import Calendario from './Calendario.jsx'
+import Publicar from './Publicar.jsx'
 import Estadisticas from './Estadisticas.jsx'
 import Drive from './Drive.jsx'
-import Publicar from './Publicar.jsx'
 import FacebookConfig from './FacebookConfig.jsx'
 import Gemini from './Gemini.jsx'
 import GeminiSetup from './GeminiSetup.jsx'
@@ -74,13 +75,10 @@ const GRUPOS_MUESTRA = [
 ]
 const cuentaMuestra = (grupo, estado = 'conectado') => ({ grupo_id: grupo, conectado: true, estado })
 
-// /publicador = la app en solo lectura (candado en App.jsx): ahí aparece Publicar en el menú.
-import { ES_PUBLICADOR as EN_PUBLICADOR } from '../modoPublicador.js'
-
 // Al recargar la página la app se queda en la vista donde estabas (por pestaña). Solo se restauran las vistas que se pueden
 // abrir sin contexto previo; facebook/youtube/tiktok/crear dependen de un grupo elegido y vuelven a Inicio.
 const CLAVE_VISTA = `dk_vista:${window.location.pathname}`
-const VISTAS_RESTAURABLES = ['home', 'grupos', 'calendario', 'estadisticas', 'drive', 'gemini', 'ajustes', 'muse', ...(EN_PUBLICADOR ? ['publicar'] : [])]
+const VISTAS_RESTAURABLES = ['home', 'grupos', 'publicar', 'calendario', 'estadisticas', 'drive', 'gemini', 'ajustes', 'muse']
 function leerVistaGuardada() {
   try {
     const v = window.sessionStorage.getItem(CLAVE_VISTA)
@@ -172,6 +170,7 @@ export default function Inicio({ usuario, onSalir }) {
   const [ytListo, setYtListo] = useState(!!usuario.demo)
   // TikTok (opcional por grupo): API key de BulkPublish de cada cuenta, guardada cifrada. La foto de perfil la pone la persona.
   const ttApi = useMemo(() => (usuario.demo ? crearTiktokDemo() : tiktokReal), [usuario.demo])
+  const publicarApi = useMemo(() => (usuario.demo ? crearPublicarDemo() : publicarReal), [usuario.demo])
   // En el demo TikTok arranca desconectado: se conecta con el login oficial (Sandbox) desde Publicar.
   const [cuentasTt, setCuentasTt] = useState([])
   const [ttListo, setTtListo] = useState(!!usuario.demo)
@@ -213,7 +212,7 @@ export default function Inicio({ usuario, onSalir }) {
   useEffect(() => {
     if (usuario.demo) return // el modo demo no tiene servidor: los grupos viven solo en memoria
     listarGrupos().then(setGrupos).catch(() => setErrorCarga(true)).finally(() => setCargando(false))
-    leerAjustes().then((a) => { setGemini(a.gemini); if (a.elevenlabs) setVoz(a.elevenlabs); if (a.tema && !EN_PUBLICADOR) setTema(aplicarTema(a.tema)) }).catch(() => {}).finally(() => setAjustesListos(true))
+    leerAjustes().then((a) => { setGemini(a.gemini); if (a.elevenlabs) setVoz(a.elevenlabs); if (a.tema) setTema(aplicarTema(a.tema)) }).catch(() => {}).finally(() => setAjustesListos(true))
   }, [usuario.demo])
 
   async function salir() {
@@ -342,14 +341,12 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
           <button type="button" onClick={() => setVista('grupos')} aria-current={enGrupos ? 'page' : undefined} className={itemMenu(enGrupos)}>
             <Users size={20} strokeWidth={1.8} aria-hidden="true" /><span>Mis grupos</span>
           </button>
+          <button type="button" onClick={() => setVista('publicar')} aria-current={vista === 'publicar' ? 'page' : undefined} className={itemMenu(vista === 'publicar')}>
+            <Send size={20} strokeWidth={1.8} aria-hidden="true" /><span>Publicar</span>
+          </button>
           <button type="button" onClick={() => setVista('calendario')} aria-current={vista === 'calendario' ? 'page' : undefined} className={itemMenu(vista === 'calendario')}>
             <CalendarDays size={20} strokeWidth={1.8} aria-hidden="true" /><span>Calendario</span>
           </button>
-          {EN_PUBLICADOR && (
-            <button type="button" onClick={() => setVista('publicar')} aria-current={vista === 'publicar' ? 'page' : undefined} className={itemMenu(vista === 'publicar')}>
-              <Send size={20} strokeWidth={1.8} aria-hidden="true" /><span>Publicar</span>
-            </button>
-          )}
           <button type="button" onClick={() => setVista('estadisticas')} aria-current={vista === 'estadisticas' ? 'page' : undefined} className={itemMenu(vista === 'estadisticas')}>
             <ChartColumn size={20} strokeWidth={1.8} aria-hidden="true" /><span>Estadísticas</span>
           </button>
@@ -372,7 +369,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             <Settings size={20} strokeWidth={1.8} aria-hidden="true" /><span>Configuración</span>
           </button>
         </nav>
-        <div className={`hidden border-t border-edge p-4 lg:block ${EN_PUBLICADOR ? 'lg:pb-16' : ''}`}>
+        <div className="hidden border-t border-edge p-4 lg:block">
           <div className="flex items-center gap-3 px-2 py-2">
             <Avatar usuario={usuario} size={40} />
             <div className="min-w-0 flex-1">
@@ -431,13 +428,13 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
                 cuentas={{ facebook: cuentasFb, instagram: cuentasIg, youtube: cuentasYt, tiktok: cuentasTt }}
                 onIr={(id) => { if (id === 'drive') setDriveAbrir(null); setVista(id) }} />
             ) : <Home grupos={grupos} cargando={cargando} onNuevo={() => setVista('crear')} onVer={() => setVista('grupos')} />)}
+            {vista === 'publicar' && (
+              <Publicar grupos={grupos} cargando={cargando} driveApi={driveApi} api={publicarApi} fotoPagina={fotoPagina}
+                onNuevoGrupo={() => setVista('crear')} onDrive={irADrive} />
+            )}
             {vista === 'calendario' && (
               <Calendario grupos={grupos} cargando={cargando} leer={leerCalendario} fotoPagina={fotoPagina}
                 onNueva={() => setVista('gemini')} onNuevoGrupo={() => setVista('crear')} />
-            )}
-            {vista === 'publicar' && EN_PUBLICADOR && (
-              <Publicar grupos={grupos} cargando={cargando} driveApi={driveApi} onCuentasDrive={setCuentasDrive} demo={!!usuario.demo}
-                conectada={(gid, red) => (red === 'facebook' ? facebookConectado(gid) : red === 'youtube' ? youtubeConectado(gid) : false)} />
             )}
             {vista === 'estadisticas' && (
               <Estadisticas grupos={grupos} cargando={cargando} leer={leerEstadisticas} fotoPagina={fotoPagina} onNuevoGrupo={() => setVista('crear')} />

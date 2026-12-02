@@ -37,9 +37,8 @@ COOKIE_OAUTH = "dk_oauth"
 COOKIE_DEMO = "dk_demo"
 DEMO_HORAS = 8
 PUBLICAS = {"/api/config", "/api/auth/me", "/api/auth/logout", "/api/auth/google/start", CALLBACK, "/api/auth/demo",
-            # TikTok oficial (Sandbox) de /publicador: esa pagina no tiene login; ver app/tiktok_oficial.py
-            "/api/tiktok/oauth/iniciar", "/api/tiktok/oauth/callback", "/api/tiktok/oauth/estado",
-            "/api/tiktok/oauth/subir", "/api/tiktok/oauth/desconectar", "/api/tiktok/oauth/creador"}
+            # Regreso de TikTok (Redirect URI del portal): el navegador llega desde TikTok; el propio callback comprueba el usuario.
+            "/api/tiktok/oauth/callback"}
 
 
 def _cfg():
@@ -179,14 +178,6 @@ def _guardia():
         origen = request.headers.get("Origin")
         if not origen or urlparse(origen).netloc != request.host:
             return jsonify({"error": "Origen no permitido."}), 403
-    # /publicador es una demo con tus datos reales: desde esa pagina solo se lee. Escrituras (y los /conectar, que son
-    # navegaciones GET que guardan una cuenta) se rechazan aqui tambien, no solo en el navegador.
-    ref = urlparse(request.headers.get("Referer") or "")
-    # Normalmente el publicador vive en /publicador; con RAIZ_ES_PUBLICADOR (temporal) vive en "/" y el candado sigue esa pagina.
-    desde_publicador = ref.path == "/" if config.ruta_publicador(_cfg()) == "/" else ref.path.startswith("/publicador")
-    if (ref.netloc == request.host and desde_publicador and not ruta.startswith("/api/tiktok/oauth/")
-            and (request.method not in ("GET", "HEAD", "OPTIONS") or "/conectar" in ruta)):
-        return jsonify({"error": "Modo demo: esta pagina no guarda nada."}), 403
     if ruta in PUBLICAS:
         return None
     if not current_user():
@@ -252,14 +243,9 @@ def _usuario_para(info, email):
     return db.uno("SELECT * FROM usuarios WHERE id = %s", (u["id"],)), None
 
 
-def _desde_publicador():
-    return request.cookies.get(COOKIE_OAUTH, "").endswith(".p")
-
-
 def _base():
-    """A donde regresar tras Google: solo '/' o '/publicador' (lista cerrada; nunca una URL que mande el cliente)."""
-    cfg = _cfg()
-    return config.ruta_publicador(cfg) if _desde_publicador() else config.ruta_principal(cfg)
+    """A donde regresar tras Google: siempre la app principal (nunca una URL que mande el cliente)."""
+    return config.ruta_principal(_cfg())
 
 
 def _volver(codigo, correo=None):
@@ -283,8 +269,6 @@ def google_start():
     if not config.google_listo(cfg):
         return redirect(config.ruta_principal(cfg) + "?error=google_no_configurado")
     nonce = secrets.token_urlsafe(16)
-    if request.args.get("volver") in ("/publicador", "publicador"):
-        nonce += ".p"  # solo este valor de la lista cerrada; el callback regresa a la pagina del publicador
     url = AUTH_URL + "?" + urlencode({
         "client_id": cfg["GOOGLE_CLIENT_ID"], "redirect_uri": redirect_uri(), "response_type": "code",
         "scope": "openid email profile", "state": _firmador().dumps(nonce), "prompt": "select_account"})
@@ -314,7 +298,7 @@ def google_callback():
     usuario, motivo = _usuario_para(info, email)
     if motivo:
         return _volver(motivo, email if motivo == "sin_acceso" else None)
-    resp = redirect(_base() + "?entrado=1" if _desde_publicador() else _base())
+    resp = redirect(_base())
     resp.set_cookie(COOKIE_SESION, _crear_sesion(usuario["id"]), max_age=_cfg()["SESION_DIAS"] * 86400, httponly=True,
                     secure=request.is_secure, samesite="Lax", path="/")
     resp.delete_cookie(COOKIE_OAUTH, path="/api/auth")

@@ -66,21 +66,21 @@ class PruebasAuth(unittest.TestCase):
              mock.patch.object(auth, "_verificar_id_token", return_value=datos):
             return c.get("/api/auth/google/callback", query_string={"code": "abc", "state": state, **extra_callback})
 
-    def test_login_desde_publicador_regresa_a_publicador(self):
+    def test_login_siempre_regresa_a_la_app_aunque_pidan_otra_ruta(self):
         c = self.crear()
-        r = self._viaje(c, "/publicador", info("s1", "ana@gmail.com"))
-        self.assertEqual(r.headers["Location"], "/publicador?entrado=1")
+        r = self._viaje(c, "/publicador", info("s1", "ana@gmail.com"))      # la demo ya no existe: ese valor no cambia nada
+        self.assertEqual(r.headers["Location"], "/cuenta")
         self.assertEqual(c.get("/api/auth/me").get_json()["usuario"]["email"], "ana@gmail.com")
 
-    def test_el_destino_solo_puede_ser_publicador(self):
-        c = self.crear()
+    def test_el_destino_nunca_lo_manda_el_cliente(self):
+        self.crear()
         for malo in ("https://malo.example/", "//malo.example", "/otra-ruta", "/publicador/../x"):
             self.assertEqual(self._viaje(self.crear_misma_db(), malo, info("s9", "x@gmail.com")).headers["Location"], "/cuenta")
 
-    def test_error_desde_publicador_regresa_a_publicador(self):
+    def test_error_regresa_a_la_app(self):
         c = self.crear(REGISTRO_ABIERTO=False, ADMIN_EMAILS={"jefe@gmail.com"})
         r = self._viaje(c, "/publicador", info("s2", "otro@gmail.com"))
-        self.assertTrue(r.headers["Location"].startswith("/publicador?error=sin_acceso"))
+        self.assertTrue(r.headers["Location"].startswith("/cuenta?error=sin_acceso"))
 
     def test_registro_abierto_crea_miembros_nuevos(self):
         c = self.crear(REGISTRO_ABIERTO=True, ADMIN_EMAILS={"jefe@gmail.com"})

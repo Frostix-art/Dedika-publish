@@ -1,10 +1,10 @@
 """Dedika Web: aplicacion Flask (API) que ademas sirve la pagina compilada (static_dist)."""
 from pathlib import Path
 
-from flask import Flask, Response, jsonify, send_from_directory
+from flask import Flask, jsonify, redirect, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import acceso, ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, grupos, instagram, legal, muse_publish, planes, publicados, recordatorios, tiktok, tiktok_oficial, tiktok_publicar, voz, youtube, youtube_publicar
+from . import acceso, ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, grupos, instagram, legal, muse_publish, planes, publicados, publicar, recordatorios, tiktok, tiktok_oficial, tiktok_publicar, voz, youtube, youtube_publicar
 from .db import Database
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -41,6 +41,7 @@ def create_app(extra=None, db=None):
     app.register_blueprint(tiktok_oficial.bp)
     app.register_blueprint(tiktok_publicar.bp)
     app.register_blueprint(publicados.bp)
+    app.register_blueprint(publicar.bp)
     app.register_blueprint(planes.bp)
     app.register_blueprint(calendario.bp)
     app.register_blueprint(estadisticas.bp)
@@ -85,13 +86,9 @@ def create_app(extra=None, db=None):
             if ruta.startswith("assets/"):
                 resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
             return resp
-        if app.config["DK"].get("RAIZ_ES_PUBLICADOR"):
-            # TEMPORAL: avisa a la pagina que "/" es el publicador y "/publicador" la app principal (una etiqueta meta: la CSP
-            # no deja scripts en linea). La pagina decide su modo con eso; el servidor aplica el candado con la misma regla.
-            html = (DIST / "index.html").read_text(encoding="utf-8").replace("</head>", '<meta name="dk-raiz" content="publicador"></head>', 1)
-            resp = Response(html, mimetype="text/html")
-        else:
-            resp = send_from_directory(DIST, "index.html")  # rutas de la pagina (React Router)
+        if ruta == "publicador" or ruta.startswith("publicador/"):
+            return redirect("/", code=301)       # la demo de revision ya no existe: quien la tenia guardada cae en la presentacion
+        resp = send_from_directory(DIST, "index.html")  # rutas de la pagina (React Router)
         resp.headers["Cache-Control"] = "no-cache"
         return resp
 
