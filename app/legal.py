@@ -19,6 +19,15 @@ def verificacion_tiktok(codigo):
         abort(404)
     return send_from_directory(VERIFICACION, nombre, mimetype="text/plain")
 
+
+@bp.get("/google<codigo>.html")
+def verificacion_google(codigo):
+    """Archivo de propiedad que pide Google Search Console (carpeta app/verificacion). NO borrar: Google lo revisa de vez en cuando."""
+    nombre = f"google{codigo}.html"
+    if not codigo.isalnum() or not (VERIFICACION / nombre).is_file():
+        abort(404)
+    return send_from_directory(VERIFICACION, nombre, mimetype="text/html")
+
 ACTUALIZADO = "26 de octubre de 2026"
 
 ESTILO = ("body{font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;"
