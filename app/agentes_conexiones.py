@@ -69,7 +69,8 @@ def facebook_app_ver():
 @bp.put("/api/agente/v1/facebook/app")
 @agente_requerido("conectar")
 def facebook_app_guardar():
-    """Cuerpo: {app_id, app_secret}. Comprueba el par con Facebook antes de guardarlo."""
+    """Cuerpo: {app_id, app_secret, reemplazar?}. Comprueba el par con Facebook antes de guardarlo.
+    Si ya hay otra app registrada, solo se cambia con reemplazar=true (el agente lo confirma antes con la persona)."""
     llave, db, d = g.agente, _db(), _cuerpo()
     app_id, secreto = str(d.get("app_id") or "").strip(), str(d.get("app_secret") or "").strip()
     if not APP_ID.match(app_id):
@@ -77,8 +78,9 @@ def facebook_app_guardar():
     if not SECRETO.match(secreto):
         return _error("app_secret va completo y sin espacios (la clave secreta de la app).", 400)
     previa = db.uno("SELECT app_id FROM facebook_apps WHERE usuario_id = %s", (llave["usuario_id"],))
-    if previa and previa["app_id"] != app_id:
-        return _error("La persona ya tiene registrada otra app de Meta. Solo ella puede quitarla (Dedika > Agentes > Tu app de Meta).", 409)
+    reemplaza = bool(previa and previa["app_id"] != app_id)
+    if reemplaza and d.get("reemplazar") is not True:
+        return _error("La persona ya tiene registrada otra app de Meta (%s). Para cambiarla, confirma con ella y vuelve a llamar con \"reemplazar\": true." % previa["app_id"], 409)
     estado, j = _graph("/" + app_id, {"fields": "id,name", "access_token": app_id + "|" + secreto})
     if estado is None or estado >= 500 or estado == 429:
         return _error("Facebook no respondio ahora. Intentalo en un momento.", 502)
@@ -88,7 +90,13 @@ def facebook_app_guardar():
     db.run("DELETE FROM facebook_apps WHERE usuario_id = %s", (llave["usuario_id"],))
     db.run("INSERT INTO facebook_apps (usuario_id, app_id, secreto_enc, nombre, creada) VALUES (%s, %s, %s, %s, %s)",
            (llave["usuario_id"], app_id, cifrado.cifrar(_cfg(), secreto), nombre, ahora()))
-    return jsonify({"registrada": True, "app_id": app_id, "nombre": nombre, "datos_para_meta": _datos_para_meta()})
+    out = {"registrada": True, "app_id": app_id, "nombre": nombre, "datos_para_meta": _datos_para_meta()}
+    if reemplaza:
+        # Los tokens de las paginas ya conectadas se sacaron con la app anterior: siguen valiendo mientras esa app exista.
+        n = db.uno("SELECT COUNT(*) AS n FROM facebook_cuentas fc JOIN grupos gr ON gr.id = fc.grupo_id WHERE gr.usuario_id = %s", (llave["usuario_id"],))
+        out.update({"reemplazada": True, "app_anterior": previa["app_id"], "paginas_conectadas": int(n["n"]) if n else 0,
+                    "aviso": "Las paginas ya conectadas siguen con el token de la app anterior; si esa app se borra o se desactiva dejaran de publicar y habra que reconectarlas con la app nueva."})
+    return jsonify(out)
 
 
 def _vencimiento(usuario_id, token):

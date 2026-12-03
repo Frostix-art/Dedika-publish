@@ -78,6 +78,23 @@ class PruebasConectar(PruebasAgentes):
         self.assertEqual(self.registrar(llave, app_id="555555555555").status_code, 409)
         self.assertEqual(self.db.uno("SELECT app_id FROM facebook_apps")["app_id"], APP)
 
+    def test_se_puede_reemplazar_la_app_solo_con_reemplazar_true(self):
+        _, gid, llave = self.preparar()
+        self.assertEqual(self.registrar(llave).status_code, 200)
+        nueva = "555555555555"
+        with mock.patch.object(con, "_graph", return_value=(200, {"id": nueva, "name": "Nueva"})):
+            sin = self.pedir(llave, "PUT", "/facebook/app", json={"app_id": nueva, "app_secret": SECRETO})
+            self.assertEqual(sin.status_code, 409)
+            self.assertEqual(self.db.uno("SELECT app_id FROM facebook_apps")["app_id"], APP)
+            con_flag = self.pedir(llave, "PUT", "/facebook/app", json={"app_id": nueva, "app_secret": SECRETO, "reemplazar": True})
+        self.assertEqual(con_flag.status_code, 200, con_flag.get_json())
+        j = con_flag.get_json()
+        self.assertTrue(j["reemplazada"])
+        self.assertEqual((j["app_anterior"], j["app_id"], j["paginas_conectadas"]), (APP, nueva, 0))
+        self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM facebook_apps")["n"], 1)
+        self.assertEqual(self.db.uno("SELECT app_id FROM facebook_apps")["app_id"], nueva)
+        self.assertNotIn(SECRETO, con_flag.get_data(as_text=True))
+
     def test_el_oauth_usa_la_app_propia_y_al_quitarla_ya_no_hay_oauth(self):
         c, gid, llave = self.preparar()
 

@@ -206,6 +206,7 @@ Cuerpo (JSON):
 
 - `app_id`: Identificador de la app. (obligatorio)
 - `app_secret`: Clave secreta de la app. (obligatorio) Nunca se devuelve.
+- `reemplazar`: true para cambiar una app ya registrada por otra. Confirmalo antes con la persona. (opcional)
 
 Responde:
 
@@ -213,7 +214,7 @@ Responde:
 {"registrada": true, "app_id": "...", "nombre": "...", "datos_para_meta": {...}}
 ```
 
-- 409 si ya hay registrada OTRA app: solo la persona puede quitarla.
+- 409 si ya hay registrada OTRA app y no mandas reemplazar: true. Al reemplazar, la respuesta trae app_anterior, paginas_conectadas y un aviso.
 - La app es de la persona: vale para todos sus grupos.
 
 ### GET `/api/agente/v1/grupos/{grupo_id}/facebook`

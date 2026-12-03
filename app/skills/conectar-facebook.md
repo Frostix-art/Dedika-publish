@@ -8,7 +8,8 @@ Las pantallas de Meta cambian: si algo no coincide, explícale lo que ves y preg
 - La clave secreta de la app y los tokens solo van a la API de Dedika. No los repitas en el chat, no los guardes en notas ni en tu memoria y no los dejes en archivos.
 - Si Meta pide revisión de la app, verificación del negocio, un documento o un pago, **detente** y cuéntaselo.
 - No cambies nada de sus páginas ni de otras apps suyas.
-- No reemplaces una página o una app que ya esté conectada: si la API responde 409, explícaselo y que ella la quite.
+- No reemplaces una página que ya esté conectada: si la API responde 409, explícaselo y que ella la quite.
+- Cambiar la app de Meta registrada solo con su confirmación expresa: dile cuál es la actual y cuál será la nueva, y avisa que las páginas ya conectadas siguen con el token de la app vieja (dejarán de publicar si esa app se borra).
 
 ## Antes de empezar
 1. `GET /api/agente/v1/yo`: necesitas el permiso `conectar` y un grupo que use Facebook.
@@ -33,6 +34,7 @@ Con los valores de `datos_para_meta`:
 ## 3. Registrar la app en Dedika
 1. En Configuración básica, pídele que muestre la clave secreta (Meta le pide su contraseña).
 2. `PUT /api/agente/v1/facebook/app` con `{"app_id": "...", "app_secret": "..."}`.
+3. Si ya hab?a otra app y la API responde 409, confirma con la persona que quiere cambiarla y repite con `"reemplazar": true`. La respuesta trae `paginas_conectadas` y un `aviso`: cu?ntaselo. No borres la app vieja de Meta hasta reconectar esas p?ginas.
 
 Desde aquí el botón «Conectar con Facebook» de sus grupos usa su app.
 
