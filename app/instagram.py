@@ -50,6 +50,22 @@ def _token_de_la_pagina(db, grupo_id):
     return f, token, None
 
 
+def guardar(db, grupo_id, usuario_id, d):
+    """Agrega al grupo el Instagram detectado. Devuelve None si quedo, o por que no se puede (una cuenta, un solo grupo)."""
+    if db.uno("SELECT x.grupo_id FROM instagram_cuentas x JOIN grupos g ON g.id = x.grupo_id "
+              "WHERE x.ig_id = %s AND x.grupo_id <> %s AND g.usuario_id <> %s", (d["id"], grupo_id, usuario_id)):
+        return "Esta cuenta ya está enlazada a otro usuario."
+    if db.uno("SELECT x.grupo_id FROM instagram_cuentas x JOIN grupos g ON g.id = x.grupo_id "
+              "WHERE x.ig_id = %s AND x.grupo_id <> %s", (d["id"], grupo_id)):
+        return "Ese Instagram ya está en otro grupo. Una cuenta de Instagram solo puede estar en un grupo."
+    hora = ahora()
+    db.run("DELETE FROM instagram_cuentas WHERE grupo_id = %s", (grupo_id,))
+    db.run("INSERT INTO instagram_cuentas (grupo_id, ig_id, usuario, estado, conectado, verificado) VALUES (%s, %s, %s, %s, %s, %s)",
+           (grupo_id, d["id"], d["usuario"] or "", ESTADO_BUENO, hora, hora))
+    grupos.poner_instagram(db, grupo_id, True)
+    return None
+
+
 @bp.get("/api/instagram/cuentas")
 def cuentas():
     u = current_user()
@@ -89,18 +105,9 @@ def agregar(grupo_id):
                       "instagram_content_publish, cámbialo en Facebook y vuelve a intentarlo.", 409)
     if d["estado"] != "vinculado":
         return _error("Facebook no pudo responder ahora. Inténtalo de nuevo en un momento.", 502)
-    if db.uno("SELECT x.grupo_id FROM instagram_cuentas x JOIN grupos g ON g.id = x.grupo_id "
-              "WHERE x.ig_id = %s AND x.grupo_id <> %s AND g.usuario_id <> %s", (d["id"], grupo_id, current_user()["id"])):
-        return _error("Esta cuenta ya está enlazada a otro usuario.", 409)
-    otro = db.uno("SELECT x.grupo_id FROM instagram_cuentas x JOIN grupos g ON g.id = x.grupo_id "
-                  "WHERE x.ig_id = %s AND x.grupo_id <> %s", (d["id"], grupo_id))
-    if otro:
-        return _error("Ese Instagram ya está en otro grupo. Una cuenta de Instagram solo puede estar en un grupo.", 409)
-    hora = ahora()
-    db.run("DELETE FROM instagram_cuentas WHERE grupo_id = %s", (grupo_id,))
-    db.run("INSERT INTO instagram_cuentas (grupo_id, ig_id, usuario, estado, conectado, verificado) VALUES (%s, %s, %s, %s, %s, %s)",
-           (grupo_id, d["id"], d["usuario"] or "", ESTADO_BUENO, hora, hora))
-    grupos.poner_instagram(db, grupo_id, True)
+    problema = guardar(db, grupo_id, current_user()["id"], d)
+    if problema:
+        return _error(problema, 409)
     return jsonify({"cuenta": _publica(db.uno("SELECT * FROM instagram_cuentas WHERE grupo_id = %s", (grupo_id,)), grupo_id)})
 
 

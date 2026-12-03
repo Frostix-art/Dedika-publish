@@ -47,11 +47,12 @@ PERMISOS = {
     "mover": {"texto": "Mover publicaciones de fecha", "disponible": True},
     "estadisticas": {"texto": "Ver estadisticas", "disponible": True},
     "flujos": {"texto": "Crear, pausar y borrar flujos (lo que hace cada dia)", "disponible": True},
+    "conectar": {"texto": "Conectar su app de Meta y sus paginas de Facebook", "disponible": True},
     "publicar_tiktok": {"texto": "Publicar en TikTok", "disponible": True},
     "publicar_youtube": {"texto": "Publicar en YouTube", "disponible": True},
     "publicar_facebook": {"texto": "Publicar en Facebook (modo desarrollador)", "disponible": True},
 }
-SOLO_ADMIN = {"publicar_facebook"}   # la app no esta verificada para paginas ajenas: solo con el token de paginas propias
+SOLO_ADMIN = {"publicar_facebook", "conectar"}   # la app no esta verificada para paginas ajenas: solo con el token de paginas propias
 
 # Configuracion por red (la fija la persona en el asistente; el servidor la valida y se la entrega al agente en /yo).
 # Cada red que el agente puede publicar (permiso publicar_<red>) necesita su configuracion.
@@ -493,6 +494,13 @@ def _que_puede_hacer(llave):
         "programar": [{"metodo": "POST", "ruta": PUBLICACIONES_RUTA, "para": "Lo mismo que crear, pero con `cuando` (hora futura): deja el video programado en vez de publicarlo ya."}],
         "mover": [{"metodo": "PATCH", "ruta": PUBLICACIONES_RUTA + "/{red}/{post_id}", "para": "Cambiar la fecha de una publicacion programada (o vencida) de Facebook o YouTube. Cuerpo: {cuando}."}],
         "estadisticas": [{"metodo": "GET", "ruta": "/api/agente/v1/grupos/{grupo_id}/estadisticas", "para": "Ver las estadisticas de un grupo suyo: seguidores, alcance, crecimiento, mejor video y lanzamientos."}],
+        "conectar": [
+            {"metodo": "GET", "ruta": "/api/agente/v1/skills/conectar-facebook", "para": "LEE ESTO PRIMERO: los pasos y reglas para conectar Facebook."},
+            {"metodo": "GET", "ruta": "/api/agente/v1/facebook/app", "para": "Ver si ya registro su app de Meta y los datos que hay que poner en Meta."},
+            {"metodo": "PUT", "ruta": "/api/agente/v1/facebook/app", "para": "Registrar su app de Meta. Cuerpo: {app_id, app_secret}."},
+            {"metodo": "GET", "ruta": "/api/agente/v1/grupos/{grupo_id}/facebook", "para": "Ver que pagina tiene conectada un grupo."},
+            {"metodo": "POST", "ruta": "/api/agente/v1/grupos/{grupo_id}/facebook", "para": "Conectar la pagina. Cuerpo: {pagina_id, token, nombre?, instagram?}."},
+        ],
         "flujos": [
             {"metodo": "GET", "ruta": FLUJOS_RUTA, "para": "Ver sus flujos y cuantos mas puede crear."},
             {"metodo": "POST", "ruta": FLUJOS_RUTA, "para": "Crear un flujo (solo si su plan todavia lo permite)."},
@@ -529,6 +537,8 @@ def _que_puede_hacer(llave):
             item["nota"] = "Necesitas tambien crear y el permiso de cada red. El tope diario (max_por_dia) cuenta por el dia de la hora programada."
         if p == "estadisticas":
             item["nota"] = "Solo lectura de lo que la app ya guardo: las redes se leen una vez al dia, no al llamar. Un valor null es que la red no lo entrego, no un cero."
+        if p == "conectar":
+            item["nota"] = "Antes de empezar lee la skill conectar-facebook. La persona inicia sesion y autoriza; nunca reemplazas una app o pagina ya conectada."
         if p == "mover":
             item["forma"] = {"red": "facebook o youtube (va en la ruta).", "post_id": "Id de la publicacion, de la respuesta al programar o de GET .../publicaciones (va en la ruta).",
                              "cuando": "Hora futura en ISO 8601, a 2 minutos o mas (va en el cuerpo)."}

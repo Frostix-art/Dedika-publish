@@ -258,6 +258,91 @@
       "titulo": "Borrar un flujo",
       "para": "Lo borra para siempre y libera un lugar del cupo.",
       "respuesta": "{\"borrado\": \"FLUJO_ID\", \"cupo\": {...}}"
+    },
+    {
+      "id": "skills_listar",
+      "metodo": "GET",
+      "ruta": "/api/agente/v1/skills",
+      "permiso": null,
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Ver las skills",
+      "para": "Guías paso a paso que el agente puede leer.",
+      "respuesta": "{\"skills\": [{\"id\": \"conectar-facebook\", \"titulo\": \"...\", \"permiso\": \"conectar\", \"puedes_usarla\": true}]}"
+    },
+    {
+      "id": "skills_leer",
+      "metodo": "GET",
+      "ruta": "/api/agente/v1/skills/{skill_id}",
+      "permiso": null,
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Leer una skill",
+      "para": "El texto completo de una skill (Markdown).",
+      "respuesta": "{\"id\": \"conectar-facebook\", \"titulo\": \"...\", \"permiso\": \"conectar\", \"texto\": \"...\"}"
+    },
+    {
+      "id": "facebook_app_ver",
+      "metodo": "GET",
+      "ruta": "/api/agente/v1/facebook/app",
+      "permiso": "conectar",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Ver la app de Meta registrada",
+      "para": "Dice si la persona ya registró su app y qué datos poner en developers.facebook.com.",
+      "respuesta": "{\"registrada\": false, \"app_id\": null, \"nombre\": null, \"datos_para_meta\": {\"dominio\", \"redirect_uri\", \"privacidad_url\", \"terminos_url\", \"borrado_datos_url\", \"permisos\"}}"
+    },
+    {
+      "id": "facebook_app_guardar",
+      "metodo": "PUT",
+      "ruta": "/api/agente/v1/facebook/app",
+      "permiso": "conectar",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Registrar la app de Meta de la persona",
+      "para": "Comprueba el par con Facebook y lo guarda cifrado. Desde entonces «Conectar con Facebook» usa esa app.",
+      "respuesta": "{\"registrada\": true, \"app_id\": \"...\", \"nombre\": \"...\", \"datos_para_meta\": {...}}",
+      "cuerpo": {
+        "app_id": "Identificador de la app. (obligatorio)",
+        "app_secret": "Clave secreta de la app. (obligatorio) Nunca se devuelve."
+      },
+      "notas": [
+        "409 si ya hay registrada OTRA app: solo la persona puede quitarla.",
+        "La app es de la persona: vale para todos sus grupos."
+      ]
+    },
+    {
+      "id": "facebook_pagina_ver",
+      "metodo": "GET",
+      "ruta": "/api/agente/v1/grupos/{grupo_id}/facebook",
+      "permiso": "conectar",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Ver la página conectada de un grupo",
+      "para": "Qué página (e Instagram) tiene el grupo. Nunca devuelve tokens.",
+      "respuesta": "{\"conectado\": true, \"pagina_id\": \"...\", \"nombre\": \"...\", \"estado\": \"conectado\", \"instagram\": null}"
+    },
+    {
+      "id": "facebook_pagina_conectar",
+      "metodo": "POST",
+      "ruta": "/api/agente/v1/grupos/{grupo_id}/facebook",
+      "permiso": "conectar",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Conectar una página a un grupo",
+      "para": "Guarda cifrado el token de la página, con las mismas comprobaciones que la pantalla.",
+      "respuesta": "{\"conectado\": true, \"pagina_id\": \"...\", \"nombre\": \"...\", \"vencimiento\": \"no_vence\", \"instagram\": {\"estado\", \"usuario\", \"agregado\", \"aviso\"}}",
+      "cuerpo": {
+        "pagina_id": "ID de la página. (obligatorio)",
+        "token": "Token de la PÁGINA, sin vencimiento. (obligatorio)",
+        "nombre": "Nombre para mostrar. Opcional.",
+        "instagram": "true para agregar el Instagram vinculado. Opcional."
+      },
+      "notas": [
+        "El grupo debe usar Facebook (409 si no).",
+        "409 si el grupo ya tiene otra página, o si la página ya está en otro grupo o en otro usuario.",
+        "Si el token es de la app registrada, se rechaza cuando vence. Si no, responde vencimiento: sin_comprobar."
+      ]
     }
   ],
   "proximamente": [

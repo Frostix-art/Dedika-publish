@@ -49,6 +49,12 @@ Authorization: Bearer dk_ag_XXXXXXXX
 | POST | `/api/agente/v1/flujos/{flujo_id}/pausar` | `flujos` | Pausar un flujo |
 | POST | `/api/agente/v1/flujos/{flujo_id}/activar` | `flujos` | Activar un flujo |
 | DELETE | `/api/agente/v1/flujos/{flujo_id}` | `flujos` | Borrar un flujo |
+| GET | `/api/agente/v1/skills` | — | Ver las skills |
+| GET | `/api/agente/v1/skills/{skill_id}` | — | Leer una skill |
+| GET | `/api/agente/v1/facebook/app` | `conectar` | Ver la app de Meta registrada |
+| PUT | `/api/agente/v1/facebook/app` | `conectar` | Registrar la app de Meta de la persona |
+| GET | `/api/agente/v1/grupos/{grupo_id}/facebook` | `conectar` | Ver la página conectada de un grupo |
+| POST | `/api/agente/v1/grupos/{grupo_id}/facebook` | `conectar` | Conectar una página a un grupo |
 
 ## Conexión
 
@@ -151,6 +157,99 @@ Responde:
 - TikTok sale por el sistema oficial (Direct Post) de la cuenta de TikTok que la persona conectó en el grupo, con la privacidad, comentarios, dúo y stitch que fijó al crear la llave. Sale directo, sin pedir aprobación por video. Sin TikTok conectado en el grupo: error en esa red. Programar en TikTok todavía no existe: con `cuando` da 400.
 - El video pasa solo a YA PUBLICADOS cuando ya salió en todas las redes de video que usa el grupo; mientras falte alguna, se queda en DEDIKA APP.
 - Revisa el estado de lo enviado con GET /api/agente/v1/grupos/{grupo_id}/publicaciones.
+
+## Conectar cuentas y skills
+
+### GET `/api/agente/v1/skills`
+
+**Ver las skills.** Guías paso a paso que el agente puede leer.
+
+- Llave: sí
+
+Responde:
+
+```
+{"skills": [{"id": "conectar-facebook", "titulo": "...", "permiso": "conectar", "puedes_usarla": true}]}
+```
+
+### GET `/api/agente/v1/skills/{skill_id}`
+
+**Leer una skill.** El texto completo de una skill (Markdown).
+
+- Llave: sí
+
+Responde:
+
+```
+{"id": "conectar-facebook", "titulo": "...", "permiso": "conectar", "texto": "..."}
+```
+
+### GET `/api/agente/v1/facebook/app`
+
+**Ver la app de Meta registrada.** Dice si la persona ya registró su app y qué datos poner en developers.facebook.com.
+
+- Llave: sí · Permiso: `conectar`
+
+Responde:
+
+```
+{"registrada": false, "app_id": null, "nombre": null, "datos_para_meta": {"dominio", "redirect_uri", "privacidad_url", "terminos_url", "borrado_datos_url", "permisos"}}
+```
+
+### PUT `/api/agente/v1/facebook/app`
+
+**Registrar la app de Meta de la persona.** Comprueba el par con Facebook y lo guarda cifrado. Desde entonces «Conectar con Facebook» usa esa app.
+
+- Llave: sí · Permiso: `conectar`
+
+Cuerpo (JSON):
+
+- `app_id`: Identificador de la app. (obligatorio)
+- `app_secret`: Clave secreta de la app. (obligatorio) Nunca se devuelve.
+
+Responde:
+
+```
+{"registrada": true, "app_id": "...", "nombre": "...", "datos_para_meta": {...}}
+```
+
+- 409 si ya hay registrada OTRA app: solo la persona puede quitarla.
+- La app es de la persona: vale para todos sus grupos.
+
+### GET `/api/agente/v1/grupos/{grupo_id}/facebook`
+
+**Ver la página conectada de un grupo.** Qué página (e Instagram) tiene el grupo. Nunca devuelve tokens.
+
+- Llave: sí · Permiso: `conectar`
+
+Responde:
+
+```
+{"conectado": true, "pagina_id": "...", "nombre": "...", "estado": "conectado", "instagram": null}
+```
+
+### POST `/api/agente/v1/grupos/{grupo_id}/facebook`
+
+**Conectar una página a un grupo.** Guarda cifrado el token de la página, con las mismas comprobaciones que la pantalla.
+
+- Llave: sí · Permiso: `conectar`
+
+Cuerpo (JSON):
+
+- `pagina_id`: ID de la página. (obligatorio)
+- `token`: Token de la PÁGINA, sin vencimiento. (obligatorio)
+- `nombre`: Nombre para mostrar. Opcional.
+- `instagram`: true para agregar el Instagram vinculado. Opcional.
+
+Responde:
+
+```
+{"conectado": true, "pagina_id": "...", "nombre": "...", "vencimiento": "no_vence", "instagram": {"estado", "usuario", "agregado", "aviso"}}
+```
+
+- El grupo debe usar Facebook (409 si no).
+- 409 si el grupo ya tiene otra página, o si la página ya está en otro grupo o en otro usuario.
+- Si el token es de la app registrada, se rechaza cuando vence. Si no, responde vencimiento: sin_comprobar.
 
 ## Flujos
 

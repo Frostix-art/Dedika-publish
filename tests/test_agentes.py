@@ -787,7 +787,7 @@ class PruebasApiAgenteDocs(PruebasAgentes):
         documentadas = set()
         for e in agentes.CATALOGO_API["endpoints"]:
             ruta = e["ruta"].rstrip("/")
-            for parte in ("{grupo_id}", "{flujo_id}", "{red}", "{post_id}"):
+            for parte in ("{grupo_id}", "{flujo_id}", "{red}", "{post_id}", "{skill_id}"):
                 ruta = ruta.replace(parte, "<" + parte[1:-1] + ">")
             documentadas.add((e["metodo"], ruta))
             self.assertEqual(e["estado"], "disponible", e["id"])

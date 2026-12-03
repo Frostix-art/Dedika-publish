@@ -3,6 +3,7 @@ import { Bot, Workflow, Check, Copy, KeyRound, Pause, Play, Plus, ShieldCheck, T
 import { Facebook, TikTok, YouTube } from '../components/Iconos.jsx'
 import { useDemoEstado } from '../demoDb.js'
 import { agentesReal } from '../api.js'
+import TuAppMeta from './TuAppMeta.jsx'
 import FlujoAgente from './FlujoAgente.jsx'
 import DocsAgentes from './DocsAgentes.jsx'
 
@@ -19,6 +20,7 @@ const PERMISOS = [
   { id: 'crear', titulo: 'Crear y programar publicaciones', nota: 'Usa los videos de tu Drive (carpeta DEDIKA APP).' },
   { id: 'mover', titulo: 'Mover, editar y cancelar programadas', nota: 'Cambia fechas y textos de lo que todavía no sale.' },
   { id: 'flujos', titulo: 'Crear y manejar flujos', nota: 'Lo que se publica solo cada día. El número depende de tu plan.' },
+  { id: 'conectar', titulo: 'Conectar sus páginas de Facebook', nota: 'Crea tu app de Meta contigo y deja tus páginas conectadas. Tú inicias sesión y autorizas.' },
   { id: 'youtube', titulo: 'Publicar en YouTube', nota: 'Con la cuenta de YouTube conectada a cada grupo.', red: 'youtube' },
   { id: 'tiktok', titulo: 'Publicar en TikTok', nota: 'Por el sistema oficial de TikTok. Tú fijas sus reglas abajo.', red: 'tiktok' },
   { id: 'facebook', titulo: 'Publicar en Facebook', nota: 'Modo desarrollador: solo con el token de tus propias páginas.', red: 'facebook' },
@@ -39,8 +41,8 @@ const BIBLIOTECA = [
 ]
 
 // Lo que la pantalla llama «permiso» y lo que guarda el servidor (app/agentes.py: PERMISOS).
-const A_SERVIDOR = { leer: ['leer', 'estadisticas'], crear: ['crear', 'programar'], mover: ['mover'], flujos: ['flujos'], youtube: ['publicar_youtube'], tiktok: ['publicar_tiktok'], facebook: ['publicar_facebook'] }
-const DE_SERVIDOR = { leer: 'leer', crear: 'crear', mover: 'mover', flujos: 'flujos', publicar_youtube: 'youtube', publicar_tiktok: 'tiktok', publicar_facebook: 'facebook' }
+const A_SERVIDOR = { leer: ['leer', 'estadisticas'], crear: ['crear', 'programar'], mover: ['mover'], flujos: ['flujos'], conectar: ['conectar'], youtube: ['publicar_youtube'], tiktok: ['publicar_tiktok'], facebook: ['publicar_facebook'] }
+const DE_SERVIDOR = { leer: 'leer', crear: 'crear', mover: 'mover', flujos: 'flujos', conectar: 'conectar', publicar_youtube: 'youtube', publicar_tiktok: 'tiktok', publicar_facebook: 'facebook' }
 function deServidor(a) {
   const { skills = [], ...redes } = a.config || {}
   return { id: a.id, nombre: a.nombre, activo: a.estado === 'activa', grupos: a.grupos || [], permisos: [...new Set((a.permisos || []).map((p) => DE_SERVIDOR[p]).filter(Boolean))], config: redes, skills }
@@ -494,6 +496,8 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
           ))}
         </div>
       </section>
+
+      {real && <TuAppMeta key={registro.length} />}
 
       <section aria-label="Actividad reciente" className={`${TARJETA} mt-8`}>
         <h2 className="text-lg font-semibold text-navy">Actividad reciente de tus agentes</h2>

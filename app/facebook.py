@@ -292,7 +292,32 @@ MOTIVOS = {
 }
 
 
+def app_propia(usuario_id):
+    """(app_id, secreto) de la app de Meta que la persona registro, o None."""
+    f = _db().uno("SELECT app_id, secreto_enc FROM facebook_apps WHERE usuario_id = %s", (usuario_id,))
+    secreto = cifrado.descifrar(_cfg(), f["secreto_enc"]) if f else None
+    return (f["app_id"], secreto) if secreto else None
+
+
+@bp.get("/api/facebook/app")
+def app_ver():
+    f = _db().uno("SELECT app_id, nombre, creada FROM facebook_apps WHERE usuario_id = %s", (current_user()["id"],))
+    return jsonify({"app": {"app_id": f["app_id"], "nombre": f["nombre"], "creada": f["creada"]} if f else None})
+
+
+@bp.delete("/api/facebook/app")
+def app_quitar():
+    """Borra la app propia (y su secreto). Las paginas ya conectadas siguen; «Conectar con Facebook» vuelve a usar la app de Dedika."""
+    _db().run("DELETE FROM facebook_apps WHERE usuario_id = %s", (current_user()["id"],))
+    return jsonify({"app": None})
+
+
 def _app():
+    """La app con la que se hace el login: la propia de la persona si registro una; si no, la de Dedika."""
+    u = current_user()
+    propia = app_propia(u["id"]) if u else None
+    if propia:
+        return propia
     c = _cfg()
     return c.get("FACEBOOK_APP_ID") or "", c.get("FACEBOOK_APP_SECRET") or ""
 

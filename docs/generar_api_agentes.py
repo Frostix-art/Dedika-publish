@@ -21,6 +21,7 @@ def generar():
     for e in c["endpoints"]:
         o.append("| %s | `%s` | %s | %s |" % (e["metodo"], e["ruta"], ("`%s`" % e["permiso"]) if e["permiso"] else ("—" if e["llave"] else "sin llave"), e["titulo"]))
     grupos = [("Conexión", ["indice", "ping", "docs", "yo"]), ("Publicaciones", ["publicaciones", "publicaciones_crear"]),
+              ("Conectar cuentas y skills", ["skills_listar", "skills_leer", "facebook_app_ver", "facebook_app_guardar", "facebook_pagina_ver", "facebook_pagina_conectar"]),
               ("Flujos", ["flujos_listar", "flujos_crear", "flujos_cambiar", "flujos_pausar", "flujos_activar", "flujos_borrar"])]
     for titulo, ids in grupos:
         o += ["", "## " + titulo]

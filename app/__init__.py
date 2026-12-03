@@ -4,7 +4,7 @@ from pathlib import Path
 from flask import Flask, jsonify, redirect, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import acceso, agentes, ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, gemini_dedika, grupos, instagram, legal, muse_publish, planes, publicados, publicar, recordatorios, tiktok, tiktok_oficial, tiktok_publicar, voz, youtube, youtube_publicar
+from . import acceso, agentes, agentes_conexiones, ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, gemini_dedika, grupos, instagram, legal, muse_publish, planes, publicados, publicar, recordatorios, tiktok, tiktok_oficial, tiktok_publicar, voz, youtube, youtube_publicar
 from .db import Database
 
 RAIZ = Path(__file__).resolve().parent.parent

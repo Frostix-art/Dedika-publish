@@ -193,3 +193,22 @@ You can revoke access in TikTok (Settings and privacy &gt; Security &amp; permis
 <h2>9. Changes and contact</h2>
 <p>If we change this policy we will update the date above. Contact: {c}.</p>
 """, en=True)
+
+
+@bp.get("/privacidad-apps-propias")
+def privacidad_apps_propias():
+    """Politica y borrado de datos para la app de Meta que una persona crea para conectar SUS paginas con Dedika."""
+    c = _contacto()
+    return _pagina("Privacidad de apps propias conectadas a Dedika", f"""
+<p>Esta pagina aplica a la app de Meta que una persona crea para conectar sus propias paginas de Facebook (y su Instagram vinculado)
+con Dedika Studio. La app es de esa persona y solo la usa para sus propias paginas.</p>
+<h2>Que guarda Dedika</h2>
+<p>El identificador de la app, su clave secreta (cifrada), el token de cada pagina conectada (cifrado), el identificador y el nombre de la
+pagina y, si se agrega, el identificador y usuario de Instagram. No se guarda la contrasena de Facebook.</p>
+<h2>Para que se usa</h2>
+<p>Para publicar y programar el contenido que la persona o su agente indiquen y para mostrarle las estadisticas de sus paginas.
+No se venden ni se comparten estos datos con terceros.</p>
+<h2>Como borrar los datos</h2>
+<p>En Dedika, desconecta Facebook en cada grupo (borra el token) y quita tu app en Agentes &gt; Tu app de Meta (borra la clave secreta).
+Tambien puedes pedir el borrado escribiendo a <a href="mailto:{c}">{c}</a>. Desde Facebook puedes eliminar la app o quitarle el acceso cuando quieras.</p>
+<p>El resto del servicio se rige por la <a href="/privacidad">Politica de Privacidad</a> de Dedika.</p>""")

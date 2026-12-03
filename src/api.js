@@ -166,6 +166,9 @@ export const agentesReal = {
   cambiar: (id, cambios) => pedir(`/api/agentes/${g(id)}`, enJson('PATCH', cambios)).then((j) => j.agente),
   revocar: (id) => pedir(`/api/agentes/${g(id)}`, { method: 'DELETE' }),
   actividad: () => pedir('/api/agentes/actividad?limite=50').then((j) => j.actividad),
+  // App de Meta propia que registro un agente (permiso conectar).
+  appFacebook: () => pedir('/api/facebook/app'),
+  quitarAppFacebook: () => pedir('/api/facebook/app', { method: 'DELETE' }),
   // Flujos del agente (los mismos que crea el agente por su API): cada llamada devuelve {flujo|flujos, cupo}.
   flujos: (id) => pedir(`/api/agentes/${g(id)}/flujos`),
   crearFlujo: (id, datos) => pedir(`/api/agentes/${g(id)}/flujos`, enJson('POST', datos)),
