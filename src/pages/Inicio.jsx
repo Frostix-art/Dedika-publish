@@ -130,7 +130,7 @@ export default function Inicio({ usuario, onSalir }) {
     if (!usuario.demo) guardarTema(nuevo).catch(() => {}) // si falla el servidor, igual queda en este navegador
   }
   const escena = useEscena()
-  const verAgentes = AGENTES_EN_PRUEBA || (usuario.rol === 'admin' && !usuario.demo)
+  const verAgentes = AGENTES_EN_PRUEBA || (!usuario.demo && (usuario.rol === 'admin' || !!usuario.agentes_abiertos))
   const [grupos, setGrupos] = useDemoEstado('prueba.grupos', () => (muestraPanel(usuario) ? GRUPOS_MUESTRA : []), !!usuario.demo)
   const [cargando, setCargando] = useState(!usuario.demo)
   const [errorCarga, setErrorCarga] = useState(false)

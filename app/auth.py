@@ -65,7 +65,9 @@ def _firmador():
 
 
 def publico(u):
-    return {"id": u["id"], "email": u["email"], "nombre": u["nombre"], "foto": u["foto"], "rol": u["rol"]}
+    # agentes_abiertos: la pantalla Agentes la ve cualquier cuenta cuando AGENTES_SOLO_ADMIN=false (el servidor igual hace cumplir la guardia).
+    return {"id": u["id"], "email": u["email"], "nombre": u["nombre"], "foto": u["foto"], "rol": u["rol"],
+            "agentes_abiertos": not _cfg().get("AGENTES_SOLO_ADMIN")}
 
 
 # --------------------------------------------------------------------------- cuenta de prueba (para quien revisa la app)

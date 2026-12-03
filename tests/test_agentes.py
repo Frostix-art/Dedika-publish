@@ -838,6 +838,14 @@ class PruebasAgentesSoloAdmin(PruebasAgentes):
         llave = self.crear(a, [self.grupo(a)])[1]["llave"]
         self.assertEqual(self.llamar(llave).status_code, 200)
 
+    def test_la_sesion_avisa_si_agentes_esta_abierto(self):
+        """/api/auth/me trae agentes_abiertos para que la pantalla muestre Agentes a cualquier cuenta cuando el interruptor esta apagado."""
+        self.primer_admin()
+        cerrado = self.cliente(extra={"AGENTES_SOLO_ADMIN": True})
+        self.assertFalse(cerrado.get("/api/auth/me").get_json()["usuario"]["agentes_abiertos"])
+        abierto = self.cliente(extra={"AGENTES_SOLO_ADMIN": False})
+        self.assertTrue(abierto.get("/api/auth/me").get_json()["usuario"]["agentes_abiertos"])
+
 
 for _nombre in [n for n in vars(PruebasAgentes) if n.startswith("test_")]:
     setattr(PruebasFlujosAgente, _nombre, None)     # hereda solo los ayudantes: las pruebas de arriba no se repiten
