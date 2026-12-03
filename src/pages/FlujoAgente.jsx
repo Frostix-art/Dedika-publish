@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, CalendarDays, Check, Clock, Folder, FolderInput,
 
 // Flujos de un agente (EN PRUEBAS, solo local): una sub-pantalla tipo n8n donde la persona arma "qué hace su agente cada día".
 // Flujo: a la hora fijada busca 1 video en la carpeta de Drive; si hay, Gemini escribe la descripción y se publica en las redes elegidas;
-// si no hay, se salta ese horario. Hoy es solo interfaz con datos de la base local de prueba: todavía no existe quien lo ejecute solo.
+// si no hay, se salta ese horario. Lo ejecuta app/flujos_ejecutor.py.
 const TARJETA = 'rounded-2xl border border-edge bg-white p-6 shadow-[0_10px_30px_-14px_rgba(23,21,63,0.16)]'
 const BOTON = 'inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white transition hover:bg-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50'
 const BOTON_SUAVE = 'inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-edge bg-white px-4 text-sm font-semibold text-navy transition hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
@@ -485,7 +485,7 @@ export default function FlujoAgente({ agente, grupos = [], flujos = [], setFlujo
         <h1 className="text-3xl font-semibold tracking-tight text-navy sm:text-4xl">Flujos de «{agente.nombre}»</h1>
         <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">{real ? 'En pruebas · solo administrador' : 'En pruebas · solo local'}</span>
       </div>
-      <p className="mt-1 max-w-3xl text-[15px] text-navy/70">Arma qué hace tu agente cada día: a qué hora sale, de qué carpeta toma el video, cómo se escribe la descripción y a qué redes va. Por ahora es el diseño: todavía no se ejecuta solo.</p>
+      <p className="mt-1 max-w-3xl text-[15px] text-navy/70">Arma qué hace tu agente cada día: a qué hora sale, de qué carpeta toma el video, cómo se escribe la descripción y a qué redes va. Cuando está activo se ejecuta solo a su hora.</p>
 
       <div className="mt-5 flex flex-wrap items-center gap-2" role="group" aria-label="Tus flujos">
         {propios.map((f) => (

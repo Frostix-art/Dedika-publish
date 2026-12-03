@@ -297,7 +297,7 @@ Responde:
 ```
 
 - Si ya llegaste al tope de flujos de tu plan, responde 403.
-- Los flujos se guardan, se pausan y se borran. Ejecutarlos solos cada día llegará después.
+- Los flujos se guardan, se pausan y se borran. Los activos se ejecutan solos a su hora (hora local de la app); sin video nuevo, ese horario se salta.
 
 ### PATCH `/api/agente/v1/flujos/{flujo_id}`
 

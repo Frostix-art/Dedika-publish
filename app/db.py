@@ -408,6 +408,17 @@ ESQUEMA = (
         actualizado TEXT NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS agentes_flujos_llave ON agentes_flujos (llave_id, creado)",
+    """CREATE TABLE IF NOT EXISTS flujos_corridas (
+        flujo_id TEXT NOT NULL,
+        dia TEXT NOT NULL,
+        hora TEXT NOT NULL,
+        grupo_id TEXT NOT NULL,
+        archivo_id TEXT,
+        estado TEXT NOT NULL,
+        mensaje TEXT,
+        creado TEXT NOT NULL,
+        PRIMARY KEY (flujo_id, dia, hora)
+    )""",
     # App de Meta PROPIA de una persona (la registra su agente): si existe, «Conectar con Facebook» usa esa app. El secreto va cifrado y no sale.
     """CREATE TABLE IF NOT EXISTS facebook_apps (
         usuario_id TEXT PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,

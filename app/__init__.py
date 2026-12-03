@@ -15,6 +15,9 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' 
        "connect-src 'self' https://www.googleapis.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 
 
+from . import flujos_ejecutor
+
+
 def create_app(extra=None, db=None):
     """`extra` y `db` solo los usan las pruebas; en Railway todo sale de las variables de entorno."""
     cfg = config.cargar()
@@ -62,6 +65,7 @@ def create_app(extra=None, db=None):
         estadisticas.iniciar(app)
         facebook_imagenes.iniciar(app)
         muse_publish.iniciar(app)
+        flujos_ejecutor.iniciar(app)
 
     @app.get("/healthz")
     def salud():

@@ -559,7 +559,7 @@ def _que_puede_hacer(llave):
                 "adaptar": "Opcional, true o false. Con true se escribe una descripcion distinta por red (cuenta un uso del cupo de Gemini por red). Por defecto, true.",
                 "mover": {"activo": "true (por defecto): al publicar, mover el video a YA PUBLICADOS (siempre esa carpeta; no se elige otra)."},
             }
-            item["nota"] = "Los flujos se guardan, se pausan y se borran. Ejecutarlos solos cada dia llegara despues."
+            item["nota"] = "Los flujos se guardan, se pausan y se borran. Los activos se ejecutan solos a su hora (hora local de la app); sin video nuevo, ese horario se salta."
         lista.append(item)
     return lista
 
