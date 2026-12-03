@@ -14,12 +14,13 @@ Las pantallas de Meta cambian: si algo no coincide, explícale lo que ves y preg
 1. `GET /api/agente/v1/yo`: necesitas el permiso `conectar` y un grupo que use Facebook.
 2. `GET /api/agente/v1/facebook/app`: trae `datos_para_meta` (dominio, dirección de retorno, políticas y permisos). Si `registrada` es true, la app ya existe: úsala y salta a la sección 4.
 3. Pregúntale qué página va en cada grupo (una página solo puede estar en un grupo) y si quiere Instagram.
+4. **Revisa a qué portafolio comercial pertenece cada página. No lo asumas ni lo deduzcas del nombre: compruébalo.** Abre `https://business.facebook.com/settings`, elige el portafolio, ve a Cuentas → Páginas y busca la página; o abre la página en Meta Business Suite y mira el `business_id` de la dirección. Una persona puede tener varios portafolios y la misma página solo aparece en el suyo. Anota el nombre del portafolio, dile cuál encontraste y confírmalo con ella antes de crear nada. Si la página no sale en ninguno, o sale en más de uno, detente y pregúntale.
 
 ## 1. Crear la app
 1. Abre `https://developers.facebook.com` en tu navegador y pídele que inicie sesión.
 2. Si no tiene cuenta de desarrollador, que la registre ella (Meta puede pedir teléfono o correo).
 3. Pregúntale el nombre de la app. Correo de contacto: el suyo.
-4. Crea una app de negocio para administrar páginas que permita agregar **Facebook Login**. No debería hacer falta verificar un negocio para páginas propias.
+4. Crea una app de negocio para administrar páginas que permita agregar **Facebook Login**. Cuando Meta pregunte por el portafolio comercial, elige **el que comprobaste en «Antes de empezar»**, nunca el que salga por defecto. Al terminar, confirma en la app (Configuración → Básica, campo del portafolio) que quedó en ese. No debería hacer falta verificar un negocio para páginas propias.
 
 ## 2. Configurarla
 Con los valores de `datos_para_meta`:
@@ -35,13 +36,20 @@ Con los valores de `datos_para_meta`:
 
 Desde aquí el botón «Conectar con Facebook» de sus grupos usa su app.
 
-## 4. Sacar el token de la página
+## 4. Conectar la página (OAuth: camino normal)
+**No generes tokens a mano si no hace falta.** Con la app registrada, la página se conecta por OAuth desde Dedika:
+1. Abre su grupo en Dedika (Mis grupos) y pulsa «Conectar con Facebook». Pídele que **tome el control** para autorizar.
+2. En el diálogo de Meta debe **marcar expresamente su página** (y su Instagram si lo pidió). Si la página no aparece, casi siempre es el portafolio equivocado: vuelve a «Antes de empezar», paso 4, y compruébalo en vez de seguir probando.
+3. Dedika guarda el token de la página sola. Salta a la sección 6.
+
+## 4b. Respaldo: sacar el token a mano (solo si el OAuth falla)
+Úsalo únicamente si el OAuth no deja conectar la página después de revisar el portafolio.
 1. En el Explorador de la API Graph elige su app, marca los permisos y genera un token de usuario. Ella autoriza y marca sus páginas.
 2. Cámbialo por uno de larga duración (botón de extender en el Depurador de tokens, o `oauth/access_token` con `grant_type=fb_exchange_token`).
 3. Con el token largo, pide `me/accounts`: cada página trae su `id` y su `access_token`.
 4. Comprueba en el Depurador de tokens que el de la página es de tipo **Page** y **no vence**.
 
-## 5. Conectarlo al grupo
+## 5. Conectarlo al grupo (solo si usaste el respaldo 4b)
 `POST /api/agente/v1/grupos/{grupo_id}/facebook` con `{"pagina_id": "...", "token": "...", "instagram": true}`.
 - `vencimiento` debe decir `no_vence`. Si dice `sin_comprobar`, revisa que registraste la misma app que generó el token.
 - Si pidió Instagram y `instagram.agregado` es false, dile por qué (`instagram.estado` o `instagram.aviso`).
