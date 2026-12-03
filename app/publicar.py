@@ -83,7 +83,7 @@ def publicar(grupo_id, archivo_id):
         if error:
             resultado[red] = {"ok": False, "error": error}
         else:
-            resultado[red] = {"ok": True, "id": pid, "mensaje": "Programado." if cuando else "Enviando ahora. Revisa el estado abajo."}
+            resultado[red] = {"ok": True, "id": pid, "mensaje": "Programando. Revisa el estado abajo." if cuando else "Enviando ahora. Revisa el estado abajo."}
     return jsonify({"archivo": archivo, "resultado": resultado})
 
 
@@ -96,10 +96,10 @@ def estado(grupo_id):
     salida = []
     for red, (_cuentas, posts) in REDES.items():
         extra = ", titulo" if red == "youtube" else ""
-        for f in db.run("SELECT id, archivo, programada_para, estado, mensaje%s FROM %s WHERE grupo_id = %%s ORDER BY creada DESC LIMIT 15" % (extra, posts), (grupo_id,)):
+        for f in db.run("SELECT id, archivo, programada_para, estado, mensaje, video_id%s FROM %s WHERE grupo_id = %%s ORDER BY creada DESC LIMIT 15" % (extra, posts), (grupo_id,)):
             salida.append({"red": red, "id": f["id"], "archivo": f["archivo"], "titulo": f.get("titulo"), "programada_para": f["programada_para"],
                            "estado": f["estado"], "mensaje": f["mensaje"],
-                           "cancelable": f["estado"] in ("programado", "vencido")})
+                           "cancelable": f["estado"] in ("programado", "vencido") and not f["video_id"]})
     salida.sort(key=lambda x: x["programada_para"] or "", reverse=True)
     return jsonify({"publicaciones": salida[:30]})
 
@@ -114,5 +114,5 @@ def cancelar(grupo_id, red, post_id):
         return _error("Ese grupo no existe.", 404)
     modulo = fbp if red == "facebook" else ytp
     if not modulo.cancelar(app, post_id, grupo_id):
-        return _error("Solo se pueden cancelar las publicaciones programadas que aun no salen.", 409)
+        return _error("No se pudo cancelar. Solo las programadas que aun no salen; las que ya estan en Facebook o YouTube se cancelan alli.", 409)
     return jsonify({"ok": True})

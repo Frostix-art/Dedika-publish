@@ -165,7 +165,7 @@ class PruebasYouTubePublicar(unittest.TestCase):
         estado = self.llamada.call_args[0][2]
         self.assertIn("PROGRAMADO en YouTube para 2099-01-01 10:00", estado)
         self.assertIn("YouTube de este grupo", estado)
-        self.assertIn("0 de 100", estado)
+        self.assertIn("1 de 100", estado)
 
     def test_se_rechaza_lo_que_no_corresponde(self):
         c, gid, conv = self.listo()
@@ -209,15 +209,15 @@ class PruebasYouTubePublicar(unittest.TestCase):
         self.assertEqual(len(forzada["plan"]["pasos"]), 1)
 
     # ------------------------------------------------------------------ programar
-    def test_programar_solo_guarda_y_no_toca_drive_ni_youtube(self):
+    def test_programar_sube_ya_y_queda_programado_en_youtube(self):
         c, gid, conv = self.listo()
         m = self.decir(c, conv, plan([yi("video 1.mp4", titulo="Mi <título>")]))
         r = self.confirmar(c, m["plan"]["id"]).get_json()["plan"]
         self.assertEqual(r["estado"], "terminado")
         p = self.posts()[0]
         self.assertEqual((p["estado"], p["titulo"], p["tags"], p["privacidad"]), ("programado", "Mi título", "a,b", "public"))
-        self.assertEqual(self.drive.descargas, [])
-        self.assertEqual(self.g.llamadas, [])
+        self.assertEqual(self.drive.descargas, ["V1"])
+        self.assertTrue(p["video_id"])
 
     def test_sin_titulo_se_usa_el_nombre_del_archivo(self):
         c, gid, conv = self.listo()
@@ -350,14 +350,14 @@ class PruebasYouTubePublicar(unittest.TestCase):
         self.assertEqual(self.drive.descargas, [])
 
     # ------------------------------------------------------------------ cancelar
-    def test_cancelar_programadas_de_youtube(self):
+    def test_lo_programado_en_youtube_no_se_cancela_desde_la_app(self):
         c, gid, conv = self.listo()
         m = self.decir(c, conv, plan([yi("video 1.mp4"), yi("video 2.mp4", DIA2)]))
         self.confirmar(c, m["plan"]["id"])
         k = self.cancelar(c, conv, {"grupo": "Uno", "redes": ["youtube"]})
         self.assertEqual([p["red"] for p in k["plan"]["pasos"]], ["youtube", "youtube"])
-        self.assertEqual(self.confirmar(c, k["plan"]["id"]).get_json()["plan"]["estado"], "terminado")
-        self.assertEqual([p["estado"] for p in self.posts()], ["cancelado", "cancelado"])
+        self.assertEqual(self.confirmar(c, k["plan"]["id"]).get_json()["plan"]["estado"], "parcial")
+        self.assertEqual([p["estado"] for p in self.posts()], ["programado", "programado"])
 
     def test_cancelar_no_toca_lo_que_ya_se_esta_subiendo(self):
         c, gid, conv = self.listo()

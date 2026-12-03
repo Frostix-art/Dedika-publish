@@ -56,7 +56,7 @@ def _set(db, post_id, **kw):
 def _tomar(db, post_id):
     """Marca la publicacion como 'subiendo'. Atomico en la base: aunque dos procesos lo intenten, solo uno lo consigue."""
     filas = db.run("UPDATE facebook_posts SET estado = 'subiendo', mensaje = %s, actualizada = %s WHERE id = %s "
-                   "AND estado IN ('programado', 'vencido', 'fallido') RETURNING id", ("Subiendo a Facebook...", ahora(), post_id))
+                   "AND estado IN ('programado', 'vencido', 'fallido') AND (estado <> 'programado' OR video_id IS NULL) RETURNING id", ("Subiendo a Facebook...", ahora(), post_id))
     return bool(filas)
 
 
@@ -146,6 +146,16 @@ def _reel(pagina_id, token, ruta, descripcion, programar_unix=None):
     return vid
 
 
+def _nativa(cfg, programada_para):
+    """UNIX para programar en el propio Facebook, o None. Meta pide entre 10 minutos y 29 dias."""
+    dt = tp._parse_cuando(cfg, programada_para)
+    falta = dt - tp._now(cfg)
+    if not timedelta(minutes=11) <= falta <= timedelta(days=29):
+        return None
+    tz = tp._tz(cfg)
+    return int((dt.replace(tzinfo=tz) if tz else dt.astimezone()).timestamp())
+
+
 def _publicar(app, post_id):
     """Baja el video de Drive y lo publica como Reel. Corre en un hilo aparte."""
     db, cfg = app.config["DB"], app.config["DK"]
@@ -167,11 +177,17 @@ def _publicar(app, post_id):
         tmp = tempfile.mkdtemp(prefix="dk_fb_")
         with app.app_context():
             ruta, _nombre = tp._bajar(app, p["grupo_id"], p["archivo_id"], tmp)
-        vid = _reel(c["pagina_id"], token, ruta, p["descripcion"] or "")
-        publicados.marcar(db, p["grupo_id"], p["archivo_id"], "facebook")
-        estado, pendientes = publicados.intentar_mover(app, p["grupo_id"], p["archivo_id"])
-        _set(db, post_id, estado="publicado", video_id=vid, url="https://www.facebook.com/reel/%s" % vid, publicada=ahora(),
-             mensaje="Publicado en Facebook como Reel. " + publicados.frase(estado, pendientes))
+        unix = _nativa(cfg, p["programada_para"])
+        vid = _reel(c["pagina_id"], token, ruta, p["descripcion"] or "", programar_unix=unix)
+        if not unix:      # lo programado se marca y se mueve cuando sale (lo hace el reloj)
+            publicados.marcar(db, p["grupo_id"], p["archivo_id"], "facebook")
+            estado, pendientes = publicados.intentar_mover(app, p["grupo_id"], p["archivo_id"])
+        if unix:
+            _set(db, post_id, estado="programado", video_id=vid, url="https://www.facebook.com/reel/%s" % vid,
+                 mensaje="Programado en Facebook para %s (se cambia o cancela en Facebook). " % p["programada_para"].replace("T", " ")[:16])
+        else:
+            _set(db, post_id, estado="publicado", video_id=vid, url="https://www.facebook.com/reel/%s" % vid, publicada=ahora(),
+                 mensaje="Publicado en Facebook como Reel. " + publicados.frase(estado, pendientes))
     except FBError as exc:
         if exc.reautorizar:
             db.run("UPDATE facebook_cuentas SET estado = 'reautorizar' WHERE grupo_id = %s", (p["grupo_id"],))
@@ -219,16 +235,16 @@ def programar(app, grupo_id, archivo_id, archivo, descripcion="", cuando=None, f
                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                (pid, grupo_id, archivo_id, archivo, limpiar(descripcion), tp._iso(dt), "programado",
                 "Programado en la app para %s." % tp._iso(dt).replace("T", " ")[:16], hora, hora))
-    if not cuando and _tomar(db, pid):
+    if (not cuando or _nativa(cfg, tp._iso(dt))) and _tomar(db, pid):
         _lanzar(app, pid)
     return pid, None
 
 
 def cancelar(app, post_id, grupo_id):
-    """Solo las programadas o vencidas. Devuelve True si cancelo."""
+    """Solo las programadas o vencidas que siguen en la app. Lo ya programado en Facebook se cancela en Facebook. Devuelve True si cancelo."""
     filas = app.config["DB"].run(
         "UPDATE facebook_posts SET estado = 'cancelado', mensaje = %s, actualizada = %s WHERE id = %s AND grupo_id = %s "
-        "AND estado IN ('programado', 'vencido') RETURNING id", ("Cancelado por el usuario.", ahora(), post_id, grupo_id))
+        "AND estado IN ('programado', 'vencido') AND video_id IS NULL RETURNING id", ("Cancelado por el usuario.", ahora(), post_id, grupo_id))
     return bool(filas)
 
 
@@ -238,9 +254,14 @@ def tick(app):
     db, cfg = app.config["DB"], app.config["DK"]
     ahora_local = tp._now(cfg)
     limite = tp._iso(ahora_local - timedelta(minutes=tp._tolerancia(cfg)))
-    debidas = db.run("SELECT id FROM facebook_posts WHERE estado = 'programado' AND programada_para <= %s AND programada_para >= %s "
+    debidas = db.run("SELECT id FROM facebook_posts WHERE estado = 'programado' AND video_id IS NULL AND programada_para <= %s AND programada_para >= %s "
                      "ORDER BY programada_para", (tp._iso(ahora_local), limite))
-    db.run("UPDATE facebook_posts SET estado = 'vencido', mensaje = %s, actualizada = %s WHERE estado = 'programado' AND programada_para < %s",
+    for f in db.run("UPDATE facebook_posts SET estado = 'publicado', publicada = %s, mensaje = %s WHERE estado = 'programado' "
+                    "AND video_id IS NOT NULL AND programada_para <= %s RETURNING grupo_id, archivo_id",
+                    (ahora(), "Publicado en Facebook a la hora programada.", tp._iso(ahora_local))):
+        publicados.marcar(db, f["grupo_id"], f["archivo_id"], "facebook")
+        publicados.intentar_mover(app, f["grupo_id"], f["archivo_id"])
+    db.run("UPDATE facebook_posts SET estado = 'vencido', mensaje = %s, actualizada = %s WHERE estado = 'programado' AND video_id IS NULL AND programada_para < %s",
            ("No salió a su hora (la app estaba apagada). Publícala ahora o cancélala.", ahora(), limite))
     corte = (datetime.now(timezone.utc) - timedelta(minutes=HUERFANA_MIN)).strftime("%Y-%m-%dT%H:%M:%SZ")
     db.run("UPDATE facebook_posts SET estado = 'sin_confirmar', mensaje = %s, actualizada = %s WHERE estado = 'subiendo' AND actualizada < %s",

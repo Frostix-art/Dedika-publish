@@ -492,7 +492,7 @@ def _que_puede_hacer(llave):
         "leer": [{"metodo": "GET", "ruta": PUBLICACIONES_RUTA, "para": "Ver las ultimas publicaciones de un grupo suyo."}],
         "crear": [{"metodo": "POST", "ruta": PUBLICACIONES_RUTA, "para": "Publicar YA un video de Drive del grupo en las redes que tu llave puede publicar (Facebook, YouTube y TikTok)."}],
         "programar": [{"metodo": "POST", "ruta": PUBLICACIONES_RUTA, "para": "Lo mismo que crear, pero con `cuando` (hora futura): deja el video programado en vez de publicarlo ya."}],
-        "mover": [{"metodo": "PATCH", "ruta": PUBLICACIONES_RUTA + "/{red}/{post_id}", "para": "Cambiar la fecha de una publicacion programada (o vencida) de Facebook o YouTube. Cuerpo: {cuando}."}],
+        "mover": [{"metodo": "PATCH", "ruta": PUBLICACIONES_RUTA + "/{red}/{post_id}", "para": "Cambiar la fecha de una publicacion que sigue en la app. Lo ya programado en Facebook o YouTube se cambia alli. Cuerpo: {cuando}."}],
         "estadisticas": [{"metodo": "GET", "ruta": "/api/agente/v1/grupos/{grupo_id}/estadisticas", "para": "Ver las estadisticas de un grupo suyo: seguidores, alcance, crecimiento, mejor video y lanzamientos."}],
         "conectar": [
             {"metodo": "GET", "ruta": "/api/agente/v1/skills/conectar-facebook", "para": "LEE ESTO PRIMERO: los pasos y reglas para conectar Facebook."},
@@ -542,7 +542,7 @@ def _que_puede_hacer(llave):
         if p == "mover":
             item["forma"] = {"red": "facebook o youtube (va en la ruta).", "post_id": "Id de la publicacion, de la respuesta al programar o de GET .../publicaciones (va en la ruta).",
                              "cuando": "Hora futura en ISO 8601, a 2 minutos o mas (va en el cuerpo)."}
-            item["nota"] = "Solo mueve las programadas o vencidas que aun no salen, en redes que tu llave puede publicar. El tope diario cuenta por el dia nuevo."
+            item["nota"] = "Lo ya programado en Facebook o YouTube se cambia alli (409). Solo mueve las que siguen en la app o vencidas, en redes que tu llave puede publicar. El tope diario cuenta por el dia nuevo."
         if p == "flujos":
             redes = _redes_del_agente(llave)
             op = _opciones_estilo()
@@ -997,6 +997,9 @@ def publicaciones_mover(grupo_id, red, post_id):
     if _publicadas_el_dia(red, grupo_id, iso[:10], excepto=post_id) >= tope:
         return _error("Tope diario de %s alcanzado para ese dia (%d por dia, lo fijo la persona)." % (NOMBRES_RED[red], tope), 409)
     texto = iso.replace("T", " ")[:16]
+    en_red = db.uno("SELECT * FROM %s WHERE id = %%s AND grupo_id = %%s AND estado = 'programado' AND video_id IS NOT NULL" % tabla, (post_id, grupo_id))
+    if en_red:
+        return _error("Ya esta programada en %s: cambiala o cancelala alli." % NOMBRES_RED[red], 409)
     filas = db.run("UPDATE %s SET programada_para = %%s, estado = 'programado', mensaje = %%s, actualizada = %%s "
                    "WHERE id = %%s AND grupo_id = %%s AND estado IN ('programado', 'vencido') RETURNING id" % tabla,
                    (iso, "Movido a %s por el agente." % texto, ahora(), post_id, grupo_id))

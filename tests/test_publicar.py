@@ -77,7 +77,7 @@ class PruebasPublicar(unittest.TestCase):
         fb = self.db.uno("SELECT * FROM facebook_posts WHERE grupo_id = %s", (gid,))
         yt = self.db.uno("SELECT * FROM youtube_posts WHERE grupo_id = %s", (gid,))
         self.assertEqual((fb["estado"], fb["descripcion"], fb["archivo"]), ("programado", "hola fb", "video 1.mp4"))
-        self.assertEqual((yt["estado"], yt["titulo"], yt["tags"], yt["programada_para"]), ("programado", "Mi video", "a,b", DIA1))
+        self.assertEqual((yt["estado"], yt["titulo"], yt["tags"], yt["programada_para"]), ("subiendo", "Mi video", "a,b", DIA1))
 
     def test_solo_las_redes_pedidas(self):
         c = self.cliente()
@@ -125,7 +125,7 @@ class PruebasPublicar(unittest.TestCase):
         c.post(self.url(gid), json={"cuando": DIA1, "facebook": {"descripcion": "x"}}, headers=ORIGEN)
         c.post(self.url(gid, "V2"), json={"cuando": DIA2, "youtube": {"titulo": "T2"}}, headers=ORIGEN)
         lista = c.get(f"/api/publicar/grupos/{gid}/estado").get_json()["publicaciones"]
-        self.assertEqual([(p["red"], p["archivo"], p["cancelable"]) for p in lista], [("youtube", "video 2.mp4", True), ("facebook", "video 1.mp4", True)])
+        self.assertEqual([(p["red"], p["archivo"], p["cancelable"]) for p in lista], [("youtube", "video 2.mp4", False), ("facebook", "video 1.mp4", True)])
         fb = next(p for p in lista if p["red"] == "facebook")
         self.assertEqual(c.delete(f"/api/publicar/grupos/{gid}/facebook/{fb['id']}", headers=ORIGEN).status_code, 200)
         self.assertEqual(self.db.uno("SELECT estado FROM facebook_posts WHERE id = %s", (fb["id"],))["estado"], "cancelado")

@@ -84,7 +84,7 @@ def subidas_hoy(db):
     hoy = _dia_pacifico(datetime.now(timezone.utc))
     desde = (datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
     n = 0
-    for f in db.run("SELECT actualizada FROM youtube_posts WHERE estado IN ('publicado', 'subiendo', 'sin_confirmar') AND actualizada >= %s", (desde,)):
+    for f in db.run("SELECT actualizada FROM youtube_posts WHERE (estado IN ('publicado', 'subiendo', 'sin_confirmar') OR (estado = 'programado' AND video_id IS NOT NULL)) AND actualizada >= %s", (desde,)):
         try:
             if _dia_pacifico(datetime.strptime(f["actualizada"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)) == hoy:
                 n += 1
@@ -107,7 +107,7 @@ def _set(db, post_id, **kw):
 def _tomar(db, post_id):
     """Marca la publicacion como 'subiendo'. Atomico en la base: aunque dos procesos lo intenten, solo uno lo consigue."""
     filas = db.run("UPDATE youtube_posts SET estado = 'subiendo', mensaje = %s, actualizada = %s WHERE id = %s "
-                   "AND estado IN ('programado', 'vencido', 'fallido') RETURNING id", ("Subiendo a YouTube...", ahora(), post_id))
+                   "AND estado IN ('programado', 'vencido', 'fallido') AND (estado <> 'programado' OR video_id IS NULL) RETURNING id", ("Subiendo a YouTube...", ahora(), post_id))
     return bool(filas)
 
 
@@ -184,6 +184,15 @@ def _subir(token, ruta, p):
     return resultado
 
 
+def _nativa(cfg, programada_para, privacidad):
+    """publishAt (UTC) para programar en el propio YouTube, o None. YouTube solo programa videos que van a quedar publicos."""
+    dt = tp._parse_cuando(cfg, programada_para)
+    if privacidad != "public" or dt - tp._now(cfg) < timedelta(minutes=2):
+        return None
+    tz = tp._tz(cfg)
+    return (dt.replace(tzinfo=tz) if tz else dt.astimezone()).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _publicar(app, post_id):
     """Baja el video de Drive y lo sube a YouTube. Corre en un hilo aparte."""
     db, cfg = app.config["DB"], app.config["DK"]
@@ -206,16 +215,23 @@ def _publicar(app, post_id):
         with app.app_context():
             ruta, _nombre = tp._bajar(app, p["grupo_id"], p["archivo_id"], tmp)
             token = youtube._token(c)
-        r = _subir(token, ruta, p)
+        publish_at = _nativa(cfg, p["programada_para"], p["privacidad"])
+        r = _subir(token, ruta, dict(p, publish_at=publish_at))
         vid = (r or {}).get("id")
         if not vid:
             raise YTError("YouTube no devolvió el id del video.", ambiguo=True)
         real = ((r or {}).get("status") or {}).get("privacyStatus") or p["privacidad"]
-        publicados.marcar(db, p["grupo_id"], p["archivo_id"], "youtube")
-        estado, pendientes = publicados.intentar_mover(app, p["grupo_id"], p["archivo_id"])
+        if not publish_at:      # lo programado se marca y se mueve cuando sale (lo hace el reloj)
+            publicados.marcar(db, p["grupo_id"], p["archivo_id"], "youtube")
+            estado, pendientes = publicados.intentar_mover(app, p["grupo_id"], p["archivo_id"])
         nota = "" if real == p["privacidad"] else " YouTube lo dejó «%s» aunque pediste «%s»." % (real, p["privacidad"])
-        _set(db, post_id, estado="publicado", video_id=vid, url="https://youtu.be/%s" % vid, publicada=ahora(),
-             mensaje="Publicado en YouTube." + nota + " " + publicados.frase(estado, pendientes))
+        if publish_at:
+            _set(db, post_id, estado="programado", video_id=vid, url="https://youtu.be/%s" % vid,
+                 mensaje="Programado en YouTube para %s (se cambia o cancela en YouTube Studio). " % p["programada_para"].replace("T", " ")[:16]
+                )
+        else:
+            _set(db, post_id, estado="publicado", video_id=vid, url="https://youtu.be/%s" % vid, publicada=ahora(),
+                 mensaje="Publicado en YouTube." + nota + " " + publicados.frase(estado, pendientes))
     except YTError as exc:
         if exc.ambiguo:
             _set(db, post_id, estado="sin_confirmar",
@@ -266,7 +282,7 @@ def programar(app, grupo_id, archivo_id, archivo, titulo="", descripcion="", tag
                "estado, mensaje, creada, actualizada) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                (pid, grupo_id, archivo_id, archivo, titulo, limpiar(descripcion, DESC_MAX), ",".join(limpiar_tags(tags)), privacidad,
                 tp._iso(dt), "programado", "Programado en la app para %s." % tp._iso(dt).replace("T", " ")[:16], hora, hora))
-    if not cuando and _tomar(db, pid):
+    if (not cuando or _nativa(cfg, tp._iso(dt), privacidad)) and _tomar(db, pid):
         _lanzar(app, pid)
     return pid, None
 
@@ -275,7 +291,7 @@ def cancelar(app, post_id, grupo_id):
     """Solo las programadas o vencidas. Devuelve True si cancelo."""
     filas = app.config["DB"].run(
         "UPDATE youtube_posts SET estado = 'cancelado', mensaje = %s, actualizada = %s WHERE id = %s AND grupo_id = %s "
-        "AND estado IN ('programado', 'vencido') RETURNING id", ("Cancelado por el usuario.", ahora(), post_id, grupo_id))
+        "AND estado IN ('programado', 'vencido') AND video_id IS NULL RETURNING id", ("Cancelado por el usuario.", ahora(), post_id, grupo_id))
     return bool(filas)
 
 
@@ -285,9 +301,14 @@ def tick(app):
     db, cfg = app.config["DB"], app.config["DK"]
     ahora_local = tp._now(cfg)
     limite = tp._iso(ahora_local - timedelta(minutes=tp._tolerancia(cfg)))
-    debidas = db.run("SELECT id FROM youtube_posts WHERE estado = 'programado' AND programada_para <= %s AND programada_para >= %s "
+    debidas = db.run("SELECT id FROM youtube_posts WHERE estado = 'programado' AND video_id IS NULL AND programada_para <= %s AND programada_para >= %s "
                      "ORDER BY programada_para", (tp._iso(ahora_local), limite))
-    db.run("UPDATE youtube_posts SET estado = 'vencido', mensaje = %s, actualizada = %s WHERE estado = 'programado' AND programada_para < %s",
+    for f in db.run("UPDATE youtube_posts SET estado = 'publicado', publicada = %s, mensaje = %s WHERE estado = 'programado' "
+                    "AND video_id IS NOT NULL AND programada_para <= %s RETURNING grupo_id, archivo_id",
+                    (ahora(), "Publicado en YouTube a la hora programada.", tp._iso(ahora_local))):
+        publicados.marcar(db, f["grupo_id"], f["archivo_id"], "youtube")
+        publicados.intentar_mover(app, f["grupo_id"], f["archivo_id"])
+    db.run("UPDATE youtube_posts SET estado = 'vencido', mensaje = %s, actualizada = %s WHERE estado = 'programado' AND video_id IS NULL AND programada_para < %s",
            ("No salió a su hora (la app estaba apagada). Publícala ahora o cancélala.", ahora(), limite))
     corte = (datetime.now(timezone.utc) - timedelta(minutes=HUERFANA_MIN)).strftime("%Y-%m-%dT%H:%M:%SZ")
     db.run("UPDATE youtube_posts SET estado = 'sin_confirmar', mensaje = %s, actualizada = %s WHERE estado = 'subiendo' AND actualizada < %s",

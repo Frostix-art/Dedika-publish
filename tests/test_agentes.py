@@ -1104,9 +1104,9 @@ class PruebasPublicacionesAgente(PruebasAgentes):
         self.assertIn("Programado", res["youtube"]["mensaje"])
         for tabla in ("youtube_posts", "facebook_posts"):
             fila = self.db.uno("SELECT estado, programada_para FROM %s WHERE grupo_id = %%s" % tabla, (gid,))
-            self.assertEqual((fila["estado"], fila["programada_para"][:16]), ("programado", cuando))
-        ytp._lanzar.assert_not_called()      # no sale ya: lo manda el reloj a su hora
-        fbp._lanzar.assert_not_called()
+            self.assertEqual((fila["estado"], fila["programada_para"][:16]), ("subiendo" if tabla == "facebook_posts" else "programado", cuando))
+        ytp._lanzar.assert_not_called()       # YouTube no listado: se queda en la app
+        fbp._lanzar.assert_called_once()
 
     def test_programar_pide_su_permiso_y_una_fecha_valida(self):
         c, gid, llave = self.agente()      # tiene crear, pero no programar
