@@ -176,6 +176,7 @@ function Formulario({ inicial, onConectar, onCancelar }) {
 
   return (
     <form onSubmit={enviar} className="max-w-md" autoComplete="off">
+      <p className="mb-6 rounded-lg bg-[#f1f5ff] px-3.5 py-3 text-xs leading-relaxed text-[#1e3a8a]">¿No sabes cómo sacar el ID y el token? En <span className="font-semibold">Agentes</span>, tu agente te ayuda a crearlos con la skill «conectar Facebook».</p>
       <label className="block text-sm">
         Nombre de la página
         <input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={80} placeholder="Ej. Cine Express"
@@ -369,6 +370,10 @@ export default function FacebookConfig({
   const [ocupadoIg, setOcupadoIg] = useState(null)
   const [confirmar, setConfirmar] = useState(null)
   const [mensaje, setMensaje] = useState(null)
+  // «Conectar con Facebook» (OAuth) solo existe si la persona ya registró su propia app de Meta (la registra su agente con la skill
+  // «conectar Facebook»). Mientras no, se piden el ID y el token de la página. La app global de Dedika no se usa para esto.
+  const [usaOAuth, setUsaOAuth] = useState(false)
+  const CONECTAR_CON_OAUTH = usaOAuth
   const [hallazgos, setHallazgos] = useState({})   // grupoId -> { lecturas, instagram } de la última conexión o prueba (solo esta sesión)
   const sigue = useRef(true)
   const cuentaDe = (gid) => cuentas.find((c) => c.grupo_id === gid && c.conectado) || null
@@ -376,6 +381,10 @@ export default function FacebookConfig({
   const usan = grupos.filter((g) => g.redes.includes('facebook'))
 
   useEffect(() => () => { sigue.current = false }, [])
+  useEffect(() => {
+    if (!api.appPropia) return
+    api.appPropia().then((a) => { if (sigue.current) setUsaOAuth(!!a) }).catch(() => {})
+  }, [api])
   useEffect(() => {
     if (!abrir || !listo) return
     document.getElementById(`fb-${abrir}`)?.scrollIntoView({ block: 'start' })
@@ -546,7 +555,7 @@ export default function FacebookConfig({
           const formulario = !c || editando === g.id
           const trabajando = ocupado === g.id
           const eligiendo = grupoElegir === g.id
-          const esManual = !!modoManual[g.id]
+          const esManual = !CONECTAR_CON_OAUTH || !!modoManual[g.id]
 
           return (
             <section key={g.id} id={`fb-${g.id}`} aria-label={`Facebook de ${g.nombre}`} className="scroll-mt-6 py-8 first:pt-0">
@@ -588,7 +597,7 @@ export default function FacebookConfig({
                     <div className="min-w-0 flex-1 basis-80 max-w-xl">
                       {esManual ? (
                         <div>
-                          <div className="mb-4">
+                          <div className={CONECTAR_CON_OAUTH ? 'mb-4' : 'hidden'}>
                             <button type="button" onClick={() => setModoManual((m) => ({ ...m, [g.id]: false }))}
                               className="text-xs text-muted underline underline-offset-4 hover:text-black">
                               ← Volver a «Conectar con Facebook» (automático)
@@ -630,7 +639,7 @@ export default function FacebookConfig({
                       <span className={`font-medium ${reautorizar ? 'text-warn' : 'text-ok'}`}>{reautorizar ? 'Hay que volver a conectar' : 'Conectado'}</span>
                     </p>
                     {reautorizar && (
-                      <p className="mt-2 max-w-md text-xs leading-relaxed text-warn">Facebook ya no acepta el token de esta página. Vuelve a pulsar «Conectar con Facebook» para renovarlo.</p>
+                      <p className="mt-2 max-w-md text-xs leading-relaxed text-warn">Facebook ya no acepta el token de esta página. {CONECTAR_CON_OAUTH ? 'Vuelve a pulsar «Conectar con Facebook» para renovarlo.' : 'Pulsa «Cambiar datos» y pega un token nuevo de la página.'}</p>
                     )}
                     <dl className="mt-4 space-y-1.5 text-xs text-muted">
                       <div className="flex gap-2"><dt>Página en Facebook:</dt><dd className="text-black">{c.nombre_fb || c.nombre}</dd></div>
@@ -640,10 +649,10 @@ export default function FacebookConfig({
 
                     <div className="mt-6 flex flex-wrap items-center gap-2">
                       <button type="button" onClick={() => conectarOAuth(g)} disabled={trabajando}
-                        className={reautorizar ? BOTON_NEGRO : BOTON_LINEA}>
+                        className={!CONECTAR_CON_OAUTH ? 'hidden' : reautorizar ? BOTON_NEGRO : BOTON_LINEA}>
                         {trabajando ? 'Abriendo…' : reautorizar ? 'Reconectar con Facebook' : 'Reconectar'}
                       </button>
-                      <button type="button" onClick={() => setEditando(g.id)} className={BOTON_LINEA}>
+                      <button type="button" onClick={() => setEditando(g.id)} className={reautorizar && !CONECTAR_CON_OAUTH ? BOTON_NEGRO : BOTON_LINEA}>
                         Cambiar datos
                       </button>
                       <button type="button" onClick={() => probar(g)} disabled={trabajando} className={BOTON_LINEA}>{trabajando ? 'Comprobando…' : 'Probar'}</button>

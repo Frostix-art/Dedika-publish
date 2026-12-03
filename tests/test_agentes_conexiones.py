@@ -77,18 +77,19 @@ class PruebasConectar(PruebasAgentes):
         self.assertEqual(self.registrar(llave, app_id="555555555555").status_code, 409)
         self.assertEqual(self.db.uno("SELECT app_id FROM facebook_apps")["app_id"], APP)
 
-    def test_el_oauth_usa_la_app_propia_y_al_quitarla_vuelve_a_la_de_dedika(self):
+    def test_el_oauth_usa_la_app_propia_y_al_quitarla_ya_no_hay_oauth(self):
         c, gid, llave = self.preparar()
 
         def cliente_id():
             r = c.get("/api/facebook/conectar/" + gid)
             return parse_qs(urlparse(r.headers["Location"]).query)["client_id"][0]
 
-        self.assertEqual(cliente_id(), "999999")
+        self.assertIsNone(c.application.config["DK"].get("FACEBOOK_OAUTH_GLOBAL") or None)   # sin app propia ni interruptor global: no hay OAuth
+        self.assertNotIn("dialog/oauth", c.get("/api/facebook/conectar/" + gid).headers.get("Location", ""))
         self.registrar(llave)
         self.assertEqual(cliente_id(), APP)
         self.assertEqual(c.delete("/api/facebook/app", headers=ORIGEN).status_code, 200)
-        self.assertEqual(cliente_id(), "999999")
+        self.assertNotIn("dialog/oauth", c.get("/api/facebook/conectar/" + gid).headers.get("Location", ""))
 
     def test_conecta_la_pagina_y_el_instagram(self):
         _, gid, llave = self.preparar()

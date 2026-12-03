@@ -319,6 +319,8 @@ def _app():
     if propia:
         return propia
     c = _cfg()
+    if not c.get("FACEBOOK_OAUTH_GLOBAL"):     # sin app propia no hay OAuth: se pega el token de la pagina
+        return "", ""
     return c.get("FACEBOOK_APP_ID") or "", c.get("FACEBOOK_APP_SECRET") or ""
 
 

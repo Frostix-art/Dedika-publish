@@ -50,6 +50,8 @@ def cargar():
         # Cuenta de prueba para quien revisa la app (TikTok, Meta...): entra con correo y contraseña, sin Google, y ve solo datos de ejemplo.
         # Si falta cualquiera de las dos, la entrada con correo queda apagada. Ver app/auth.py (/api/auth/demo).
         # Interruptor: oculta por defecto aunque las dos variables existan. Poner DEMO_LOGIN_ACTIVO=true solo para una revision de TikTok/Meta.
+        # OAuth de Facebook con la app GLOBAL de Dedika (FACEBOOK_APP_ID/SECRET): apagado por defecto; cada persona usa su app propia.
+        "FACEBOOK_OAUTH_GLOBAL": _si("FACEBOOK_OAUTH_GLOBAL", False),
         "DEMO_LOGIN_ACTIVO": _si("DEMO_LOGIN_ACTIVO", False),
         "DEMO_EMAIL": _env("DEMO_EMAIL").lower(),
         "DEMO_PASSWORD": _env("DEMO_PASSWORD"),

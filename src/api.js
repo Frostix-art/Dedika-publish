@@ -98,6 +98,7 @@ export const driveReal = {
 export const facebookReal = {
   cuentas: () => pedir('/api/facebook/cuentas').then((j) => j.cuentas),
   conectar: (grupoId, datos) => pedir(`/api/facebook/cuentas/${g(grupoId)}`, enJson('PUT', datos)),
+  appPropia: () => pedir('/api/facebook/app').then((j) => j.app),   // app de Meta propia de la persona (si la hay, se usa OAuth)
   conectarOAuth: async (grupoId) => { window.location.href = `/api/facebook/conectar/${g(grupoId)}`; return null },
   paginasOAuth: (grupoId) => pedir(`/api/facebook/oauth/paginas/${g(grupoId)}`).then((j) => j.paginas),
   elegirOAuth: (grupoId, paginaId) => pedir(`/api/facebook/oauth/elegir/${g(grupoId)}`, enJson('POST', { pagina_id: paginaId })),

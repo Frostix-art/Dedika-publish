@@ -13,7 +13,7 @@ from app.db import Database  # noqa: E402
 ORIGEN = {"Origin": "http://localhost"}
 CFG = {"SECRET_KEY": "k" * 32, "GOOGLE_CLIENT_ID": "cid", "GOOGLE_CLIENT_SECRET": "sec", "APP_URL": "",
        "ADMIN_EMAILS": set(), "REGISTRO_ABIERTO": True, "SESION_DIAS": 30,
-       "FACEBOOK_APP_ID": "fb_app_123", "FACEBOOK_APP_SECRET": "fb_sec_456"}
+       "FACEBOOK_APP_ID": "fb_app_123", "FACEBOOK_APP_SECRET": "fb_sec_456", "FACEBOOK_OAUTH_GLOBAL": True}
 TOKEN = "EAAB" + "x" * 60 + "TOKEN-SECRETO-1234"
 PAGINA = "104729385610234"
 BUENO = {"ok": True, "nombre_fb": "Cine Express Oficial"}
