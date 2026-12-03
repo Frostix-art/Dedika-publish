@@ -37,6 +37,7 @@ const BIBLIOTECA = [
   { id: 's2', tipo: 'Proceso', titulo: 'Programar una semana de contenido', nota: 'Reparto por grupo, horas y redes sin chocar.' },
   { id: 's3', tipo: 'Plantilla', titulo: 'Título y descripción para Reels y Shorts', nota: 'Estructura, longitud y etiquetas.' },
   { id: 's4', tipo: 'Skill', titulo: 'Revisión semanal de estadísticas', nota: 'Qué mirar y cómo resumirlo.' },
+  { id: 'conectar-facebook', tipo: 'Skill', titulo: 'Conectar tu Facebook', nota: 'Tu agente te guia para crear tu app de Meta y conectar tus paginas con su token.', requiere: 'conectar' },
   { id: 's5', tipo: 'Skill', titulo: 'Mover programadas sin perder el orden', nota: 'Cambios de fecha con el calendario a la vista.' },
 ]
 
@@ -109,7 +110,7 @@ function CampoMaximo({ red, valor, onChange }) {
   )
 }
 
-function FormularioNuevo({ grupos, ocupados = new Map(), onCrear, onCancelar }) {
+function FormularioNuevo({ grupos, ocupados = new Map(), permisosOk = null, onCrear, onCancelar }) {
   const [paso, setPaso] = useState(0)
   const [nombre, setNombre] = useState('')
   const [gruposSel, setGruposSel] = useState([])
@@ -202,7 +203,7 @@ function FormularioNuevo({ grupos, ocupados = new Map(), onCrear, onCancelar }) 
         <>
           <p className="mt-1 text-sm text-slate">Marca solo lo que quieras que haga. Por cada red de publicación que elijas, el siguiente paso te pedirá sus reglas.</p>
           <div className="mt-4 grid gap-2 md:grid-cols-2">
-            {PERMISOS.map((p) => (
+            {PERMISOS.filter((p) => !permisosOk || (A_SERVIDOR[p.id] || []).every((s) => permisosOk.includes(s))).map((p) => (
               <Interruptor key={p.id} marcado={permisos.includes(p.id)} onChange={() => alternar(permisos, setPermisos, p.id)} titulo={p.titulo} nota={p.nota} red={p.red} />
             ))}
           </div>
@@ -257,7 +258,7 @@ function FormularioNuevo({ grupos, ocupados = new Map(), onCrear, onCancelar }) 
         <>
           <p className="mt-1 text-sm text-slate">Skills, plantillas y procesos de Dedika que tu agente podrá leer para trabajar mejor. Es opcional: elige solo los que quieras. Estas son de prueba; aquí irán las reales.</p>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
-            {BIBLIOTECA.map((b) => (
+            {BIBLIOTECA.filter((b) => !b.requiere || permisos.includes(b.requiere)).map((b) => (
               <Interruptor key={b.id} marcado={skillsSel.includes(b.id)} onChange={() => alternar(skillsSel, setSkillsSel, b.id)} titulo={`${b.titulo} · ${b.tipo}`} nota={b.nota} />
             ))}
           </div>
@@ -338,12 +339,14 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
   const [revocando, setRevocando] = useState(null)
   const [registro, setRegistro] = useDemoEstado('prueba.agentes.actividad', [], !real)
   const [cargandoAg, setCargandoAg] = useState(real)
+  const [permisosOk, setPermisosOk] = useState(null)           // usuario real: permisos que el servidor ofrece a esta cuenta (null = todos, prueba local)
   const [errorApi, setErrorApi] = useState(null)
 
   // Usuario real: los agentes y su actividad vienen de la base (nada se guarda en el navegador).
   async function cargarReal() {
     const [lista, actividad] = await Promise.all([agentesReal.listar(), agentesReal.actividad()])
     setAgentes(lista.agentes.filter((a) => a.estado !== 'revocada').map(deServidor))
+    setPermisosOk((lista.permisos || []).map((x) => x.id))
     setRegistro(actividad.map((x) => ({ cuando: cuandoServidor(x.creado), texto: textoActividad(x) })))
     setErrorApi(null)
   }
@@ -442,7 +445,7 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
             {onCrearGrupo && <button type="button" onClick={onCrearGrupo} className={BOTON}><Plus size={18} aria-hidden="true" />Crear grupo</button>}
           </div>
         )}
-        {abierto && !sinGrupos && <FormularioNuevo grupos={grupos} ocupados={ocupados} onCrear={crear} onCancelar={() => setAbierto(false)} />}
+        {abierto && !sinGrupos && <FormularioNuevo grupos={grupos} ocupados={ocupados} permisosOk={real ? permisosOk : null} onCrear={crear} onCancelar={() => setAbierto(false)} />}
         {!cargando && !cargandoAg && !sinGrupos && agentes.length === 0 && !abierto && <p className="mt-4 text-sm text-slate">Aún no has conectado ningún agente.</p>}
         <div className="mt-4 grid gap-5 lg:grid-cols-2">
           {agentes.map((a) => (
