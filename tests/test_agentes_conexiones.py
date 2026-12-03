@@ -46,11 +46,12 @@ class PruebasConectar(PruebasAgentes):
              mock.patch.object(facebook, "_buscar_instagram", return_value=ig):
             return self.pedir(llave, "POST", "/grupos/%s/facebook" % gid, json=cuerpo)
 
-    def test_conectar_es_solo_de_administrador(self):
+    def test_conectar_esta_abierto_a_cuentas_normales(self):
         self.primer_admin()     # la primera cuenta de una base nueva es admin: ana debe ser miembro
         c = self.cliente()
+        self.assertIn("conectar", [p["id"] for p in c.get("/api/agentes").get_json()["permisos"]])
         r, _ = self.crear(c, [self.grupo(c)], permisos=("conectar",))
-        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.status_code, 201, r.get_json())
 
     def test_sin_el_permiso_da_403(self):
         _, gid, llave = self.preparar(permisos=("leer",))

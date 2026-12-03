@@ -99,12 +99,13 @@ class PruebasAgentes(unittest.TestCase):
         """En una base nueva la primera cuenta que entra es la del administrador: se crea una para que las demas sean miembros."""
         self.cliente("s0", "root@gmail.com")
 
-    def test_facebook_solo_admin(self):
+    def test_facebook_abierto_a_cuentas_normales(self):
         self.primer_admin()
         c = self.cliente()
         gid = self.grupo(c)
-        self.assertEqual(self.crear(c, [gid], permisos=["publicar_facebook"])[0].status_code, 400)
-        self.assertNotIn("publicar_facebook", [p["id"] for p in c.get("/api/agentes").get_json()["permisos"]])
+        self.assertIn("publicar_facebook", [p["id"] for p in c.get("/api/agentes").get_json()["permisos"]])
+        self.assertEqual(self.crear(c, [gid], permisos=["publicar_facebook"])[0].status_code, 400)       # falta su configuracion
+        self.assertEqual(self.crear(c, [gid], permisos=["publicar_facebook"], config={"facebook": {"max_por_dia": 5}})[0].status_code, 201)
         a = self.cliente("s9", "jefe@gmail.com", extra={"ADMIN_EMAILS": {"jefe@gmail.com"}})
         self.assertEqual(self.crear(a, [self.grupo(a)], permisos=["publicar_facebook"])[0].status_code, 400)       # falta su configuracion
         self.assertEqual(self.crear(a, [self.grupo(a, "Otro")], permisos=["publicar_facebook"], config={"facebook": {"max_por_dia": 5}})[0].status_code, 201)

@@ -52,7 +52,7 @@ PERMISOS = {
     "publicar_youtube": {"texto": "Publicar en YouTube", "disponible": True},
     "publicar_facebook": {"texto": "Publicar en Facebook (modo desarrollador)", "disponible": True},
 }
-SOLO_ADMIN = {"publicar_facebook", "conectar"}   # la app no esta verificada para paginas ajenas: solo con el token de paginas propias
+SOLO_ADMIN = set()   # permisos reservados a administradores: ninguno. publicar_facebook y conectar se abrieron a cualquier cuenta el 02/12 (paginas propias con su propio token / app de Meta propia)
 
 # Configuracion por red (la fija la persona en el asistente; el servidor la valida y se la entrega al agente en /yo).
 # Cada red que el agente puede publicar (permiso publicar_<red>) necesita su configuracion.
