@@ -69,7 +69,7 @@ def publico(u):
 
 
 # --------------------------------------------------------------------------- cuenta de prueba (para quien revisa la app)
-# DEMO_EMAIL + DEMO_PASSWORD (Railway) activan una entrada con correo y contraseña, sin Google. NO crea ningun usuario en la base:
+# OCULTA por defecto: hace falta ademas DEMO_LOGIN_ACTIVO=true. DEMO_EMAIL + DEMO_PASSWORD (Railway) activan una entrada con correo y contraseña, sin Google. NO crea ningun usuario en la base:
 # da una cookie firmada que solo hace que /api/auth/me devuelva el usuario demo. Como current_user() no la ve, todas las rutas
 # reales de la API le responden 401: la pantalla usa sus datos de ejemplo en memoria y no puede leer, publicar ni conectar nada real.
 _FALLOS_DEMO = {}      # ip -> momentos (time.time) de sus intentos fallidos recientes (por proceso)
@@ -79,7 +79,7 @@ VENTANA_DEMO = 900     # segundos
 
 def demo_activo():
     cfg = _cfg()
-    return bool(cfg.get("DEMO_EMAIL") and cfg.get("DEMO_PASSWORD"))
+    return bool(cfg.get("DEMO_LOGIN_ACTIVO") and cfg.get("DEMO_EMAIL") and cfg.get("DEMO_PASSWORD"))
 
 
 def _firmador_demo():

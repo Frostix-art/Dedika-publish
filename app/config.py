@@ -49,6 +49,8 @@ def cargar():
         "CONTACTO_ACCESO": _env("CONTACTO_ACCESO"),            # texto que ve quien no está en la lista (ej. un WhatsApp o correo)
         # Cuenta de prueba para quien revisa la app (TikTok, Meta...): entra con correo y contraseña, sin Google, y ve solo datos de ejemplo.
         # Si falta cualquiera de las dos, la entrada con correo queda apagada. Ver app/auth.py (/api/auth/demo).
+        # Interruptor: oculta por defecto aunque las dos variables existan. Poner DEMO_LOGIN_ACTIVO=true solo para una revision de TikTok/Meta.
+        "DEMO_LOGIN_ACTIVO": _si("DEMO_LOGIN_ACTIVO", False),
         "DEMO_EMAIL": _env("DEMO_EMAIL").lower(),
         "DEMO_PASSWORD": _env("DEMO_PASSWORD"),
         "SESION_DIAS": int(_env("SESION_DIAS", "30") or 30),

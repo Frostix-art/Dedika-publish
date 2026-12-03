@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from app import auth  # noqa: E402
 from test_auth import ORIGEN, PruebasAuth, info  # noqa: E402
 
-DEMO = {"DEMO_EMAIL": "revisor@dedika.com", "DEMO_PASSWORD": "Clave-de-prueba-123"}
+DEMO = {"DEMO_LOGIN_ACTIVO": True, "DEMO_EMAIL": "revisor@dedika.com", "DEMO_PASSWORD": "Clave-de-prueba-123"}
 BUENA = {"email": "revisor@dedika.com", "clave": "Clave-de-prueba-123"}
 
 
@@ -30,6 +30,11 @@ class PruebasDemoLogin(unittest.TestCase):
         solo_uno = self.crear(DEMO_EMAIL="revisor@dedika.com", DEMO_PASSWORD="")
         self.assertFalse(solo_uno.get("/api/config").get_json()["demo_login"])
         self.assertEqual(self.entrar_demo(solo_uno).status_code, 404)
+
+    def test_con_las_variables_pero_sin_el_interruptor_queda_oculta(self):
+        c = self.crear(DEMO_EMAIL=DEMO["DEMO_EMAIL"], DEMO_PASSWORD=DEMO["DEMO_PASSWORD"])
+        self.assertFalse(c.get("/api/config").get_json()["demo_login"])
+        self.assertEqual(self.entrar_demo(c).status_code, 404)
 
     def test_con_las_variables_la_configuracion_lo_avisa(self):
         self.assertTrue(self.crear(**DEMO).get("/api/config").get_json()["demo_login"])
