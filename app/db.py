@@ -490,6 +490,8 @@ class Database:
         self._agregar_columna("muse_config", "tt_privacidad", "TEXT NOT NULL DEFAULT 'privado'")
         # Configuracion por red de cada agente (reglas de publicacion que fijo la persona en el asistente). JSON.
         self._agregar_columna("agentes_llaves", "config", "TEXT NOT NULL DEFAULT '{}'")
+        # Miniatura propia de YouTube: id de una imagen del Drive del grupo (vacio = la que elija YouTube).
+        self._agregar_columna("youtube_posts", "miniatura_id", "TEXT")
         self._quitar_instagram_elegido()
 
     def _agregar_columna(self, tabla, columna, tipo):

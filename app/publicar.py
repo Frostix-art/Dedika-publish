@@ -54,7 +54,7 @@ def redes(grupo_id):
 @bp.post("/api/publicar/grupos/<grupo_id>/videos/<archivo_id>")
 def publicar(grupo_id, archivo_id):
     """Publica ya (sin `cuando`) o programa (con `cuando`, ISO) el video en Facebook y/o YouTube.
-    Cuerpo: {cuando?, facebook?: {descripcion}, youtube?: {titulo, descripcion, tags, privacidad}}.
+    Cuerpo: {cuando?, facebook?: {descripcion}, youtube?: {titulo, descripcion, tags, privacidad, miniatura_id}}.
     Responde una entrada por red pedida: {ok, id, mensaje} o {ok: false, error}. Una red que falla no frena a la otra."""
     app, db = current_app._get_current_object(), current_app.config["DB"]
     if not _grupo(grupo_id):
@@ -78,8 +78,15 @@ def publicar(grupo_id, archivo_id):
             tags = datos.get("tags") or []
             if isinstance(tags, str):
                 tags = [t for t in tags.replace("\n", ",").split(",")]
+            miniatura = str(datos.get("miniatura_id") or "").strip() or None
+            if miniatura:
+                try:
+                    drive._cadena(c, miniatura)      # la imagen tambien tiene que estar dentro de DEDIKA APP
+                except drive.DriveError as e:
+                    resultado[red] = {"ok": False, "error": "Miniatura: " + e.mensaje}
+                    continue
             pid, error = ytp.programar(app, grupo_id, archivo_id, archivo, str(datos.get("titulo") or ""), str(datos.get("descripcion") or ""),
-                                       tags, datos.get("privacidad"), cuando=cuando)
+                                       tags, datos.get("privacidad"), cuando=cuando, miniatura_id=miniatura)
         if error:
             resultado[red] = {"ok": False, "error": error}
         else:

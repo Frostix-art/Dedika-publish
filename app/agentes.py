@@ -526,8 +526,8 @@ def _que_puede_hacer(llave):
             item["forma"] = {
                 "archivo_id": "Id del video dentro de DEDIKA APP en el Drive del grupo (obligatorio).",
                 "facebook": "Opcional: {descripcion}. Solo si tu llave puede publicar en Facebook.",
-                "tiktok": "Opcional: {descripcion}. Solo si tu llave puede publicar en TikTok. Privacidad, comentarios, duo y stitch los fijo la persona; sale YA (sin `cuando`).",
-                "youtube": "Opcional: {titulo, descripcion, tags}. La privacidad la fija la persona, no tu agente.",
+                "tiktok": "Opcional: {descripcion, portada_segundo (momento del video que sale de portada)}. Solo si tu llave puede publicar en TikTok. Privacidad, comentarios, duo y stitch los fijo la persona; sale YA (sin `cuando`).",
+                "youtube": "Opcional: {titulo, descripcion, tags, miniatura_id (id de una imagen JPG o PNG de hasta 2 MB dentro de DEDIKA APP)}. La privacidad la fija la persona, no tu agente.",
                 "cuando": "Opcional: hora futura en ISO 8601 (ej. 2026-12-05T18:30; sin zona es la hora local de la app), a 2 minutos o mas. Pide el permiso programar.",
                 "nota": "Manda al menos una red. Sale ya; con `cuando` queda programada (Facebook y YouTube; TikTok solo sale ya).",
             }
@@ -866,6 +866,14 @@ def _tiktok_hoy(grupo_id):
                      "AND creado >= %s", (grupo_id, inicio))["n"]
 
 
+def _portada_ms(datos):
+    """Momento del video que TikTok usa de portada (su API no acepta una imagen aparte)."""
+    try:
+        return max(0, min(int(float(datos.get("portada_segundo") or 0) * 1000), 3600000))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 def _publicar_tiktok(llave, grupo_id, archivo_id, datos, reglas):
     """Publica YA un video de Drive en la cuenta OFICIAL de TikTok del grupo (Direct Post), con lo que la persona fijo al crear la llave:
     privacidad, comentarios, duo y stitch (el agente solo manda la descripcion). Devuelve el dict de resultado de esa red."""
@@ -876,7 +884,7 @@ def _publicar_tiktok(llave, grupo_id, archivo_id, datos, reglas):
         return {"ok": False, "error": "Este grupo no tiene TikTok conectado: la persona debe conectarlo en la app (/cuenta)."}
     ajustes = {"title": str(datos.get("descripcion") or "")[:2200], "privacy_level": reglas["privacidad"],
                "disable_comment": not reglas.get("comentarios"), "disable_duet": not reglas.get("duo"),
-               "disable_stitch": not reglas.get("stitch"), "video_cover_timestamp_ms": 0}
+               "disable_stitch": not reglas.get("stitch"), "video_cover_timestamp_ms": _portada_ms(datos)}
     with tempfile.TemporaryDirectory() as tmp:
         try:
             ruta, _nombre = tp._bajar(current_app._get_current_object(), grupo_id, archivo_id, tmp)
@@ -898,7 +906,7 @@ def _publicar_tiktok(llave, grupo_id, archivo_id, datos, reglas):
 @bp.post("/api/agente/v1/grupos/<grupo_id>/publicaciones")
 @agente_requerido("crear")
 def publicaciones_crear(grupo_id):
-    """Publica YA un video de Drive del grupo en Facebook y/o YouTube. Cuerpo: {archivo_id, facebook?: {descripcion}, youtube?: {titulo, descripcion, tags}, tiktok?: {descripcion}}.
+    """Publica YA un video de Drive del grupo en Facebook y/o YouTube. Cuerpo: {archivo_id, facebook?: {descripcion}, youtube?: {titulo, descripcion, tags, miniatura_id}, tiktok?: {descripcion, portada_segundo}}.
     Cada red pide su permiso publicar_<red>; la privacidad de YouTube y el tope diario son los que fijo la persona en la llave.
     Con `cuando` (ISO 8601, hora futura) y el permiso programar, la deja programada en vez de publicarla ya.
     Una red que falla no frena a la otra. TikTok sale YA (no se programa todavia) por el sistema oficial, con la privacidad,
@@ -956,8 +964,15 @@ def publicaciones_crear(grupo_id):
             tags = datos.get("tags") or []
             if isinstance(tags, str):
                 tags = tags.replace("\n", ",").split(",")
+            miniatura = str(datos.get("miniatura_id") or "").strip() or None
+            if miniatura:
+                try:
+                    drive._cadena(c, miniatura)      # la imagen tambien tiene que estar dentro de DEDIKA APP
+                except drive.DriveError as e:
+                    resultado[red] = {"ok": False, "error": "miniatura_id: " + e.mensaje}
+                    continue
             pid, error = ytp.programar(app, grupo_id, archivo_id, archivo, str(datos.get("titulo") or ""), str(datos.get("descripcion") or ""),
-                                       tags, reglas.get("privacidad"), cuando=cuando)
+                                       tags, reglas.get("privacidad"), cuando=cuando, miniatura_id=miniatura)
         if error:
             resultado[red] = {"ok": False, "error": error}
         elif hora:

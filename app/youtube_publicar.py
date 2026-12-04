@@ -26,6 +26,9 @@ from . import drive, publicados, tiktok_publicar as tp, youtube
 from .db import ahora, nuevo_id
 
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
+THUMB_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
+MINIATURA_MAX = 2 * 1024 * 1024           # tope de YouTube para miniaturas
+MINIATURA_TIPOS = ("image/jpeg", "image/png")
 CHUNK = 8 * 1024 * 1024                  # multiplo de 256 KB, como pide la subida reanudable
 MIMES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
 PRIVACIDADES = ("public", "unlisted", "private")
@@ -184,6 +187,33 @@ def _subir(token, ruta, p):
     return resultado
 
 
+def _poner_miniatura(app, c, token, video_id, miniatura_id):
+    """Pone la imagen de Drive como miniatura. Devuelve la nota para la persona. Nunca lanza: el video ya esta en YouTube."""
+    fallo = " La miniatura NO se puso: "
+    try:
+        with app.app_context():
+            dc = tp._cuenta_drive(app.config["DB"], c["grupo_id"])
+            meta = drive._api(dc, "GET", "/files/" + drive._id(miniatura_id), params={"fields": "mimeType,size,trashed"})
+            tipo = meta.get("mimeType")
+            if meta.get("trashed") or tipo not in MINIATURA_TIPOS:
+                return fallo + "tiene que ser una imagen JPG o PNG del Drive."
+            if int(meta.get("size") or 0) > MINIATURA_MAX:
+                return fallo + "la imagen pesa mas de 2 MB."
+            r = drive._http("GET", drive.API + "/files/" + drive._id(miniatura_id), params={"alt": "media"},
+                            headers={"Authorization": "Bearer " + drive._token(dc)}, timeout=(15, 120))
+        if r.status_code >= 400:
+            return fallo + "no pude bajar la imagen de Drive."
+        y = _http("POST", THUMB_URL, params={"videoId": video_id, "uploadType": "media"}, data=r.content, timeout=120,
+                  headers={"Authorization": "Bearer " + token, "Content-Type": tipo})
+        if y.status_code == 403:
+            return fallo + "YouTube no lo permite en este canal (verifica el canal en YouTube Studio)."
+        if y.status_code >= 400:
+            return fallo + youtube._traducir(y).mensaje
+        return " Miniatura puesta."
+    except Exception as exc:  # noqa: BLE001
+        return fallo + str(getattr(exc, "mensaje", exc))[:120]
+
+
 def _nativa(cfg, programada_para, privacidad):
     """publishAt (UTC) para programar en el propio YouTube, o None. YouTube solo programa videos que van a quedar publicos."""
     dt = tp._parse_cuando(cfg, programada_para)
@@ -220,6 +250,7 @@ def _publicar(app, post_id):
         vid = (r or {}).get("id")
         if not vid:
             raise YTError("YouTube no devolvió el id del video.", ambiguo=True)
+        mini = _poner_miniatura(app, c, token, vid, p["miniatura_id"]) if p.get("miniatura_id") else ""
         real = ((r or {}).get("status") or {}).get("privacyStatus") or p["privacidad"]
         if not publish_at:      # lo programado se marca y se mueve cuando sale (lo hace el reloj)
             publicados.marcar(db, p["grupo_id"], p["archivo_id"], "youtube")
@@ -227,11 +258,11 @@ def _publicar(app, post_id):
         nota = "" if real == p["privacidad"] else " YouTube lo dejó «%s» aunque pediste «%s»." % (real, p["privacidad"])
         if publish_at:
             _set(db, post_id, estado="programado", video_id=vid, url="https://youtu.be/%s" % vid,
-                 mensaje="Programado en YouTube para %s (se cambia o cancela en YouTube Studio). " % p["programada_para"].replace("T", " ")[:16]
+                 mensaje="Programado en YouTube para %s (se cambia o cancela en YouTube Studio)." % p["programada_para"].replace("T", " ")[:16] + mini
                 )
         else:
             _set(db, post_id, estado="publicado", video_id=vid, url="https://youtu.be/%s" % vid, publicada=ahora(),
-                 mensaje="Publicado en YouTube." + nota + " " + publicados.frase(estado, pendientes))
+                 mensaje="Publicado en YouTube." + nota + mini + " " + publicados.frase(estado, pendientes))
     except YTError as exc:
         if exc.ambiguo:
             _set(db, post_id, estado="sin_confirmar",
@@ -254,7 +285,7 @@ def _lanzar(app, post_id):
 
 
 # ---------------------------------------------------------------- programar / cancelar
-def programar(app, grupo_id, archivo_id, archivo, titulo="", descripcion="", tags=None, privacidad=None, cuando=None, forzar=False):
+def programar(app, grupo_id, archivo_id, archivo, titulo="", descripcion="", tags=None, privacidad=None, cuando=None, forzar=False, miniatura_id=None):
     """Guarda una publicacion LOCAL. cuando=None -> se publica ya. Devuelve (id, error).
     forzar=True (la persona pidio reintentar): se salta el aviso de video repetido."""
     db, cfg = app.config["DB"], app.config["DK"]
@@ -282,6 +313,8 @@ def programar(app, grupo_id, archivo_id, archivo, titulo="", descripcion="", tag
                "estado, mensaje, creada, actualizada) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                (pid, grupo_id, archivo_id, archivo, titulo, limpiar(descripcion, DESC_MAX), ",".join(limpiar_tags(tags)), privacidad,
                 tp._iso(dt), "programado", "Programado en la app para %s." % tp._iso(dt).replace("T", " ")[:16], hora, hora))
+        if miniatura_id:
+            db.run("UPDATE youtube_posts SET miniatura_id = %s WHERE id = %s", (miniatura_id, pid))
     if (not cuando or _nativa(cfg, tp._iso(dt), privacidad)) and _tomar(db, pid):
         _lanzar(app, pid)
     return pid, None

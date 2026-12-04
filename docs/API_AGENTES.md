@@ -135,8 +135,8 @@ Cuerpo (JSON):
 - `archivo_id`: Id del video dentro de DEDIKA APP en el Drive del grupo. (obligatorio)
 - `cuando`: Hora futura en ISO 8601 (ej. 2026-12-05T18:30; sin zona es la hora local de la app), a 2 minutos o más. Opcional: sin ella sale ya. Pide además el permiso programar.
 - `facebook`: {descripcion}. Opcional: solo si la llave puede publicar en Facebook.
-- `youtube`: {titulo, descripcion, tags}. Opcional: solo si la llave puede publicar en YouTube. La privacidad no se elige aquí: la fijó la persona.
-- `tiktok`: {descripcion}. Opcional: solo si la llave puede publicar en TikTok. Privacidad, comentarios, dúo y stitch no se eligen aquí: los fijó la persona al crear la llave. Solo sale YA (con `cuando` da 400).
+- `youtube`: {titulo, descripcion, tags, miniatura_id}. miniatura_id: id de una imagen JPG o PNG de hasta 2 MB dentro de DEDIKA APP. Opcional: solo si la llave puede publicar en YouTube. La privacidad no se elige aquí: la fijó la persona.
+- `tiktok`: {descripcion, portada_segundo}. portada_segundo: momento del video que sale de portada. Opcional: solo si la llave puede publicar en TikTok. Privacidad, comentarios, dúo y stitch no se eligen aquí: los fijó la persona al crear la llave. Solo sale YA (con `cuando` da 400).
 
 Ejemplo:
 
@@ -150,6 +150,7 @@ Responde:
 {"archivo": "video.mp4", "resultado": {"youtube": {"ok": true, "id": "...", "mensaje": "Enviando ahora..."}, "facebook": {"ok": false, "error": "..."}}}
 ```
 
+- Miniatura: solo YouTube acepta imagen propia. Si YouTube la rechaza, el video se publica igual y el mensaje de la publicación lo dice. En TikTok solo se elige un momento del video; los Reels de Facebook no permiten elegir portada.
 - Manda al menos una red. Una red que falla no frena a la otra: cada una trae su propio ok o error.
 - 201 si al menos una red se envió; 409 si ninguna se pudo enviar. 403 si la llave no puede publicar en una red pedida.
 - El tope diario por red (max_por_dia) lo fijó la persona; al llegar a él, esa red responde con error hasta el día siguiente (hora local de la app). Una publicación programada cuenta en el día de su hora, no en el que se creó.
