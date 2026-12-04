@@ -29,6 +29,9 @@ UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
 THUMB_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
 MINIATURA_MAX = 2 * 1024 * 1024           # tope de YouTube para miniaturas
 MINIATURA_TIPOS = ("image/jpeg", "image/png")
+VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
+PROCESO_ESPERA_SEG = 15                   # cada cuanto se pregunta si YouTube ya proceso el video
+PROCESO_VECES = 80                        # 80 x 15 s = 20 minutos como mucho
 CHUNK = 8 * 1024 * 1024                  # multiplo de 256 KB, como pide la subida reanudable
 MIMES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
 PRIVACIDADES = ("public", "unlisted", "private")
@@ -187,6 +190,24 @@ def _subir(token, ruta, p):
     return resultado
 
 
+def _esperar_procesado(token, video_id):
+    """True cuando YouTube termino de procesar. En los Shorts, una miniatura puesta antes se acepta pero NO se aplica."""
+    for _ in range(PROCESO_VECES):
+        try:
+            r = _http("GET", VIDEOS_URL, params={"part": "processingDetails", "id": video_id},
+                      headers={"Authorization": "Bearer " + token}, timeout=30)
+            items = r.json().get("items") if r.status_code == 200 else None
+            estado = ((items[0].get("processingDetails") or {}).get("processingStatus")) if items else None
+        except (requests.RequestException, ValueError):
+            estado = None
+        if estado == "succeeded":
+            return True
+        if estado in ("failed", "terminated"):
+            return False
+        time.sleep(PROCESO_ESPERA_SEG)
+    return False
+
+
 def _poner_miniatura(app, c, token, video_id, miniatura_id):
     """Pone la imagen de Drive como miniatura. Devuelve la nota para la persona. Nunca lanza: el video ya esta en YouTube."""
     fallo = " La miniatura NO se puso: "
@@ -203,13 +224,15 @@ def _poner_miniatura(app, c, token, video_id, miniatura_id):
                             headers={"Authorization": "Bearer " + drive._token(dc)}, timeout=(15, 120))
         if r.status_code >= 400:
             return fallo + "no pude bajar la imagen de Drive."
+        if not _esperar_procesado(token, video_id):
+            return fallo + "YouTube no termino de procesar el video a tiempo; ponla en YouTube Studio."
         y = _http("POST", THUMB_URL, params={"videoId": video_id, "uploadType": "media"}, data=r.content, timeout=120,
                   headers={"Authorization": "Bearer " + token, "Content-Type": tipo})
         if y.status_code == 403:
             return fallo + "YouTube no lo permite en este canal (verifica el canal en YouTube Studio)."
         if y.status_code >= 400:
             return fallo + youtube._traducir(y).mensaje
-        return " Miniatura puesta."
+        return " Miniatura enviada a YouTube."
     except Exception as exc:  # noqa: BLE001
         return fallo + str(getattr(exc, "mensaje", exc))[:120]
 
@@ -250,7 +273,6 @@ def _publicar(app, post_id):
         vid = (r or {}).get("id")
         if not vid:
             raise YTError("YouTube no devolvió el id del video.", ambiguo=True)
-        mini = _poner_miniatura(app, c, token, vid, p["miniatura_id"]) if p.get("miniatura_id") else ""
         real = ((r or {}).get("status") or {}).get("privacyStatus") or p["privacidad"]
         if not publish_at:      # lo programado se marca y se mueve cuando sale (lo hace el reloj)
             publicados.marcar(db, p["grupo_id"], p["archivo_id"], "youtube")
@@ -258,11 +280,16 @@ def _publicar(app, post_id):
         nota = "" if real == p["privacidad"] else " YouTube lo dejó «%s» aunque pediste «%s»." % (real, p["privacidad"])
         if publish_at:
             _set(db, post_id, estado="programado", video_id=vid, url="https://youtu.be/%s" % vid,
-                 mensaje="Programado en YouTube para %s (se cambia o cancela en YouTube Studio)." % p["programada_para"].replace("T", " ")[:16] + mini
+                 mensaje="Programado en YouTube para %s (se cambia o cancela en YouTube Studio)." % p["programada_para"].replace("T", " ")[:16]
                 )
         else:
             _set(db, post_id, estado="publicado", video_id=vid, url="https://youtu.be/%s" % vid, publicada=ahora(),
-                 mensaje="Publicado en YouTube." + nota + mini + " " + publicados.frase(estado, pendientes))
+                 mensaje="Publicado en YouTube." + nota + " " + publicados.frase(estado, pendientes))
+        if p.get("miniatura_id"):      # el video ya quedo guardado: esperar el procesado no lo pone en riesgo
+            base = db.uno("SELECT mensaje FROM youtube_posts WHERE id = %s", (post_id,))["mensaje"].strip()
+            _set(db, post_id, mensaje=base + " Esperando que YouTube procese el video para poner la miniatura.")
+            mini = _poner_miniatura(app, c, token, vid, p["miniatura_id"])
+            _set(db, post_id, mensaje=base + mini)
     except YTError as exc:
         if exc.ambiguo:
             _set(db, post_id, estado="sin_confirmar",

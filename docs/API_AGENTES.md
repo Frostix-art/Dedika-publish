@@ -150,7 +150,7 @@ Responde:
 {"archivo": "video.mp4", "resultado": {"youtube": {"ok": true, "id": "...", "mensaje": "Enviando ahora..."}, "facebook": {"ok": false, "error": "..."}}}
 ```
 
-- Miniatura: solo YouTube acepta imagen propia. Si YouTube la rechaza, el video se publica igual y el mensaje de la publicación lo dice. En TikTok solo se elige un momento del video; los Reels de Facebook no permiten elegir portada.
+- Miniatura: solo YouTube acepta imagen propia. Se manda cuando YouTube termina de procesar el video (unos minutos): el mensaje dice "Miniatura enviada" al terminar. Si YouTube la rechaza, el video se publica igual y el mensaje de la publicación lo dice. En TikTok solo se elige un momento del video; los Reels de Facebook no permiten elegir portada.
 - Manda al menos una red. Una red que falla no frena a la otra: cada una trae su propio ok o error.
 - 201 si al menos una red se envió; 409 si ninguna se pudo enviar. 403 si la llave no puede publicar en una red pedida.
 - El tope diario por red (max_por_dia) lo fijó la persona; al llegar a él, esa red responde con error hasta el día siguiente (hora local de la app). Una publicación programada cuenta en el día de su hora, no en el que se creó.
