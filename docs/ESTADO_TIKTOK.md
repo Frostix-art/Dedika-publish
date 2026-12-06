@@ -344,3 +344,13 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - Respuesta: `grupo`, `redes` (seguidores, alcance, estado ok/sin_dato/reconectar), `serie`, `proxima`, `ultima`, `mejor`, `avisos`, `nota`. null = la red no lo entregó (nunca un cero inventado).
 - Pruebas: clase `PruebasEstadisticasAgente` (3) en tests/test_agentes.py; test_agentes + test_gemini_dedika + test_estadisticas 245 OK. Siguen en «próximamente»: TikTok y el ejecutor diario.
 - TikTok por agente (02/12): `POST /api/agente/v1/grupos/{grupo}/publicaciones` acepta `tiktok: {descripcion}` (permiso `publicar_tiktok`, ya disponible). Sale YA por el sistema oficial (`tiktok_oficial.publicar_video`, cuenta oficial del grupo) con la privacidad, comentarios, duo y stitch que la persona fijo al crear la llave; el agente solo manda la descripcion. Decision del dueno: sin aprobacion por video (la persona autorizo al crear el agente). Tope diario por grupo contado en `agentes_actividad` (accion `tiktok.publicado`; un envio fallido no cuenta). Sin TikTok conectado en el grupo: error en esa red. Con `cuando` da 400: programar en TikTok todavia no existe (haria falta tabla y reloj propios; reutilizar muse_publish.py). No marca el video en YA PUBLICADOS (igual que la pantalla Publicar de /cuenta).
+
+## Revisar videos por la API de agentes (05/12/2026)
+
+- `GET /api/agente/v1/grupos/{grupo}/publicaciones`: Facebook, YouTube y TikTok, con `video_id`, `url`, `publish_id`; `?red=`, `?limite=`, `?desde=`.
+- `GET .../publicaciones/{red}/{post_id}/estado`: pregunta a la red el estado real (publicado, programado, procesando, fallido, no_existe, sin_subir, desconocido). No cambia Facebook ni YouTube; en TikTok actualiza lo anotado.
+- `GET .../grupos/{grupo}/videos/{youtube|facebook}`: todo el canal o la página, por páginas (`?cursor=`; Facebook `?tipo=reels|videos`). Pide además `publicar_<red>`.
+- Código: `app/agentes_videos.py`; pruebas: `tests/test_agentes_videos.py`. Sin permisos OAuth nuevos.
+- TikTok oficial ahora guarda cada publicación en `tiktok_oficial_posts` (desde este cambio; lo anterior no está). Se borra al desconectar la cuenta.
+- Sin probar contra las redes reales.
+- Fase 2 (necesita permisos nuevos y aprobación): TikTok `video.list`, `user.info.stats`, `video.manage`; YouTube `youtube.force-ssl`; Facebook comentarios.

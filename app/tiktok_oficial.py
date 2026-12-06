@@ -22,7 +22,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from . import cifrado, config
 from .auth import current_user
-from .db import ahora
+from .db import ahora, nuevo_id
 
 bp = Blueprint("tiktok_oficial", __name__)
 
@@ -245,6 +245,7 @@ def cuenta_desconectar():
         return jsonify({"error": "Ese grupo no existe."}), 404
     s = _cuenta_grupo(grupo_id)
     _db().run("DELETE FROM tiktok_oficial_cuentas WHERE grupo_id = %s AND usuario_id = %s", (grupo_id, u["id"]))
+    _db().run("DELETE FROM tiktok_oficial_posts WHERE grupo_id = %s", (grupo_id,))
     if s:
         cid, secreto = _cliente()
         try:
@@ -312,6 +313,47 @@ def _esperar_resultado(s, publish_id):
             return False, "TikTok no pudo publicar el video (%s)." % (d.get("fail_reason") or "sin detalle")
         time.sleep(2.5)
     return True, "Video enviado. TikTok lo esta procesando y aparecera en tu perfil en unos minutos."
+
+
+def consultar_estado(s, publish_id):
+    """Una consulta del estado de una publicacion (data de status/fetch). Lanza TikTokError si TikTok no contesta bien."""
+    try:
+        r = _http("POST", API + "/post/publish/status/fetch/", timeout=15,
+                  headers={"Authorization": "Bearer " + _token(s), "Content-Type": "application/json; charset=UTF-8"},
+                  json={"publish_id": publish_id})
+        j = r.json() if r.content else {}
+    except RuntimeError as e:
+        raise TikTokError(str(e), 401, reautorizar=True)
+    except (requests.RequestException, ValueError):
+        raise TikTokError("No pude comunicarme con TikTok. Intentalo de nuevo.", 502)
+    if r.status_code != 200 or not j.get("data"):
+        raise TikTokError(_error_tiktok(r, "TikTok no entrego el estado de la publicacion."), 502)
+    return j["data"]
+
+
+# --------------------------------------------------------------------------- registro de lo publicado
+# Anotar nunca debe romper una publicacion que ya salio: por eso cada escritura traga sus errores.
+def _registrar(s, publish_id):
+    from . import tiktok_publicar as tp     # perezoso: tiktok_publicar importa este modulo
+    try:
+        _db().run("INSERT INTO tiktok_oficial_posts (id, grupo_id, open_id, publish_id, programada_para, estado, creada) "
+                  "VALUES (%s, %s, %s, %s, %s, 'procesando', %s)",
+                  (nuevo_id(), s["grupo_id"], s.get("open_id") or "", publish_id, tp._iso(tp._now(_cfg())), ahora()))
+    except Exception as exc:
+        print("[tiktok-oauth] no pude anotar la publicacion:", exc, flush=True)
+
+
+def guardar_estado(publish_id, estado=None, mensaje=None, video_id=None, archivo_id=None, archivo=None):
+    """Completa lo anotado de una publicacion (solo los datos que se pasen)."""
+    campos = {k: v for k, v in (("estado", estado), ("mensaje", mensaje), ("video_id", video_id),
+                                ("archivo_id", archivo_id), ("archivo", archivo)) if v is not None}
+    if not publish_id or not campos:
+        return
+    try:
+        _db().run("UPDATE tiktok_oficial_posts SET %s WHERE publish_id = %%s" % ", ".join("%s = %%s" % k for k in campos),
+                  tuple(campos.values()) + (publish_id,))
+    except Exception as exc:
+        print("[tiktok-oauth] no pude actualizar la publicacion:", exc, flush=True)
 
 
 @bp.get("/api/tiktok/cuenta/creador")
@@ -405,18 +447,23 @@ def publicar_video(s, total, leer, mime, ajustes, duracion_seg=None):
         raise TikTokError(str(e), 401, reautorizar=True)
     except (requests.RequestException, ValueError):
         raise TikTokError("No pude comunicarme con TikTok. Intentalo de nuevo.", 502)
+    if info.get("publish_id"):
+        _registrar(s, info["publish_id"])
     ok, mensaje = _esperar_resultado(s, info.get("publish_id"))
+    estado = "fallido" if not ok else ("publicado" if mensaje == "Publicado en TikTok." else "procesando")
+    guardar_estado(info.get("publish_id"), estado, mensaje)
     if not ok:
         raise TikTokError(mensaje, 502)
     return info.get("publish_id"), mensaje
 
 
-def _enviar(s, total, leer, mime, ajustes):
+def _enviar(s, total, leer, mime, ajustes, archivo_id=None, archivo=None):
     """Publica el video en TikTok (Direct Post) y responde a la pagina Publicar."""
     try:
         publish_id, mensaje = publicar_video(s, total, leer, mime, ajustes)
     except TikTokError as e:
         return jsonify({"error": str(e)}), e.estado
+    guardar_estado(publish_id, archivo_id=archivo_id, archivo=archivo)
     return jsonify({"ok": True, "publish_id": publish_id, "mensaje": mensaje})
 
 
@@ -445,4 +492,4 @@ def subir_drive():
             def leer(ini, fin):
                 fh.seek(ini)
                 return fh.read(fin - ini)
-            return _enviar(s, ruta.stat().st_size, leer, mime, ajustes)
+            return _enviar(s, ruta.stat().st_size, leer, mime, ajustes, archivo_id, _nombre)

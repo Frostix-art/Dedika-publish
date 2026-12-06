@@ -489,7 +489,9 @@ def _que_puede_hacer(llave):
     """Lo PRIMERO que recibe el agente al conectarse: todo lo que puede hacer con esta llave, con la ruta de cada accion y sus limites.
     Es su guia (su 'skill' de arranque): lo que no aparezca aqui no esta permitido."""
     acciones = {
-        "leer": [{"metodo": "GET", "ruta": PUBLICACIONES_RUTA, "para": "Ver las ultimas publicaciones de un grupo suyo."}],
+        "leer": [{"metodo": "GET", "ruta": PUBLICACIONES_RUTA, "para": "Ver las publicaciones de un grupo suyo, con id del video y enlace."},
+                 {"metodo": "GET", "ruta": PUBLICACIONES_RUTA + "/{red}/{post_id}/estado", "para": "Revisar UNA publicacion preguntando a la red su estado real."},
+                 {"metodo": "GET", "ruta": "/api/agente/v1/grupos/{grupo_id}/videos/{red}", "para": "Listar los videos del canal de YouTube o la pagina de Facebook (pide tambien publicar_<red>)."}],
         "crear": [{"metodo": "POST", "ruta": PUBLICACIONES_RUTA, "para": "Publicar YA un video de Drive del grupo en las redes que tu llave puede publicar (Facebook, YouTube y TikTok)."}],
         "programar": [{"metodo": "POST", "ruta": PUBLICACIONES_RUTA, "para": "Lo mismo que crear, pero con `cuando` (hora futura): deja el video programado en vez de publicarlo ya."}],
         "mover": [{"metodo": "PATCH", "ruta": PUBLICACIONES_RUTA + "/{red}/{post_id}", "para": "Cambiar la fecha de una publicacion que sigue en la app. Lo ya programado en Facebook o YouTube se cambia alli. Cuerpo: {cuando}."}],
@@ -831,15 +833,27 @@ def pantalla_flujos_borrar(llave_id, flujo_id):
 @bp.get("/api/agente/v1/grupos/<grupo_id>/publicaciones")
 @agente_requerido("leer")
 def publicaciones(grupo_id):
-    """Ultimas publicaciones de Facebook y YouTube del grupo (programadas, en curso, publicadas o con error). Solo lectura."""
+    """Publicaciones del grupo en Facebook, YouTube y TikTok (con id del video y enlace), de la mas reciente a la mas antigua.
+    ?red= filtra una red; ?limite= (1 a 100, por defecto 30) y ?desde= pasan las paginas. Solo lectura."""
+    red_pedida = request.args.get("red") or None
+    if red_pedida and red_pedida not in REDES_PUBLICAR:
+        return _error("`red` debe ser facebook, youtube o tiktok.", 400)
+    try:
+        limite, desde = int(request.args.get("limite") or 30), int(request.args.get("desde") or 0)
+    except ValueError:
+        return _error("`limite` y `desde` son numeros enteros.", 400)
+    if not 1 <= limite <= 100 or not 0 <= desde <= 5000:
+        return _error("`limite` va de 1 a 100 y `desde` de 0 a 5000.", 400)
     db, salida = _db(), []
-    for red, tabla in (("facebook", "facebook_posts"), ("youtube", "youtube_posts")):
-        extra = ", titulo" if red == "youtube" else ""
-        for f in db.run("SELECT id, archivo, programada_para, estado, mensaje%s FROM %s WHERE grupo_id = %%s ORDER BY creada DESC LIMIT 15" % (extra, tabla), (grupo_id,)):
-            salida.append({"red": red, "id": f["id"], "archivo": f["archivo"], "titulo": f.get("titulo"),
-                           "programada_para": f["programada_para"], "estado": f["estado"], "mensaje": f["mensaje"]})
+    for red, tabla in (("facebook", "facebook_posts"), ("youtube", "youtube_posts"), ("tiktok", "tiktok_oficial_posts")):
+        if red_pedida and red != red_pedida:
+            continue
+        for f in db.run("SELECT * FROM %s WHERE grupo_id = %%s ORDER BY programada_para DESC, id LIMIT %d" % (tabla, desde + limite + 1), (grupo_id,)):
+            salida.append({"red": red, "id": f["id"], "archivo": f["archivo"], "archivo_id": f["archivo_id"], "titulo": f.get("titulo"),
+                           "programada_para": f["programada_para"], "estado": f["estado"], "mensaje": f["mensaje"],
+                           "video_id": f["video_id"], "url": f.get("url"), "publish_id": f.get("publish_id")})
     salida.sort(key=lambda x: x["programada_para"] or "", reverse=True)
-    return jsonify({"publicaciones": salida[:30]})
+    return jsonify({"publicaciones": salida[desde:desde + limite], "siguiente": desde + limite if len(salida) > desde + limite else None})
 
 
 def _publicadas_el_dia(red, grupo_id, dia, excepto=None):
@@ -899,6 +913,7 @@ def _publicar_tiktok(llave, grupo_id, archivo_id, datos, reglas):
                 publish_id, mensaje = tto.publicar_video(cuenta, ruta.stat().st_size, leer, mime, ajustes)
             except tto.TikTokError as e:
                 return {"ok": False, "error": str(e)}
+    tto.guardar_estado(publish_id, archivo_id=archivo_id, archivo=_nombre)
     _anotar(llave, grupo_id, "tiktok.publicado", "ok", archivo_id)
     return {"ok": True, "id": publish_id, "mensaje": mensaje}
 

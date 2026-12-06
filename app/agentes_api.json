@@ -103,10 +103,44 @@
       "llave": true,
       "estado": "disponible",
       "titulo": "Ver publicaciones de un grupo",
-      "para": "Las últimas 30 publicaciones de Facebook y YouTube del grupo (programadas, en curso, publicadas o con error), de la más reciente a la más antigua. Solo lectura.",
-      "respuesta": "{\"publicaciones\": [{\"red\": \"youtube\", \"id\": \"...\", \"archivo\": \"video.mp4\", \"titulo\": \"...\", \"programada_para\": \"...\", \"estado\": \"programada\", \"mensaje\": \"...\"}]}",
+      "para": "Publicaciones del grupo en Facebook, YouTube y TikTok (programadas, en curso, publicadas o con error), de la más reciente a la más antigua, con el id del video y el enlace cuando existen. Filtros: ?red=, ?limite= (1 a 100, por defecto 30) y ?desde=. Solo lectura.",
+      "respuesta": "{\"publicaciones\": [{\"red\": \"youtube\", \"id\": \"...\", \"archivo\": \"video.mp4\", \"archivo_id\": \"...\", \"titulo\": \"...\", \"programada_para\": \"...\", \"estado\": \"publicado\", \"mensaje\": \"...\", \"video_id\": \"...\", \"url\": \"https://youtu.be/...\", \"publish_id\": null}], \"siguiente\": 30}",
       "notas": [
-        "El grupo debe estar entre los grupos de la llave; si no, 403."
+        "El grupo debe estar entre los grupos de la llave; si no, 403.",
+        "`estado` es lo que anotó la app. Para lo que dice la red usa la ruta de estado.",
+        "TikTok solo aparece desde que existe este registro y se borra al desconectar la cuenta."
+      ]
+    },
+    {
+      "id": "publicacion_estado",
+      "metodo": "GET",
+      "ruta": "/api/agente/v1/grupos/{grupo_id}/publicaciones/{red}/{post_id}/estado",
+      "permiso": "leer",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Estado real de una publicación",
+      "para": "Pregunta a Facebook, YouTube o TikTok cómo está ese video ahora. red y post_id salen de la lista de publicaciones.",
+      "respuesta": "{\"red\": \"youtube\", \"id\": \"...\", \"estado_app\": \"publicado\", \"estado_real\": \"publicado\", \"en_red\": {\"video_id\": \"...\", \"url\": \"...\", \"privacidad\": \"public\", \"vistas\": 12}}",
+      "notas": [
+        "estado_real: publicado, programado, procesando, fallido, no_existe, sin_subir o desconocido.",
+        "TikTok entrega el id del video solo si es público y ya pasó su revisión; no da enlace ni cifras con los permisos actuales.",
+        "Solo lectura: no cambia nada en la red."
+      ]
+    },
+    {
+      "id": "videos_red",
+      "metodo": "GET",
+      "ruta": "/api/agente/v1/grupos/{grupo_id}/videos/{red}",
+      "permiso": "leer",
+      "llave": true,
+      "estado": "disponible",
+      "titulo": "Videos del canal o la página",
+      "para": "Lista lo que hay en el canal de YouTube o en la página de Facebook, haya salido o no de Dedika. red: youtube o facebook. Pide además publicar_<red>.",
+      "respuesta": "{\"red\": \"youtube\", \"videos\": [{\"video_id\": \"...\", \"url\": \"...\", \"estado_real\": \"publicado\", \"titulo\": \"...\"}], \"siguiente\": \"...\"}",
+      "notas": [
+        "Para la página siguiente manda ?cursor= con el valor de `siguiente`; null significa que no hay más.",
+        "En Facebook, ?tipo=reels (por defecto) o ?tipo=videos.",
+        "TikTok todavía no se puede listar: falta el permiso video.list."
       ]
     },
     {
@@ -349,8 +383,12 @@
   ],
   "proximamente": [
     {
-      "permiso": "flujos (ejecución)",
-      "texto": "Ejecutar los flujos solos cada día"
+      "permiso": "publicar_tiktok",
+      "texto": "Programar en TikTok desde esta API (hoy con `cuando` da 400)"
+    },
+    {
+      "permiso": "leer",
+      "texto": "Listar todos los videos de TikTok y ver sus cifras (faltan video.list y user.info.stats)"
     }
   ],
   "ejemplo_curl": "curl -H \"Authorization: Bearer dk_ag_TU_LLAVE\" https://dedika-app.up.railway.app/api/agente/v1/ping"

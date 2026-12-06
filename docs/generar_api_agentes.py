@@ -20,7 +20,7 @@ def generar():
     o += ["", "## Resumen de rutas", "", "| Método | Ruta | Permiso | Para qué |", "|---|---|---|---|"]
     for e in c["endpoints"]:
         o.append("| %s | `%s` | %s | %s |" % (e["metodo"], e["ruta"], ("`%s`" % e["permiso"]) if e["permiso"] else ("—" if e["llave"] else "sin llave"), e["titulo"]))
-    grupos = [("Conexión", ["indice", "ping", "docs", "yo"]), ("Publicaciones", ["publicaciones", "publicaciones_crear"]),
+    grupos = [("Conexión", ["indice", "ping", "docs", "yo"]), ("Publicaciones", ["publicaciones", "publicacion_estado", "videos_red", "publicaciones_crear", "publicaciones_mover", "estadisticas_grupo"]),
               ("Conectar cuentas y skills", ["skills_listar", "skills_leer", "facebook_app_ver", "facebook_app_guardar", "facebook_pagina_ver", "facebook_pagina_conectar"]),
               ("Flujos", ["flujos_listar", "flujos_crear", "flujos_cambiar", "flujos_pausar", "flujos_activar", "flujos_borrar"])]
     for titulo, ids in grupos:
@@ -39,7 +39,7 @@ def generar():
                 o += [""] + [("- " + n) for n in e["notas"]]
     o += ["", "## Errores", "", c["formato_error"], ""] + ["- **%s**: %s" % (x["codigo"], x["texto"]) for x in c["errores"]]
     o += ["", "## Límites", ""] + [("- " + x) for x in c["limites"]]
-    o += ["", "## Próximamente", "", "El permiso ya se puede dar a una llave, pero estas acciones todavía no existen en la API:", ""]
+    o += ["", "## Próximamente", "", "Estas acciones todavía no existen en la API:", ""]
     o += ["- `%s`: %s" % (x["permiso"], x["texto"]) for x in c["proximamente"]]
     return "\n".join(o) + "\n"
 

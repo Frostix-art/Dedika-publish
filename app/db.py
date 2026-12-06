@@ -189,6 +189,22 @@ ESQUEMA = (
     )""",
     "CREATE INDEX IF NOT EXISTS facebook_posts_grupo ON facebook_posts (grupo_id, programada_para)",
     "CREATE INDEX IF NOT EXISTS facebook_posts_estado ON facebook_posts (estado, programada_para)",
+    # Publicaciones hechas con TikTok OFICIAL (Direct Post): se guarda el publish_id para poder consultar despues su estado.
+    # Se borran al desconectar la cuenta.
+    """CREATE TABLE IF NOT EXISTS tiktok_oficial_posts (
+        id TEXT PRIMARY KEY,
+        grupo_id TEXT NOT NULL REFERENCES grupos(id) ON DELETE CASCADE,
+        open_id TEXT NOT NULL,
+        publish_id TEXT NOT NULL,
+        archivo_id TEXT NOT NULL DEFAULT '',
+        archivo TEXT NOT NULL DEFAULT '',
+        programada_para TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        mensaje TEXT,
+        video_id TEXT,
+        creada TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS tiktok_oficial_posts_grupo ON tiktok_oficial_posts (grupo_id, programada_para)",
     # Historias de Facebook (foto o video) del BANCO DE HISTORIAS. El clip no se mueve ni se marca: solo no se repite mientras tenga una
     # historia activa. estado: programado | subiendo | publicado | fallido | sin_confirmar | vencido | cancelado
     """CREATE TABLE IF NOT EXISTS facebook_historias (

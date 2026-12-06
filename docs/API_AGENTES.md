@@ -40,6 +40,8 @@ Authorization: Bearer dk_ag_XXXXXXXX
 | GET | `/api/agente/v1/docs` | — | Esta documentación en JSON |
 | GET | `/api/agente/v1/yo` | — | Quién soy y qué puedo hacer |
 | GET | `/api/agente/v1/grupos/{grupo_id}/publicaciones` | `leer` | Ver publicaciones de un grupo |
+| GET | `/api/agente/v1/grupos/{grupo_id}/publicaciones/{red}/{post_id}/estado` | `leer` | Estado real de una publicación |
+| GET | `/api/agente/v1/grupos/{grupo_id}/videos/{red}` | `leer` | Videos del canal o la página |
 | POST | `/api/agente/v1/grupos/{grupo_id}/publicaciones` | `crear` | Crear o programar una publicación |
 | PATCH | `/api/agente/v1/grupos/{grupo_id}/publicaciones/{red}/{post_id}` | `mover` | Mover una publicación de fecha |
 | GET | `/api/agente/v1/grupos/{grupo_id}/estadisticas` | `estadisticas` | Ver las estadísticas de un grupo |
@@ -112,17 +114,51 @@ Responde:
 
 ### GET `/api/agente/v1/grupos/{grupo_id}/publicaciones`
 
-**Ver publicaciones de un grupo.** Las últimas 30 publicaciones de Facebook y YouTube del grupo (programadas, en curso, publicadas o con error), de la más reciente a la más antigua. Solo lectura.
+**Ver publicaciones de un grupo.** Publicaciones del grupo en Facebook, YouTube y TikTok (programadas, en curso, publicadas o con error), de la más reciente a la más antigua, con el id del video y el enlace cuando existen. Filtros: ?red=, ?limite= (1 a 100, por defecto 30) y ?desde=. Solo lectura.
 
 - Llave: sí · Permiso: `leer`
 
 Responde:
 
 ```
-{"publicaciones": [{"red": "youtube", "id": "...", "archivo": "video.mp4", "titulo": "...", "programada_para": "...", "estado": "programada", "mensaje": "..."}]}
+{"publicaciones": [{"red": "youtube", "id": "...", "archivo": "video.mp4", "archivo_id": "...", "titulo": "...", "programada_para": "...", "estado": "publicado", "mensaje": "...", "video_id": "...", "url": "https://youtu.be/...", "publish_id": null}], "siguiente": 30}
 ```
 
 - El grupo debe estar entre los grupos de la llave; si no, 403.
+- `estado` es lo que anotó la app. Para lo que dice la red usa la ruta de estado.
+- TikTok solo aparece desde que existe este registro y se borra al desconectar la cuenta.
+
+### GET `/api/agente/v1/grupos/{grupo_id}/publicaciones/{red}/{post_id}/estado`
+
+**Estado real de una publicación.** Pregunta a Facebook, YouTube o TikTok cómo está ese video ahora. red y post_id salen de la lista de publicaciones.
+
+- Llave: sí · Permiso: `leer`
+
+Responde:
+
+```
+{"red": "youtube", "id": "...", "estado_app": "publicado", "estado_real": "publicado", "en_red": {"video_id": "...", "url": "...", "privacidad": "public", "vistas": 12}}
+```
+
+- estado_real: publicado, programado, procesando, fallido, no_existe, sin_subir o desconocido.
+- TikTok entrega el id del video solo si es público y ya pasó su revisión; no da enlace ni cifras con los permisos actuales.
+- Solo lectura: no cambia nada en la red.
+
+### GET `/api/agente/v1/grupos/{grupo_id}/videos/{red}`
+
+**Videos del canal o la página.** Lista lo que hay en el canal de YouTube o en la página de Facebook, haya salido o no de Dedika. red: youtube o facebook. Pide además publicar_<red>.
+
+- Llave: sí · Permiso: `leer`
+
+Responde:
+
+```
+{"red": "youtube", "videos": [{"video_id": "...", "url": "...", "estado_real": "publicado", "titulo": "..."}], "siguiente": "..."}
+```
+
+- Para la página siguiente manda ?cursor= con el valor de `siguiente`; null significa que no hay más.
+- En Facebook, ?tipo=reels (por defecto) o ?tipo=videos.
+- TikTok todavía no se puede listar: falta el permiso video.list.
 
 ### POST `/api/agente/v1/grupos/{grupo_id}/publicaciones`
 
@@ -158,6 +194,49 @@ Responde:
 - TikTok sale por el sistema oficial (Direct Post) de la cuenta de TikTok que la persona conectó en el grupo, con la privacidad, comentarios, dúo y stitch que fijó al crear la llave. Sale directo, sin pedir aprobación por video. Sin TikTok conectado en el grupo: error en esa red. Programar en TikTok todavía no existe: con `cuando` da 400.
 - El video pasa solo a YA PUBLICADOS cuando ya salió en todas las redes de video que usa el grupo; mientras falte alguna, se queda en DEDIKA APP.
 - Revisa el estado de lo enviado con GET /api/agente/v1/grupos/{grupo_id}/publicaciones.
+
+### PATCH `/api/agente/v1/grupos/{grupo_id}/publicaciones/{red}/{post_id}`
+
+**Mover una publicación de fecha.** Cambia la fecha de una publicación programada (o vencida) de Facebook o YouTube. Hace falta el permiso mover y poder publicar en esa red.
+
+- Llave: sí · Permiso: `mover`
+
+Cuerpo (JSON):
+
+- `cuando`: Nueva hora en ISO 8601 (ej. 2026-12-05T18:30; sin zona es la hora local de la app), a 2 minutos o más. (obligatorio)
+
+Ejemplo:
+
+```json
+{"cuando": "2026-12-05T18:30"}
+```
+
+Responde:
+
+```
+{"ok": true, "red": "youtube", "id": "...", "programada_para": "2026-12-05T18:30:00", "mensaje": "Movida a 2026-12-05 18:30."}
+```
+
+- {red} es facebook o youtube; {post_id} sale de la respuesta al programar o de GET /api/agente/v1/grupos/{grupo_id}/publicaciones.
+- Lo que ya quedo programado en Facebook o YouTube da 409: se cambia alli. Solo mueve las programadas (en la app) o vencidas que aún no salen (una vencida vuelve a quedar programada); si ya salió, se canceló o está subiendo: 409.
+- 403 si la llave no tiene mover o no puede publicar en esa red; 404 si la publicación no es de ese grupo; 400 si la fecha no es válida, ya pasó o está a menos de 2 minutos.
+- El tope diario (max_por_dia) cuenta por el día nuevo; la publicación que se mueve no cuenta contra sí misma.
+
+### GET `/api/agente/v1/grupos/{grupo_id}/estadisticas`
+
+**Ver las estadísticas de un grupo.** Seguidores, alcance, crecimiento, mejor video y lanzamientos programados de un grupo de la llave. Solo lectura.
+
+- Llave: sí · Permiso: `estadisticas`
+
+Responde:
+
+```
+{"grupo": {"id": "...", "nombre": "..."}, "redes": [{"red": "facebook", "seguidores": 1200, "alcance": 340, "estado": "ok"}], "serie": [{"dia": "2026-12-01", "seguidores": 1190}], "proxima": {"titulo": "...", "red": "youtube", "cuando": "..."}, "ultima": null, "mejor": null, "avisos": [], "nota": "..."}
+```
+
+- Muestra lo que la app ya guardó: las redes se leen una sola vez al día, así que llamar muchas veces no gasta cuota de las redes ni trae datos más nuevos.
+- Un valor null es que la red no lo entregó (nunca un cero inventado). estado: ok, sin_dato (conectada pero aún sin lectura) o reconectar (la persona debe reconectar esa red).
+- El grupo debe estar entre los grupos de la llave; si no, 403. Sin el permiso estadisticas, 403.
 
 ## Conectar cuentas y skills
 
@@ -370,6 +449,7 @@ Todos los errores son JSON: {"error": "texto en español"}.
 
 ## Próximamente
 
-El permiso ya se puede dar a una llave, pero estas acciones todavía no existen en la API:
+Estas acciones todavía no existen en la API:
 
-- `flujos (ejecución)`: Ejecutar los flujos solos cada día
+- `publicar_tiktok`: Programar en TikTok desde esta API (hoy con `cuando` da 400)
+- `leer`: Listar todos los videos de TikTok y ver sus cifras (faltan video.list y user.info.stats)

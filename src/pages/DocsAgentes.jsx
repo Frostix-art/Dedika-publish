@@ -14,7 +14,7 @@ const COLOR_METODO = {
 }
 const GRUPOS = [
   { titulo: 'Conexión', ids: ['indice', 'ping', 'docs', 'yo'] },
-  { titulo: 'Publicaciones', ids: ['publicaciones', 'publicaciones_crear'] },
+  { titulo: 'Publicaciones', ids: ['publicaciones', 'publicacion_estado', 'videos_red', 'publicaciones_crear', 'publicaciones_mover', 'estadisticas_grupo'] },
   { titulo: 'Conectar cuentas y skills', ids: ['skills_listar', 'skills_leer', 'facebook_app_ver', 'facebook_app_guardar', 'facebook_pagina_ver', 'facebook_pagina_conectar'] },
   { titulo: 'Flujos', ids: ['flujos_listar', 'flujos_crear', 'flujos_cambiar', 'flujos_pausar', 'flujos_activar', 'flujos_borrar'] },
 ]
