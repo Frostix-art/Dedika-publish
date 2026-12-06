@@ -124,7 +124,8 @@
       "notas": [
         "estado_real: publicado, programado, procesando, fallido, no_existe, sin_subir o desconocido.",
         "TikTok entrega el id del video solo si es público y ya pasó su revisión; no da enlace ni cifras con los permisos actuales.",
-        "Solo lectura: no cambia nada en la red."
+        "Solo lectura: no cambia nada en la red.",
+        "En TikTok, post_id puede ser el id de la lista o el publish_id que devolvió la publicación (también las anteriores al registro, si TikTok aún las reconoce)."
       ]
     },
     {
@@ -169,7 +170,8 @@
         "Con `cuando` el video se sube de inmediato y queda programado en Facebook o YouTube; desde entonces se cambia o cancela alli, no por la API. Excepcion: YouTube privado o no listado, y Facebook a menos de 11 minutos o mas de 29 dias, se quedan en la app y salen a su hora. 403 si falta el permiso programar; 400 si la fecha no es válida o ya pasó (o está a menos de 2 minutos).",
         "TikTok sale por el sistema oficial (Direct Post) de la cuenta de TikTok que la persona conectó en el grupo, con la privacidad, comentarios, dúo y stitch que fijó al crear la llave. Sale directo, sin pedir aprobación por video. Sin TikTok conectado en el grupo: error en esa red. Programar en TikTok todavía no existe: con `cuando` da 400.",
         "El video pasa solo a YA PUBLICADOS cuando ya salió en todas las redes de video que usa el grupo; mientras falte alguna, se queda en DEDIKA APP.",
-        "Revisa el estado de lo enviado con GET /api/agente/v1/grupos/{grupo_id}/publicaciones."
+        "Revisa el estado de lo enviado con GET /api/agente/v1/grupos/{grupo_id}/publicaciones.",
+        "En TikTok, `id` es un id propio de Dedika (sirve en .../publicaciones/tiktok/{id}/estado) y `publish_id` es el de TikTok. Dedika le pregunta a TikTok cada 2 minutos la primera hora (luego cada ~16 minutos, hasta 3 dias) y guarda el estado solo cuando TikTok avisa que ya salio o fallo."
       ]
     },
     {

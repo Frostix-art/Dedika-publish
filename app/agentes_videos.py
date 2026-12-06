@@ -13,6 +13,7 @@ from . import cifrado, facebook, tiktok_oficial as tto, youtube
 from .agentes import NOMBRES_RED, REDES_PUBLICAR, _db, _error, agente_requerido, bp
 
 CURSOR = re.compile(r"^[A-Za-z0-9_=\-]{1,500}$")
+PUBLISH_ID = re.compile(r"^[vp]_(pub|inbox)[A-Za-z0-9_~.\-]{1,120}$")      # forma del publish_id de TikTok
 FB_URL = "https://www.facebook.com"
 FB_CAMPOS = "status,published,scheduled_publish_time,permalink_url,created_time,description"
 
@@ -200,6 +201,16 @@ def publicacion_estado(grupo_id, red, post_id):
     if not tabla:
         return _error("La red debe ser facebook, youtube o tiktok.", 400)
     fila = _db().uno("SELECT * FROM %s WHERE id = %%s AND grupo_id = %%s" % tabla, (post_id, grupo_id))
+    if not fila and red == "tiktok":
+        # Al publicar, el agente recibe el publish_id: tambien vale. Si no esta anotado (se publico antes de que existiera el registro),
+        # se le pregunta a TikTok con la cuenta de ESTE grupo; TikTok solo contesta por publicaciones de esa cuenta.
+        fila = _db().uno("SELECT * FROM tiktok_oficial_posts WHERE publish_id = %s AND grupo_id = %s", (post_id, grupo_id))
+        if not fila and PUBLISH_ID.match(post_id):
+            cuenta = tto.cuenta_de_grupo(grupo_id, g.agente["usuario_id"])
+            if not cuenta:
+                return _error("Este grupo no tiene TikTok conectado.", 409)
+            fila = {"archivo": "", "archivo_id": "", "estado": None, "mensaje": None, "publish_id": post_id,
+                    "open_id": cuenta["open_id"], "video_id": None}
     if not fila:
         return _error("No existe esa publicacion en este grupo.", 404)
     base = {"red": red, "id": post_id, "archivo": fila["archivo"], "archivo_id": fila["archivo_id"],

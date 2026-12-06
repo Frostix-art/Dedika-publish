@@ -66,6 +66,7 @@ def create_app(extra=None, db=None):
         facebook_imagenes.iniciar(app)
         muse_publish.iniciar(app)
         flujos_ejecutor.iniciar(app)
+        tiktok_oficial.iniciar(app)
 
     @app.get("/healthz")
     def salud():

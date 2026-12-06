@@ -356,6 +356,69 @@ def guardar_estado(publish_id, estado=None, mensaje=None, video_id=None, archivo
         print("[tiktok-oauth] no pude actualizar la publicacion:", exc, flush=True)
 
 
+def id_propio(publish_id):
+    """Id propio (el de nuestra tabla) de una publicacion anotada; None si no esta anotada. Es el que recibe el agente."""
+    if not publish_id:
+        return None
+    try:
+        f = _db().uno("SELECT id FROM tiktok_oficial_posts WHERE publish_id = %s", (publish_id,))
+    except Exception as exc:
+        print("[tiktok-oauth] no pude leer el id propio:", exc, flush=True)
+        return None
+    return f["id"] if f else None
+
+
+def revisar_pendientes(app, dias=3, tope=50, incluir_viejas=True):
+    """Reloj: pregunta a TikTok por lo anotado como 'procesando' (de los ultimos dias) y guarda el estado SOLO cuando TikTok avisa
+    que ya salio (PUBLISH_COMPLETE, con el id del video si lo da) o que fallo. Mientras siga en proceso no se toca nada.
+    Las de mas de 1 hora solo se revisan si incluir_viejas (el reloj lo activa cada ~16 min) para gastar menos llamadas."""
+    from datetime import datetime, timedelta, timezone
+    formato = "%Y-%m-%dT%H:%M:%SZ"
+    desde = (datetime.now(timezone.utc) - timedelta(days=dias)).strftime(formato)
+    reciente = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime(formato)
+    with app.app_context():
+        db = app.config["DB"]
+        sql = "SELECT * FROM tiktok_oficial_posts WHERE estado = 'procesando' AND creada >= %s"
+        parametros = [desde]
+        if not incluir_viejas:
+            sql += " AND creada >= %s"
+            parametros.append(reciente)
+        for fila in db.run(sql + " ORDER BY creada LIMIT %s", tuple(parametros) + (tope,)):
+            try:
+                dueno = db.uno("SELECT usuario_id FROM tiktok_oficial_cuentas WHERE grupo_id = %s AND open_id = %s",
+                               (fila["grupo_id"], fila["open_id"]))
+                cuenta = cuenta_de_grupo(fila["grupo_id"], dueno["usuario_id"]) if dueno else None
+                if not cuenta:
+                    continue
+                d = consultar_estado(cuenta, fila["publish_id"])
+                real = {"PUBLISH_COMPLETE": "publicado", "FAILED": "fallido"}.get(str(d.get("status") or ""))
+                if not real:
+                    continue
+                ids = d.get("publicaly_available_post_id") or d.get("publicly_available_post_id") or []      # TikTok lo escribe asi
+                guardar_estado(fila["publish_id"], real,
+                               "Publicado en TikTok." if real == "publicado" else "TikTok no pudo publicar el video (%s)." % (d.get("fail_reason") or "sin detalle"),
+                               video_id=str(ids[0]) if ids else None)
+            except Exception as exc:  # noqa: BLE001
+                print("[tiktok-oauth] no pude revisar %s: %s" % (fila.get("publish_id"), exc), flush=True)
+
+
+def iniciar(app):
+    """Arranca el reloj en un hilo: cada 2 minutos las publicaciones de la ultima hora y cada ~16 minutos las mas viejas
+    (hasta 3 dias). Solo lo llama create_app en produccion."""
+    import threading
+
+    def bucle():
+        vuelta = 0
+        while True:
+            try:
+                revisar_pendientes(app, incluir_viejas=(vuelta % 8 == 0))
+            except Exception as exc:  # noqa: BLE001
+                print("[tiktok-oauth] error del reloj de estado:", exc, flush=True)
+            vuelta += 1
+            time.sleep(120)
+    threading.Thread(target=bucle, daemon=True).start()
+
+
 @bp.get("/api/tiktok/cuenta/creador")
 def creador():
     """Opciones que TikTok permite a esta cuenta (privacidad, comentarios, duo, stitch, duracion): la pantalla Publicar las respeta."""

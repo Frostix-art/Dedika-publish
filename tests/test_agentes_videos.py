@@ -107,12 +107,59 @@ class PruebasVideosAgente(Base):
             r = self.publicar(llave, gid, {"archivo_id": "V1", "tiktok": {"descripcion": "hola"}})
             self.assertEqual(r.status_code, 201, r.get_json())
             x = self.ver(llave, self.RUTA % gid + "?red=tiktok").get_json()["publicaciones"][0]
+            res = r.get_json()["resultado"]["tiktok"]          # el agente recibe el id propio y, aparte, el publish_id de TikTok
+            self.assertEqual((res["id"], res["publish_id"]), (x["id"], "PUB1"))
             self.assertEqual((x["publish_id"], x["archivo_id"], x["archivo"], x["estado"]), ("PUB1", "V1", "video 1.mp4", "publicado"))
             j = self.ver(llave, self.estado(gid, "tiktok", x["id"])).get_json()
             self.assertEqual((j["estado_real"], j["en_red"]["video_id"]), ("publicado", "123"))
+            # el publish_id que recibe el agente al publicar tambien sirve, este anotado o no
+            self.assertEqual(self.ver(llave, self.estado(gid, "tiktok", "PUB1")).get_json()["estado_real"], "publicado")
+            viejo = self.ver(llave, self.estado(gid, "tiktok", "v_pub_file~v2-1.123"))
+            self.assertEqual((viejo.status_code, viejo.get_json()["estado_real"], viejo.get_json()["estado_app"]), (200, "publicado", None))
+            self.assertEqual(self.ver(llave, self.estado(gid, "tiktok", "cualquiera")).status_code, 404)
         with mock.patch.object(tto, "_http", return_value=R({})):
             c.post("/api/tiktok/cuenta/desconectar", json={"grupo_id": gid}, headers={"Origin": __import__("test_agentes").ORIGEN["Origin"]})
         self.assertEqual(self.db.uno("SELECT COUNT(*) AS n FROM tiktok_oficial_posts")["n"], 0)
+
+    def test_el_reloj_guarda_el_estado_solo_cuando_tiktok_avisa(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear"), tiktok=True)
+        open_id = self.db.uno("SELECT open_id FROM tiktok_oficial_cuentas WHERE grupo_id = %s", (gid,))["open_id"]
+        for fid, pid in (("a", "P1"), ("b", "P2"), ("c", "P3")):
+            self.db.run("INSERT INTO tiktok_oficial_posts (id, grupo_id, open_id, publish_id, programada_para, estado, creada) "
+                        "VALUES (%s, %s, %s, %s, %s, 'procesando', %s)", (fid, gid, open_id, pid, "2026-12-05T10:00", ahora()))
+        respuestas = {"P1": {"status": "PROCESSING_DOWNLOAD"},
+                      "P2": {"status": "PUBLISH_COMPLETE", "publicaly_available_post_id": [777]},
+                      "P3": {"status": "FAILED", "fail_reason": "motivo"}}
+        preguntados = []
+
+        def tt(metodo, url, **kw):
+            preguntados.append(kw["json"]["publish_id"])
+            return R({"data": respuestas[kw["json"]["publish_id"]]})
+        with mock.patch.object(tto, "_http", side_effect=tt):
+            tto.revisar_pendientes(self.app)
+            tto.revisar_pendientes(self.app)
+        estados = {f["publish_id"]: (f["estado"], f["video_id"]) for f in self.db.run("SELECT * FROM tiktok_oficial_posts")}
+        self.assertEqual(estados, {"P1": ("procesando", None), "P2": ("publicado", "777"), "P3": ("fallido", None)})
+        self.assertEqual(sorted(preguntados), ["P1", "P1", "P2", "P3"])     # lo ya resuelto no se vuelve a preguntar
+
+    def test_el_reloj_pregunta_menos_por_las_viejas(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear"), tiktok=True)
+        open_id = self.db.uno("SELECT open_id FROM tiktok_oficial_cuentas WHERE grupo_id = %s", (gid,))["open_id"]
+        from datetime import datetime, timedelta, timezone
+        vieja = (datetime.now(timezone.utc) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for fid, pid, creada in (("n", "NUEVA", ahora()), ("v", "VIEJA", vieja)):
+            self.db.run("INSERT INTO tiktok_oficial_posts (id, grupo_id, open_id, publish_id, programada_para, estado, creada) "
+                        "VALUES (%s, %s, %s, %s, %s, 'procesando', %s)", (fid, gid, open_id, pid, "2026-12-05T10:00", creada))
+        preguntados = []
+
+        def tt(metodo, url, **kw):
+            preguntados.append(kw["json"]["publish_id"])
+            return R({"data": {"status": "PROCESSING_UPLOAD"}})
+        with mock.patch.object(tto, "_http", side_effect=tt):
+            tto.revisar_pendientes(self.app, incluir_viejas=False)
+            self.assertEqual(preguntados, ["NUEVA"])
+            tto.revisar_pendientes(self.app, incluir_viejas=True)
+        self.assertEqual(sorted(preguntados), ["NUEVA", "NUEVA", "VIEJA"])
 
 
 for nombre in dir(Base):          # las pruebas de la base ya corren en test_agentes: aqui no se repiten

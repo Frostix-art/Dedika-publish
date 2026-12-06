@@ -915,7 +915,7 @@ def _publicar_tiktok(llave, grupo_id, archivo_id, datos, reglas):
                 return {"ok": False, "error": str(e)}
     tto.guardar_estado(publish_id, archivo_id=archivo_id, archivo=_nombre)
     _anotar(llave, grupo_id, "tiktok.publicado", "ok", archivo_id)
-    return {"ok": True, "id": publish_id, "mensaje": mensaje}
+    return {"ok": True, "id": tto.id_propio(publish_id) or publish_id, "publish_id": publish_id, "mensaje": mensaje}
 
 
 @bp.post("/api/agente/v1/grupos/<grupo_id>/publicaciones")

@@ -352,5 +352,6 @@ Plan acordado/propuesto: en /publicador todo sigue en memoria EXCEPTO TikTok, qu
 - `GET .../grupos/{grupo}/videos/{youtube|facebook}`: todo el canal o la página, por páginas (`?cursor=`; Facebook `?tipo=reels|videos`). Pide además `publicar_<red>`.
 - Código: `app/agentes_videos.py`; pruebas: `tests/test_agentes_videos.py`. Sin permisos OAuth nuevos.
 - TikTok oficial ahora guarda cada publicación en `tiktok_oficial_posts` (desde este cambio; lo anterior no está). Se borra al desconectar la cuenta.
+- TikTok sin `video.list` (05/12): al publicar, el agente recibe un `id` propio de Dedika (el de `tiktok_oficial_posts`) y aparte el `publish_id` de TikTok; ambos valen en `.../publicaciones/tiktok/{id}/estado`. Un reloj (`tiktok_oficial.iniciar`) consulta `status/fetch` de lo que sigue «procesando»: cada 2 min la primera hora y cada ~16 min después, hasta 3 días y guarda el estado solo cuando TikTok avisa que ya salió (con el id del video si lo da) o que falló.
 - Sin probar contra las redes reales.
 - Fase 2 (necesita permisos nuevos y aprobación): TikTok `video.list`, `user.info.stats`, `video.manage`; YouTube `youtube.force-ssl`; Facebook comentarios.

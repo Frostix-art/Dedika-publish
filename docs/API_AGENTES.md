@@ -143,6 +143,7 @@ Responde:
 - estado_real: publicado, programado, procesando, fallido, no_existe, sin_subir o desconocido.
 - TikTok entrega el id del video solo si es público y ya pasó su revisión; no da enlace ni cifras con los permisos actuales.
 - Solo lectura: no cambia nada en la red.
+- En TikTok, post_id puede ser el id de la lista o el publish_id que devolvió la publicación (también las anteriores al registro, si TikTok aún las reconoce).
 
 ### GET `/api/agente/v1/grupos/{grupo_id}/videos/{red}`
 
@@ -194,6 +195,7 @@ Responde:
 - TikTok sale por el sistema oficial (Direct Post) de la cuenta de TikTok que la persona conectó en el grupo, con la privacidad, comentarios, dúo y stitch que fijó al crear la llave. Sale directo, sin pedir aprobación por video. Sin TikTok conectado en el grupo: error en esa red. Programar en TikTok todavía no existe: con `cuando` da 400.
 - El video pasa solo a YA PUBLICADOS cuando ya salió en todas las redes de video que usa el grupo; mientras falte alguna, se queda en DEDIKA APP.
 - Revisa el estado de lo enviado con GET /api/agente/v1/grupos/{grupo_id}/publicaciones.
+- En TikTok, `id` es un id propio de Dedika (sirve en .../publicaciones/tiktok/{id}/estado) y `publish_id` es el de TikTok. Dedika le pregunta a TikTok cada 2 minutos la primera hora (luego cada ~16 minutos, hasta 3 dias) y guarda el estado solo cuando TikTok avisa que ya salio o fallo.
 
 ### PATCH `/api/agente/v1/grupos/{grupo_id}/publicaciones/{red}/{post_id}`
 
