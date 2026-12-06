@@ -51,16 +51,19 @@ PERMISOS = {
     "publicar_tiktok": {"texto": "Publicar en TikTok", "disponible": True},
     "publicar_youtube": {"texto": "Publicar en YouTube", "disponible": True},
     "publicar_facebook": {"texto": "Publicar en Facebook (modo desarrollador)", "disponible": True},
+    "publicar_instagram": {"texto": "Publicar Reels en Instagram (solo al momento)", "disponible": True},
 }
 SOLO_ADMIN = set()   # permisos reservados a administradores: ninguno. publicar_facebook y conectar se abrieron a cualquier cuenta el 02/12 (paginas propias con su propio token / app de Meta propia)
 
 # Configuracion por red (la fija la persona en el asistente; el servidor la valida y se la entrega al agente en /yo).
 # Cada red que el agente puede publicar (permiso publicar_<red>) necesita su configuracion.
-REDES_PUBLICAR = {"facebook": "publicar_facebook", "youtube": "publicar_youtube", "tiktok": "publicar_tiktok"}
-NOMBRES_RED = {"facebook": "Facebook", "youtube": "YouTube", "tiktok": "TikTok"}
+REDES_PUBLICAR = {"facebook": "publicar_facebook", "youtube": "publicar_youtube", "tiktok": "publicar_tiktok", "instagram": "publicar_instagram"}
+NOMBRES_RED = {"facebook": "Facebook", "youtube": "YouTube", "tiktok": "TikTok", "instagram": "Instagram"}
+# Redes que los flujos diarios pueden usar (el ejecutor todavia no publica en Instagram).
+REDES_FLUJO = ("facebook", "youtube", "tiktok")
 # Tope de publicaciones por dia que puede fijar la persona a su agente (nunca mas que lo que permite cada red):
 # Facebook = limite de la API de Reels (30 por 24 h); YouTube = cuota diaria del proyecto de Dedika; TikTok = tope tipico por cuenta (~15).
-TOPE_RED = {"facebook": 30, "youtube": 100, "tiktok": 15}
+TOPE_RED = {"facebook": 30, "youtube": 100, "tiktok": 15, "instagram": 100}   # Instagram: la API deja 100 publicaciones por 24 h
 # Topes por plan (todo esto sera de pago; la conexion con el cobro queda para despues): free 1, pro 3, max de 3 a 10.
 TOPE_PLAN = {"free": 1, "pro": 3, "max": 10}
 PLAN_ACTUAL = "max"    # TEMPORAL (demo): hasta que haya cobro, todos tienen el maximo de plan. Cambiar aqui al conectar los planes.
@@ -189,6 +192,8 @@ def _limpiar_config(pedida, permisos, anterior=None):
         if c is None and isinstance(anterior.get(red), dict):
             salida[red] = anterior[red]
             continue
+        if c is None and red == "instagram":
+            c = {}      # Instagram no tiene reglas propias: basta el permiso (tope diario por defecto)
         if not isinstance(c, dict):
             return None, "Falta configurar %s." % NOMBRES_RED[red]
         por_dia, error = _por_dia(red, c.get("max_por_dia"))
@@ -481,8 +486,8 @@ def _cupo_flujos(llave):
     return {"plan": PLAN_ACTUAL, "max": tope, "creados": n, "restantes": max(0, tope - n)}
 
 
-def _redes_del_agente(llave):
-    return [r for r, p in REDES_PUBLICAR.items() if p in llave["permisos"]]
+def _redes_del_agente(llave, flujo=False):
+    return [r for r, p in REDES_PUBLICAR.items() if p in llave["permisos"] and (not flujo or r in REDES_FLUJO)]
 
 
 def _que_puede_hacer(llave):
@@ -492,7 +497,7 @@ def _que_puede_hacer(llave):
         "leer": [{"metodo": "GET", "ruta": PUBLICACIONES_RUTA, "para": "Ver las publicaciones de un grupo suyo, con id del video y enlace."},
                  {"metodo": "GET", "ruta": PUBLICACIONES_RUTA + "/{red}/{post_id}/estado", "para": "Revisar UNA publicacion preguntando a la red su estado real."},
                  {"metodo": "GET", "ruta": "/api/agente/v1/grupos/{grupo_id}/videos/{red}", "para": "Listar los videos del canal de YouTube o la pagina de Facebook (pide tambien publicar_<red>)."}],
-        "crear": [{"metodo": "POST", "ruta": PUBLICACIONES_RUTA, "para": "Publicar YA un video de Drive del grupo en las redes que tu llave puede publicar (Facebook, YouTube y TikTok)."}],
+        "crear": [{"metodo": "POST", "ruta": PUBLICACIONES_RUTA, "para": "Publicar YA un video de Drive del grupo en las redes que tu llave puede publicar (Facebook, YouTube, TikTok e Instagram)."}],
         "programar": [{"metodo": "POST", "ruta": PUBLICACIONES_RUTA, "para": "Lo mismo que crear, pero con `cuando` (hora futura): deja el video programado en vez de publicarlo ya."}],
         "mover": [{"metodo": "PATCH", "ruta": PUBLICACIONES_RUTA + "/{red}/{post_id}", "para": "Cambiar la fecha de una publicacion que sigue en la app. Lo ya programado en Facebook o YouTube se cambia alli. Cuerpo: {cuando}."}],
         "estadisticas": [{"metodo": "GET", "ruta": "/api/agente/v1/grupos/{grupo_id}/estadisticas", "para": "Ver las estadisticas de un grupo suyo: seguidores, alcance, crecimiento, mejor video y lanzamientos."}],
@@ -522,16 +527,17 @@ def _que_puede_hacer(llave):
         if p in REDES_PUBLICAR.values() and PERMISOS[p]["disponible"]:
             item["nota"] = "Se usa con la accion de crear publicacion: sin este permiso no puedes publicar en esa red."
         if p == "crear":
-            redes = [r for r in _redes_del_agente(llave) if r in ("facebook", "youtube", "tiktok")]
+            redes = [r for r in _redes_del_agente(llave) if r in ("facebook", "youtube", "tiktok", "instagram")]
             item["limites"] = {"redes": redes, "max_por_dia": {r: llave["config"].get(r, {}).get("max_por_dia") for r in redes},
                                "privacidad_youtube": llave["config"].get("youtube", {}).get("privacidad")}
             item["forma"] = {
                 "archivo_id": "Id del video dentro de DEDIKA APP en el Drive del grupo (obligatorio).",
                 "facebook": "Opcional: {descripcion}. Solo si tu llave puede publicar en Facebook.",
                 "tiktok": "Opcional: {descripcion, portada_segundo (momento del video que sale de portada)}. Solo si tu llave puede publicar en TikTok. Privacidad, comentarios, duo y stitch los fijo la persona; sale YA (sin `cuando`).",
+                "instagram": "Opcional: {descripcion}. Solo si tu llave puede publicar en Instagram. Sube un Reel y sale YA (sin `cuando`).",
                 "youtube": "Opcional: {titulo, descripcion, tags, miniatura_id (id de una imagen JPG o PNG de hasta 2 MB dentro de DEDIKA APP)}. La privacidad la fija la persona, no tu agente.",
                 "cuando": "Opcional: hora futura en ISO 8601 (ej. 2026-12-05T18:30; sin zona es la hora local de la app), a 2 minutos o mas. Pide el permiso programar.",
-                "nota": "Manda al menos una red. Sale ya; con `cuando` queda programada (Facebook y YouTube; TikTok solo sale ya).",
+                "nota": "Manda al menos una red. Sale ya; con `cuando` queda programada (Facebook y YouTube; TikTok e Instagram solo salen ya).",
             }
             item["nota"] = "Una red que falla no frena a la otra. Respeta el tope diario por red que fijo la persona."
         if p == "programar":
@@ -546,7 +552,7 @@ def _que_puede_hacer(llave):
                              "cuando": "Hora futura en ISO 8601, a 2 minutos o mas (va en el cuerpo)."}
             item["nota"] = "Lo ya programado en Facebook o YouTube se cambia alli (409). Solo mueve las que siguen en la app o vencidas, en redes que tu llave puede publicar. El tope diario cuenta por el dia nuevo."
         if p == "flujos":
-            redes = _redes_del_agente(llave)
+            redes = _redes_del_agente(llave, flujo=True)
             op = _opciones_estilo()
             item["limites"] = dict(_cupo_flujos(llave), horarios_max=MAX_HORARIOS_FLUJO,
                                    max_por_dia={r: llave["config"].get(r, {}).get("max_por_dia") for r in redes})
@@ -686,7 +692,7 @@ def _limpiar_flujo(llave, d, actual=None):
     estilo, error = _limpiar_estilo(d.get("estilo"), previo.get("estilo"), llave["usuario_id"])
     if error:
         return None, None, error
-    permitidas = _redes_del_agente(llave)
+    permitidas = _redes_del_agente(llave, flujo=True)
     redes = d["redes"] if "redes" in d else previo.get("redes")
     if not permitidas:
         return None, None, "Esta llave no puede publicar en ninguna red."
@@ -833,11 +839,11 @@ def pantalla_flujos_borrar(llave_id, flujo_id):
 @bp.get("/api/agente/v1/grupos/<grupo_id>/publicaciones")
 @agente_requerido("leer")
 def publicaciones(grupo_id):
-    """Publicaciones del grupo en Facebook, YouTube y TikTok (con id del video y enlace), de la mas reciente a la mas antigua.
+    """Publicaciones del grupo en Facebook, YouTube, TikTok e Instagram (con id del video y enlace), de la mas reciente a la mas antigua.
     ?red= filtra una red; ?limite= (1 a 100, por defecto 30) y ?desde= pasan las paginas. Solo lectura."""
     red_pedida = request.args.get("red") or None
     if red_pedida and red_pedida not in REDES_PUBLICAR:
-        return _error("`red` debe ser facebook, youtube o tiktok.", 400)
+        return _error("`red` debe ser facebook, youtube, tiktok o instagram.", 400)
     try:
         limite, desde = int(request.args.get("limite") or 30), int(request.args.get("desde") or 0)
     except ValueError:
@@ -845,7 +851,7 @@ def publicaciones(grupo_id):
     if not 1 <= limite <= 100 or not 0 <= desde <= 5000:
         return _error("`limite` va de 1 a 100 y `desde` de 0 a 5000.", 400)
     db, salida = _db(), []
-    for red, tabla in (("facebook", "facebook_posts"), ("youtube", "youtube_posts"), ("tiktok", "tiktok_oficial_posts")):
+    for red, tabla in (("facebook", "facebook_posts"), ("youtube", "youtube_posts"), ("tiktok", "tiktok_oficial_posts"), ("instagram", "instagram_posts")):
         if red_pedida and red != red_pedida:
             continue
         for f in db.run("SELECT * FROM %s WHERE grupo_id = %%s ORDER BY programada_para DESC, id LIMIT %d" % (tabla, desde + limite + 1), (grupo_id,)):
@@ -859,7 +865,7 @@ def publicaciones(grupo_id):
 def _publicadas_el_dia(red, grupo_id, dia, excepto=None):
     """Cuantas publicaciones de esa red caen en ese dia (AAAA-MM-DD, hora local de la app) en el grupo, sin contar las canceladas: cuenta para el
     tope diario de la llave. Usa programada_para (hora local ISO): una programada cuenta en el dia de su hora, y una que sale ya, en hoy."""
-    tabla = "facebook_posts" if red == "facebook" else "youtube_posts"
+    tabla = {"facebook": "facebook_posts", "instagram": "instagram_posts"}.get(red, "youtube_posts")
     return _db().uno("SELECT COUNT(*) AS n FROM %s WHERE grupo_id = %%s AND programada_para LIKE %%s AND estado <> 'cancelado' AND id <> %%s" % tabla,
                      (grupo_id, dia + "%", excepto or ""))["n"]      # `excepto`: la que se esta moviendo no cuenta contra si misma
 
@@ -926,7 +932,7 @@ def publicaciones_crear(grupo_id):
     Con `cuando` (ISO 8601, hora futura) y el permiso programar, la deja programada en vez de publicarla ya.
     Una red que falla no frena a la otra. TikTok sale YA (no se programa todavia) por el sistema oficial, con la privacidad,
     comentarios, duo y stitch que la persona fijo al crear la llave (y el consentimiento que acepto entonces)."""
-    from . import drive, facebook_publicar as fbp, youtube_publicar as ytp   # import perezoso: esos modulos no deben cargar este
+    from . import drive, facebook_publicar as fbp, instagram_publicar as igp, youtube_publicar as ytp   # import perezoso: esos modulos no deben cargar este
     llave, app, db = g.agente, current_app._get_current_object(), _db()
     j = request.get_json(silent=True) or {}
     archivo_id = str(j.get("archivo_id") or "").strip()
@@ -943,11 +949,13 @@ def publicaciones_crear(grupo_id):
             return _error("`cuando` no es una fecha valida. Usa ISO 8601, por ejemplo 2026-12-05T18:30 (sin zona es la hora local de la app).", 400)
         if hora < tp._now(cfg) + timedelta(minutes=2):
             return _error("`cuando` ya paso o esta a menos de 2 minutos: elige una hora futura.", 400)
-    pedidas = [r for r in ("facebook", "youtube", "tiktok") if isinstance(j.get(r), dict)]
+    pedidas = [r for r in ("facebook", "youtube", "tiktok", "instagram") if isinstance(j.get(r), dict)]
     if not pedidas:
-        return _error("Elige al menos una red: facebook, youtube o tiktok.", 400)
+        return _error("Elige al menos una red: facebook, youtube, tiktok o instagram.", 400)
     if "tiktok" in pedidas and cuando:
         return _error("Programar en TikTok todavia no existe: publica ya (sin `cuando`).", 400)
+    if "instagram" in pedidas and cuando:
+        return _error("Programar en Instagram todavia no existe: publica ya (sin `cuando`).", 400)
     for red in pedidas:
         if REDES_PUBLICAR[red] not in llave["permisos"] or red not in llave["config"]:
             return _error("Esta llave no puede publicar en %s (le falta el permiso %s)." % (NOMBRES_RED[red], REDES_PUBLICAR[red]), 403)
@@ -975,6 +983,8 @@ def publicaciones_crear(grupo_id):
             continue
         if red == "facebook":
             pid, error = fbp.programar(app, grupo_id, archivo_id, archivo, str(datos.get("descripcion") or ""), cuando=cuando)
+        elif red == "instagram":
+            pid, error = igp.programar(app, grupo_id, archivo_id, archivo, str(datos.get("descripcion") or ""))
         else:
             tags = datos.get("tags") or []
             if isinstance(tags, str):

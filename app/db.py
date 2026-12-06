@@ -330,6 +330,24 @@ ESQUEMA = (
         conectado TEXT NOT NULL,
         verificado TEXT
     )""",
+    # Reels publicados en Instagram por la API de agentes (solo al momento). estado: subiendo | publicado | fallido | sin_confirmar.
+    # video_id = id del medio en Instagram; url = su enlace. Se borran al borrar el grupo.
+    """CREATE TABLE IF NOT EXISTS instagram_posts (
+        id TEXT PRIMARY KEY,
+        grupo_id TEXT NOT NULL REFERENCES grupos(id) ON DELETE CASCADE,
+        ig_id TEXT NOT NULL,
+        archivo_id TEXT NOT NULL DEFAULT '',
+        archivo TEXT NOT NULL DEFAULT '',
+        descripcion TEXT NOT NULL DEFAULT '',
+        programada_para TEXT NOT NULL,
+        estado TEXT NOT NULL,
+        mensaje TEXT,
+        video_id TEXT,
+        url TEXT,
+        creada TEXT NOT NULL,
+        actualizada TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS instagram_posts_grupo ON instagram_posts (grupo_id, programada_para)",
     # Muse Publish (solo administradores): cada admin tiene UN grupo interno (grupos.interno = 1, oculto en las listas normales) que
     # guarda sus cuentas de Drive, Facebook y YouTube con los mismos flujos de conexion de siempre. carpeta_id = carpeta de Drive que se vigila.
     """CREATE TABLE IF NOT EXISTS muse_config (

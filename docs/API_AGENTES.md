@@ -114,7 +114,7 @@ Responde:
 
 ### GET `/api/agente/v1/grupos/{grupo_id}/publicaciones`
 
-**Ver publicaciones de un grupo.** Publicaciones del grupo en Facebook, YouTube y TikTok (programadas, en curso, publicadas o con error), de la más reciente a la más antigua, con el id del video y el enlace cuando existen. Filtros: ?red=, ?limite= (1 a 100, por defecto 30) y ?desde=. Solo lectura.
+**Ver publicaciones de un grupo.** Publicaciones del grupo en Facebook, YouTube, TikTok e Instagram (programadas, en curso, publicadas o con error), de la más reciente a la más antigua, con el id del video y el enlace cuando existen. Filtros: ?red=, ?limite= (1 a 100, por defecto 30) y ?desde=. Solo lectura.
 
 - Llave: sí · Permiso: `leer`
 
@@ -130,7 +130,7 @@ Responde:
 
 ### GET `/api/agente/v1/grupos/{grupo_id}/publicaciones/{red}/{post_id}/estado`
 
-**Estado real de una publicación.** Pregunta a Facebook, YouTube o TikTok cómo está ese video ahora. red y post_id salen de la lista de publicaciones.
+**Estado real de una publicación.** Pregunta a Facebook, YouTube o TikTok cómo está ese video ahora (Instagram: el resultado que anotó Dedika al publicar). red y post_id salen de la lista de publicaciones.
 
 - Llave: sí · Permiso: `leer`
 
@@ -163,7 +163,7 @@ Responde:
 
 ### POST `/api/agente/v1/grupos/{grupo_id}/publicaciones`
 
-**Crear o programar una publicación.** Publica YA (o programa con `cuando`, solo Facebook y YouTube) un video del Drive del grupo en Facebook, YouTube y/o TikTok. Cada red pide además su permiso (publicar_facebook, publicar_youtube, publicar_tiktok) y se rige por las reglas y el tope diario que fijó la persona en la llave.
+**Crear o programar una publicación.** Publica YA (o programa con `cuando`, solo Facebook y YouTube) un video del Drive del grupo en Facebook, YouTube, TikTok y/o Instagram (TikTok e Instagram solo salen ya). Cada red pide además su permiso (publicar_facebook, publicar_youtube, publicar_tiktok, publicar_instagram) y se rige por las reglas y el tope diario que fijó la persona en la llave.
 
 - Llave: sí · Permiso: `crear`
 
@@ -173,6 +173,7 @@ Cuerpo (JSON):
 - `cuando`: Hora futura en ISO 8601 (ej. 2026-12-05T18:30; sin zona es la hora local de la app), a 2 minutos o más. Opcional: sin ella sale ya. Pide además el permiso programar.
 - `facebook`: {descripcion}. Opcional: solo si la llave puede publicar en Facebook.
 - `youtube`: {titulo, descripcion, tags, miniatura_id}. miniatura_id: id de una imagen JPG o PNG de hasta 2 MB dentro de DEDIKA APP. Opcional: solo si la llave puede publicar en YouTube. La privacidad no se elige aquí: la fijó la persona.
+- `instagram`: {descripcion}. Opcional: solo si la llave puede publicar en Instagram. Sube el video como Reel de la cuenta de Instagram vinculada a la página de Facebook del grupo. Solo sale YA (con `cuando` da 400).
 - `tiktok`: {descripcion, portada_segundo}. portada_segundo: momento del video que sale de portada. Opcional: solo si la llave puede publicar en TikTok. Privacidad, comentarios, dúo y stitch no se eligen aquí: los fijó la persona al crear la llave. Solo sale YA (con `cuando` da 400).
 
 Ejemplo:
@@ -194,6 +195,7 @@ Responde:
 - Con `cuando` el video se sube de inmediato y queda programado en Facebook o YouTube; desde entonces se cambia o cancela alli, no por la API. Excepcion: YouTube privado o no listado, y Facebook a menos de 11 minutos o mas de 29 dias, se quedan en la app y salen a su hora. 403 si falta el permiso programar; 400 si la fecha no es válida o ya pasó (o está a menos de 2 minutos).
 - TikTok sale por el sistema oficial (Direct Post) de la cuenta de TikTok que la persona conectó en el grupo, con la privacidad, comentarios, dúo y stitch que fijó al crear la llave. Sale directo, sin pedir aprobación por video. Sin TikTok conectado en el grupo: error en esa red. Programar en TikTok todavía no existe: con `cuando` da 400.
 - El video pasa solo a YA PUBLICADOS cuando ya salió en todas las redes de video que usa el grupo; mientras falte alguna, se queda en DEDIKA APP.
+- Instagram: el grupo debe tener el Instagram agregado (usa el token de la página de Facebook, con instagram_content_publish). El Reel tarda unos minutos en procesarse; el enlace llega en `url` cuando sale. Si se corta al final queda `sin_confirmar`: revisa Instagram antes de volver a publicar. Instagram no mueve el video a YA PUBLICADOS.
 - Revisa el estado de lo enviado con GET /api/agente/v1/grupos/{grupo_id}/publicaciones.
 - En TikTok, `id` es un id propio de Dedika (sirve en .../publicaciones/tiktok/{id}/estado) y `publish_id` es el de TikTok. Dedika le pregunta a TikTok cada 2 minutos la primera hora (luego cada ~16 minutos, hasta 3 dias) y guarda el estado solo cuando TikTok avisa que ya salio o fallo.
 
@@ -454,4 +456,5 @@ Todos los errores son JSON: {"error": "texto en español"}.
 Estas acciones todavía no existen en la API:
 
 - `publicar_tiktok`: Programar en TikTok desde esta API (hoy con `cuando` da 400)
+- `publicar_instagram`: Programar en Instagram desde esta API (hoy con `cuando` da 400)
 - `leer`: Listar todos los videos de TikTok y ver sus cifras (faltan video.list y user.info.stats)

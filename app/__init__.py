@@ -4,7 +4,7 @@ from pathlib import Path
 from flask import Flask, jsonify, redirect, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import acceso, agentes, agentes_conexiones, agentes_videos, ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, gemini_dedika, grupos, instagram, legal, muse_publish, planes, publicados, publicar, recordatorios, tiktok, tiktok_oficial, tiktok_publicar, voz, youtube, youtube_publicar
+from . import acceso, agentes, agentes_conexiones, agentes_videos, ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, gemini_dedika, grupos, instagram, instagram_publicar, legal, muse_publish, planes, publicados, publicar, recordatorios, tiktok, tiktok_oficial, tiktok_publicar, voz, youtube, youtube_publicar
 from .db import Database
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -61,6 +61,7 @@ def create_app(extra=None, db=None):
         tiktok_publicar.iniciar(app)
         youtube_publicar.iniciar(app)
         facebook_publicar.iniciar(app)
+        instagram_publicar.iniciar(app)
         facebook_historias.iniciar(app)
         estadisticas.iniciar(app)
         facebook_imagenes.iniciar(app)

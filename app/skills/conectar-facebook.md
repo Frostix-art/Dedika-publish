@@ -61,3 +61,9 @@ Desde aquí el botón «Conectar con Facebook» de sus grupos usa su app.
 2. Dile que quedó listo, que abra su grupo en Dedika y pulse **Probar** en Facebook.
 3. Pídele que, con la primera publicación, compruebe desde una cuenta sin rol en la app que se ve.
 4. Para otra página puede usar «Conectar con Facebook» en ese otro grupo, o pedirte que repitas las secciones 4 y 5.
+
+## 7. Publicar en Instagram (si lo pidió)
+1. Instagram no se conecta aparte: usa la página de Facebook del grupo. Comprueba con `GET /api/agente/v1/grupos/{grupo_id}/facebook` que `instagram.agregado` sea true; si no, dile por qué (`instagram.estado` o `instagram.aviso`) y que lo agregue en Dedika (Facebook del grupo → Instagram).
+2. Tu llave necesita el permiso `publicar_instagram` (además de `crear`). Si no lo tiene, dile que cree otra llave con ese permiso: tú no puedes dártelo.
+3. Para publicar: `POST /api/agente/v1/grupos/{grupo_id}/publicaciones` con `{"archivo_id": "...", "instagram": {"descripcion": "..."}}`. Sube el video como Reel y sale YA: Instagram no se programa todavía (con `cuando` da 400).
+4. Tarda unos minutos en procesarse. Revisa con `GET .../publicaciones?red=instagram`: cuando sale trae `url`. Si queda `sin_confirmar`, no vuelvas a publicarlo: dile que lo revise en Instagram primero.

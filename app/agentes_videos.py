@@ -197,9 +197,9 @@ def _tt_estado(grupo_id, usuario_id, fila):
 @agente_requerido("leer")
 def publicacion_estado(grupo_id, red, post_id):
     """Estado de UNA publicacion hecha desde Dedika: lo que anoto la app y lo que dice la red ahora."""
-    tabla = {"facebook": "facebook_posts", "youtube": "youtube_posts", "tiktok": "tiktok_oficial_posts"}.get(red)
+    tabla = {"facebook": "facebook_posts", "youtube": "youtube_posts", "tiktok": "tiktok_oficial_posts", "instagram": "instagram_posts"}.get(red)
     if not tabla:
-        return _error("La red debe ser facebook, youtube o tiktok.", 400)
+        return _error("La red debe ser facebook, youtube, tiktok o instagram.", 400)
     fila = _db().uno("SELECT * FROM %s WHERE id = %%s AND grupo_id = %%s" % tabla, (post_id, grupo_id))
     if not fila and red == "tiktok":
         # Al publicar, el agente recibe el publish_id: tambien vale. Si no esta anotado (se publico antes de que existiera el registro),
@@ -218,6 +218,10 @@ def publicacion_estado(grupo_id, red, post_id):
     try:
         if red == "tiktok":
             en_red = _tt_estado(grupo_id, g.agente["usuario_id"], fila)
+        elif red == "instagram":
+            # Instagram solo sale ya: lo que anoto la app (publicado / fallido / sin_confirmar) es lo que sabemos; el enlace viene en `url`.
+            en_red = {"video_id": fila["video_id"], "url": fila["url"], "estado_real": fila["estado"] if fila["video_id"] else "sin_subir",
+                      "nota": "Instagram no tiene consulta de estado aparte: este es el resultado que anoto Dedika al publicar."}
         elif not fila["video_id"]:
             return jsonify(dict(base, estado_real="sin_subir", en_red=None,
                                 nota="Todavia no hay un video en %s para esta publicacion." % NOMBRES_RED[red]))

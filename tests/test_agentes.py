@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from app import agentes, auth, cifrado, create_app, drive, facebook_publicar as fbp, youtube_publicar as ytp  # noqa: E402
+from app import agentes, auth, cifrado, create_app, drive, facebook_publicar as fbp, instagram_publicar as igp, youtube_publicar as ytp  # noqa: E402
 from app import tiktok_oficial as tto, tiktok_publicar as tpub  # noqa: E402
 from app.db import Database, ahora  # noqa: E402
 from test_tiktok_publicar import CFG, DriveFalso, ORIGEN  # noqa: E402
@@ -415,7 +415,7 @@ class PruebasAgentes(unittest.TestCase):
     def test_listar_trae_los_limites_para_la_pantalla(self):
         c = self.cliente()
         j = c.get("/api/agentes").get_json()
-        self.assertEqual(j["limites"]["max_por_dia"], {"facebook": 10, "youtube": 10, "tiktok": 10})
+        self.assertEqual(j["limites"]["max_por_dia"], {"facebook": 10, "youtube": 10, "tiktok": 10, "instagram": 10})
         self.assertEqual(j["limites"]["por_dia_defecto"], agentes.POR_DIA_DEFECTO)
 
     # ------------------------------------------------------------------ actividad
@@ -914,11 +914,11 @@ class PruebasPublicacionesAgente(PruebasAgentes):
     def setUp(self):
         super().setUp()
         self.drive = DriveFalso()
-        for parche in (mock.patch.object(drive, "_http", self.drive), mock.patch.object(fbp, "_lanzar"), mock.patch.object(ytp, "_lanzar")):
+        for parche in (mock.patch.object(drive, "_http", self.drive), mock.patch.object(fbp, "_lanzar"), mock.patch.object(ytp, "_lanzar"), mock.patch.object(igp, "_lanzar")):
             parche.start()
             self.addCleanup(parche.stop)
 
-    def agente(self, permisos=("leer", "crear", "publicar_youtube"), facebook=False, yt=True, fb=True, max_dia=2, privacidad="unlisted", tiktok=False, tt_conectado=True):
+    def agente(self, permisos=("leer", "crear", "publicar_youtube"), facebook=False, yt=True, fb=True, max_dia=2, privacidad="unlisted", tiktok=False, tt_conectado=True, instagram=False, ig_conectado=True):
         """(cliente, grupo, llave) con Drive y las cuentas conectadas. `facebook=True` le da publicar_facebook (solo admin: se escribe directo en la base)."""
         c = self.cliente()
         self.n_agentes = getattr(self, "n_agentes", 0) + 1
@@ -940,6 +940,12 @@ class PruebasPublicacionesAgente(PruebasAgentes):
                 self.db.run("INSERT INTO tiktok_oficial_cuentas (grupo_id, usuario_id, open_id, nombre, avatar, access_enc, refresh_enc, vence, conectado) "
                             "VALUES (%s, %s, 'OP1', 'Tik Uno', '', %s, %s, %s, %s)",
                             (gid, dueno, cifrado.cifrar(CFG, "at"), cifrado.cifrar(CFG, "rt"), "9999999999", ahora()))
+        if instagram:
+            permisos.append("publicar_instagram")
+            config["instagram"] = {"max_por_dia": max_dia}
+            if ig_conectado:
+                self.db.run("INSERT INTO instagram_cuentas (grupo_id, ig_id, usuario, estado, conectado, verificado) VALUES (%s, 'IG1', 'uno', 'conectado', %s, %s)",
+                            (gid, ahora(), ahora()))
         r, j = self.crear(c, [gid], permisos=permisos, config=config)
         self.assertEqual(r.status_code, 201, j)
         if facebook:
@@ -1221,3 +1227,120 @@ class PruebasPublicacionesAgente(PruebasAgentes):
         self.publicar(llave, gid, {"archivo_id": "V1", "youtube": {"titulo": "T"}})
         a = self.db.uno("SELECT * FROM agentes_actividad WHERE accion LIKE 'POST %publicaciones'")
         self.assertEqual(a["resultado"], "ok")
+
+    # ------------------------------------------------------------------ Instagram (Reels, solo al momento)
+    def test_instagram_sale_ya_con_su_permiso_y_se_lista(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear"), yt=False, instagram=True)
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "instagram": {"descripcion": "Hola IG"}})
+        self.assertEqual(r.status_code, 201, r.get_json())
+        res = r.get_json()["resultado"]["instagram"]
+        self.assertTrue(res["ok"])
+        fila = self.db.uno("SELECT * FROM instagram_posts WHERE grupo_id = %s", (gid,))
+        self.assertEqual((fila["ig_id"], fila["archivo_id"], fila["descripcion"], fila["estado"]), ("IG1", "V1", "Hola IG", "subiendo"))
+        self.assertEqual(res["id"], fila["id"])
+        igp._lanzar.assert_called_once()
+        lista = self.app.test_client().get(self.RUTA % gid + "?red=instagram", headers={"Authorization": "Bearer " + llave}).get_json()
+        self.assertEqual([(p["red"], p["id"]) for p in lista["publicaciones"]], [("instagram", fila["id"])])
+
+    def test_instagram_sin_permiso_sin_cuenta_con_cuando_o_repetido(self):
+        c, gid, llave = self.agente()      # no tiene publicar_instagram
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "instagram": {}})
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("publicar_instagram", r.get_json()["error"])
+        c, gid, llave = self.agente(permisos=("leer", "crear", "programar"), yt=False, instagram=True, ig_conectado=False)
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "instagram": {}})       # sin Instagram agregado al grupo
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("no tiene Instagram", r.get_json()["resultado"]["instagram"]["error"])
+        c, gid, llave = self.agente(permisos=("leer", "crear", "programar"), yt=False, instagram=True)
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "cuando": self.futuro(), "instagram": {}})     # programar no existe
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Instagram", r.get_json()["error"])
+        self.assertEqual(self.publicar(llave, gid, {"archivo_id": "V1", "instagram": {}}).status_code, 201)
+        r = self.publicar(llave, gid, {"archivo_id": "V1", "instagram": {}})       # el mismo video no se envia dos veces
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("ya salió", r.get_json()["resultado"]["instagram"]["error"])
+
+    def test_instagram_respeta_el_tope_diario(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear"), yt=False, instagram=True, max_dia=1)
+        self.assertEqual(self.publicar(llave, gid, {"archivo_id": "V1", "instagram": {}}).status_code, 201)
+        r = self.publicar(llave, gid, {"archivo_id": "V2", "instagram": {}})
+        self.assertEqual(r.status_code, 409)
+        self.assertIn("Tope diario", r.get_json()["resultado"]["instagram"]["error"])
+
+    def test_instagram_no_entra_en_los_flujos_pero_si_en_el_manifiesto(self):
+        c, gid, llave = self.agente(permisos=("leer", "crear", "flujos"), yt=False, instagram=True)
+        j = self.llamar(llave).get_json()
+        crear = [p for p in j["puede_hacer"] if p["id"] == "crear"][0]
+        self.assertEqual(crear["limites"]["redes"], ["instagram"])
+        self.assertIn("instagram", crear["forma"])
+        self.assertEqual(agentes._redes_del_agente(g_llave := {"permisos": ["publicar_instagram", "publicar_youtube"]}, flujo=True), ["youtube"])
+
+    def _falsa(self, secuencia):
+        """Sustituye igp._http por respuestas en orden: cada una es (estado, json) o una excepcion."""
+        class R:
+            def __init__(self, estado, cuerpo):
+                self.status_code, self._c, self.text = estado, cuerpo, str(cuerpo)
+
+            def json(self):
+                return self._c
+        llamadas = []
+
+        def http(metodo, url, **kw):
+            llamadas.append((metodo, url))
+            sig = secuencia.pop(0)
+            if isinstance(sig, Exception):
+                raise sig
+            return R(*sig)
+        return http, llamadas
+
+    def _post_instagram(self, **kw):
+        c, gid, llave = self.agente(permisos=("leer", "crear"), yt=False, instagram=True)
+        self.publicar(llave, gid, {"archivo_id": "V1", "instagram": {"descripcion": "texto"}})
+        return gid, self.db.uno("SELECT id FROM instagram_posts WHERE grupo_id = %s", (gid,))["id"]
+
+    def _correr(self, post_id, secuencia):
+        import tempfile as tf
+        from pathlib import Path
+        carpeta = tf.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, carpeta, True)
+        video = Path(carpeta) / "v.mp4"
+        video.write_bytes(b"0123456789")
+        http, llamadas = self._falsa(secuencia)
+        with mock.patch.object(igp.tp, "_bajar", return_value=(video, "v.mp4")), mock.patch.object(igp, "_http", http), \
+                mock.patch.object(igp, "ESPERA_PASO", 0), mock.patch.object(igp, "REANUDAR_ESPERA", 0):
+            igp._publicar(self.app, post_id)
+        return llamadas
+
+    def test_instagram_publica_el_reel_completo(self):
+        gid, pid = self._post_instagram()
+        llamadas = self._correr(pid, [
+            (200, {"id": "C1", "uri": "https://rupload.facebook.com/ig-api-upload/C1"}), (200, {"success": True}),
+            (200, {"status_code": "IN_PROGRESS"}), (200, {"status_code": "FINISHED"}),
+            (200, {"id": "M1"}), (200, {"permalink": "https://www.instagram.com/reel/abc/"})])
+        fila = self.db.uno("SELECT * FROM instagram_posts WHERE id = %s", (pid,))
+        self.assertEqual((fila["estado"], fila["video_id"], fila["url"]), ("publicado", "M1", "https://www.instagram.com/reel/abc/"))
+        self.assertTrue(llamadas[0][1].endswith("/IG1/media"))
+        self.assertTrue(any(u.endswith("/IG1/media_publish") for _m, u in llamadas))
+
+    def test_instagram_un_corte_al_publicar_queda_sin_confirmar_y_el_token_malo_pide_reautorizar(self):
+        import requests
+        gid, pid = self._post_instagram()
+        self._correr(pid, [(200, {"id": "C1", "uri": "https://r/C1"}), (200, {"success": True}), (200, {"status_code": "FINISHED"}),
+                           requests.ConnectionError("corte")])
+        self.assertEqual(self.db.uno("SELECT estado FROM instagram_posts WHERE id = %s", (pid,))["estado"], "sin_confirmar")
+        gid, pid = self._post_instagram()
+        self._correr(pid, [(400, {"error": {"message": "token vencido", "code": 190}})])
+        self.assertEqual(self.db.uno("SELECT estado FROM instagram_posts WHERE id = %s", (pid,))["estado"], "fallido")
+        self.assertEqual(self.db.uno("SELECT estado FROM instagram_cuentas WHERE grupo_id = %s", (gid,))["estado"], "reautorizar")
+
+    def test_instagram_el_estado_y_las_interrumpidas(self):
+        gid, pid = self._post_instagram()
+        c, gid2, llave = self.agente(permisos=("leer", "crear"), yt=False, instagram=True)
+        self.publicar(llave, gid2, {"archivo_id": "V1", "instagram": {}})
+        pid2 = self.db.uno("SELECT id FROM instagram_posts WHERE grupo_id = %s", (gid2,))["id"]
+        r = self.app.test_client().get(self.RUTA % gid2 + "/instagram/%s/estado" % pid2, headers={"Authorization": "Bearer " + llave})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(r.get_json()["estado_real"], "sin_subir")
+        self.db.run("UPDATE instagram_posts SET actualizada = '2000-01-01T00:00:00Z' WHERE id = %s", (pid2,))
+        igp.tick(self.app)
+        self.assertEqual(self.db.uno("SELECT estado FROM instagram_posts WHERE id = %s", (pid2,))["estado"], "sin_confirmar")
