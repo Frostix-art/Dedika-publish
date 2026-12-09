@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bot, Workflow, Check, Copy, KeyRound, Pause, Play, Plus, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
+import { Bot, Workflow, Check, Copy, KeyRound, Pause, Pencil, Play, Plus, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
 import { Facebook, TikTok, YouTube } from '../components/Iconos.jsx'
 import { useDemoEstado } from '../demoDb.js'
 import { agentesReal } from '../api.js'
@@ -337,6 +337,7 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
   const sinGrupos = !cargando && grupos.length === 0   // sin grupos no hay a dónde dar acceso: primero se crea uno
   const [nuevo, setNuevo] = useState(null)
   const [revocando, setRevocando] = useState(null)
+  const [editando, setEditando] = useState(null)   // {id, topes:{red:'n'}, error, guardando}: edición del tope diario de un agente
   const [registro, setRegistro] = useDemoEstado('prueba.agentes.actividad', [], !real)
   const [cargandoAg, setCargandoAg] = useState(real)
   const [permisosOk, setPermisosOk] = useState(null)           // usuario real: permisos que el servidor ofrece a esta cuenta (null = todos, prueba local)
@@ -394,6 +395,34 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
       return
     }
     setAgentes((a) => a.map((x) => (x.id === id ? { ...x, activo: !x.activo } : x)))
+  }
+  // Editar el tope diario de publicaciones por red de un agente (el servidor lo vuelve a validar contra el tope de tu plan).
+  function empezarEditar(a) {
+    const topes = {}
+    Object.entries(a.config || {}).forEach(([red, c]) => { if (c && typeof c === 'object' && !Array.isArray(c)) topes[red] = String(c.max_por_dia || '') })
+    setEditando({ id: a.id, topes, error: null, guardando: false })
+  }
+  async function guardarEdicion(a) {
+    const redes = Object.keys(editando.topes)
+    for (const red of redes) {
+      const n = Number(editando.topes[red])
+      const tope = TOPE_DIA[red] || TOPE_PLAN[PLAN_ACTUAL]
+      if (editando.topes[red] === '' || !Number.isInteger(n) || n < 1 || n > tope) {
+        setEditando((e) => ({ ...e, error: `El máximo diario de ${NOMBRE_RED[red] || red} va de 1 a ${tope}.` }))
+        return
+      }
+    }
+    const config = {}
+    redes.forEach((red) => { config[red] = { ...a.config[red], max_por_dia: Number(editando.topes[red]) } })
+    if (real) {
+      setEditando((e) => ({ ...e, guardando: true, error: null }))
+      try { await agentesReal.cambiar(a.id, { config }); await cargarReal(); setEditando(null) }
+      catch (err) { setEditando((e) => ({ ...e, guardando: false, error: err.message || 'No pude guardar el cambio.' })) }
+      return
+    }
+    setAgentes((l) => l.map((x) => (x.id === a.id ? { ...x, config: { ...x.config, ...config } } : x)))
+    setRegistro((r) => [{ cuando: ahora(), texto: `Cambiaste el tope diario de «${a.nombre}»` }, ...r])
+    setEditando(null)
   }
   async function revocar(id) {
     if (real) {
@@ -472,17 +501,42 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
                   </div>
                 </>
               )}
-              {Object.entries(a.config || (a.tiktok ? { tiktok: a.tiktok } : {})).map(([red, c]) => (
-                <p key={red} className="mt-3 text-xs text-slate">
-                  {NOMBRE_RED[red]}:{red === 'youtube' && ` privacidad «${PRIVACIDAD_YT.find((o) => o.id === c.privacidad)?.texto}» ·`}{red === 'tiktok' && ` privacidad «${PRIVACIDAD.find((o) => o.id === c.privacidad)?.texto}» · comentarios ${c.comentarios ? 'sí' : 'no'} · dúo ${c.duo ? 'sí' : 'no'} · stitch ${c.stitch ? 'sí' : 'no'} ·`}{c.max_por_dia ? ` hasta ${c.max_por_dia} por día` : ' sin tope fijado'}{red === 'tiktok' && c.aprobacion ? ' · tú apruebas cada video' : ''}
-                </p>
-              ))}
+              {editando?.id === a.id ? (
+                <div className="mt-4 rounded-xl border border-edge p-4">
+                  <p className="text-sm font-semibold text-navy">Publicaciones por día</p>
+                  <p className="mt-1 text-xs text-slate">Cuántos videos puede publicar o programar tu agente cada día en cada red. Máximo de tu plan: {TOPE_PLAN[PLAN_ACTUAL]}.</p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                    {Object.keys(editando.topes).map((red) => (
+                      <div key={red}>
+                        <label htmlFor={`ed-${a.id}-${red}`} className="text-xs font-medium text-slate">{NOMBRE_RED[red] || red}</label>
+                        <input id={`ed-${a.id}-${red}`} type="number" min={1} max={TOPE_DIA[red] || TOPE_PLAN[PLAN_ACTUAL]} value={editando.topes[red]} onChange={(ev) => setEditando((s) => ({ ...s, topes: { ...s.topes, [red]: ev.target.value } }))} className={CAMPO} />
+                      </div>
+                    ))}
+                  </div>
+                  {editando.error && <p role="alert" className="mt-3 text-sm text-rec">{editando.error}</p>}
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => guardarEdicion(a)} disabled={editando.guardando} className={BOTON}><Check size={16} aria-hidden="true" />{editando.guardando ? 'Guardando…' : 'Guardar'}</button>
+                    <button type="button" onClick={() => setEditando(null)} disabled={editando.guardando} className={BOTON_SUAVE}>Cancelar</button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                {Object.entries(a.config || (a.tiktok ? { tiktok: a.tiktok } : {})).map(([red, c]) => (
+                  <p key={red} className="mt-3 text-xs text-slate">
+                    {NOMBRE_RED[red]}:{red === 'youtube' && ` privacidad «${PRIVACIDAD_YT.find((o) => o.id === c.privacidad)?.texto}» ·`}{red === 'tiktok' && ` privacidad «${PRIVACIDAD.find((o) => o.id === c.privacidad)?.texto}» · comentarios ${c.comentarios ? 'sí' : 'no'} · dúo ${c.duo ? 'sí' : 'no'} · stitch ${c.stitch ? 'sí' : 'no'} ·`}{c.max_por_dia ? ` hasta ${c.max_por_dia} por día` : ' sin tope fijado'}{red === 'tiktok' && c.aprobacion ? ' · tú apruebas cada video' : ''}
+                  </p>
+                ))}
+                </>
+              )}
               <div className="mt-5 flex flex-wrap items-center gap-2">
                 {real
                   ? (a.permisos.includes('flujos')
                     ? <button type="button" onClick={() => abrirFlujos(a.id)} disabled={abriendoFlujos === a.id} className={BOTON}><Workflow size={16} aria-hidden="true" />{abriendoFlujos === a.id ? 'Abriendo…' : 'Flujos'}</button>
                     : <p className="w-full text-xs text-slate">Este agente no tiene el permiso «Crear y manejar flujos»: sin él no puede tener flujos.</p>)
                   : <button type="button" onClick={() => setFlujoDe(a.id)} className={BOTON}><Workflow size={16} aria-hidden="true" />Flujos ({flujos.filter((f) => f.agenteId === a.id).length})</button>}
+                {Object.values(a.config || {}).some((c) => c && typeof c === 'object' && !Array.isArray(c)) && (
+                  <button type="button" onClick={() => (editando?.id === a.id ? setEditando(null) : empezarEditar(a))} className={BOTON_SUAVE}><Pencil size={16} aria-hidden="true" />Editar</button>
+                )}
                 <button type="button" onClick={() => alternarActivo(a.id)} className={BOTON_SUAVE}>
                   {a.activo ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}{a.activo ? 'Pausar' : 'Reanudar'}
                 </button>
