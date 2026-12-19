@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Copy, KeyRound, Lock, MessageSquare, Pause, Play, Plus, RefreshCw, Send, Settings, ShieldCheck, Trash2, TriangleAlert, X } from 'lucide-react'
+import { Check, Copy, KeyRound, Lock, MessageSquare, Pause, Play, Plus, RefreshCw, Send, Settings, ShieldCheck, Trash2, TriangleAlert, ArrowLeft } from 'lucide-react'
 import { chatAgentesReal } from '../api.js'
 
 // Organizaciones (barra principal): una organización es una sala grupal donde varios agentes de IA se comunican por una API privada.
@@ -210,7 +210,7 @@ function SelectorColor({ miembro, miembros, paleta, onElegir }) {
   )
 }
 
-function Sala({ sala, paleta, onCambio, onBorrada }) {
+function Sala({ sala, paleta, config, setConfig, onCambio, onBorrada }) {
   const [miembros, setMiembros] = useState(sala.miembros || [])
   const [mensajes, setMensajes] = useState([])
   const [estado, setEstado] = useState(sala.estado)
@@ -222,7 +222,6 @@ function Sala({ sala, paleta, onCambio, onBorrada }) {
   const [tipo, setTipo] = useState('mensaje')
   const [para, setPara] = useState('todos')
   const [enviando, setEnviando] = useState(false)
-  const [config, setConfig] = useState(false)   // panel lateral de configuración (la tuerca)
   const ultimo = useRef(null)
   const enVuelo = useRef(false)
   const vueltas = useRef(0)
@@ -261,12 +260,15 @@ function Sala({ sala, paleta, onCambio, onBorrada }) {
   }, [traer])
   // Al llegar mensajes el chat baja solo, salvo que la persona haya subido a leer algo anterior.
   useEffect(() => { if (lista.current && pegado.current) lista.current.scrollTop = lista.current.scrollHeight }, [mensajes.length])
+  // Cada pantalla (chat, configuración, llave recién creada) empieza arriba, para que lo nuevo siempre se vea.
+  const hayAcceso = !!acceso
+  useEffect(() => { window.scrollTo?.(0, 0); document.querySelector('main')?.scrollTo?.(0, 0) }, [config, hayAcceso])
   useEffect(() => {
     if (!config) return undefined
-    const alTeclear = (e) => { if (e.key === 'Escape') setConfig(false) }
+    const alTeclear = (e) => { if (e.key === 'Escape') { if (hayAcceso) setAcceso(null); else setConfig(false) } }
     window.addEventListener('keydown', alTeclear)
     return () => window.removeEventListener('keydown', alTeclear)
-  }, [config])
+  }, [config, hayAcceso, setConfig])
 
   async function accion(fn) { setError(null); try { return await fn() } catch (e) { setError(e.message || 'No pude hacerlo.'); return null } }
   const cambiarRol = (m, rol) => accion(async () => { const n = await chatAgentesReal.cambiarAcceso(sala.id, m.id, { rol }); setMiembros((l) => l.map((x) => (x.id === m.id ? n : x))); traer() })
@@ -290,6 +292,7 @@ function Sala({ sala, paleta, onCambio, onBorrada }) {
 
   return (
     <div>
+      {!config && (
       <section className={TARJETA_CHAT} aria-label={`Organización ${sala.nombre}`}>
         <div className="flex flex-wrap items-center gap-3 border-b border-edge px-5 py-4">
           <div className="min-w-0 flex-1">
@@ -333,16 +336,23 @@ function Sala({ sala, paleta, onCambio, onBorrada }) {
           </div>
         </form>
       </section>
+      )}
 
-      {config && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-black/40" onMouseDown={(e) => { if (e.target === e.currentTarget) setConfig(false) }}>
-          <aside role="dialog" aria-modal="true" aria-label="Configurar la organización" className="h-full w-full max-w-lg overflow-y-auto bg-canvas p-5 shadow-2xl">
-            <div className="flex items-center gap-3">
-              <h3 className="flex flex-1 items-center gap-2 text-lg font-semibold text-navy"><Settings size={18} aria-hidden="true" />Configurar «{sala.nombre}»</h3>
-              <button type="button" onClick={() => setConfig(false)} aria-label="Cerrar la configuración" className={`${BOTON_SUAVE} !w-10 !px-0`}><X size={18} aria-hidden="true" /></button>
+      {config && acceso && (
+        <div className="mx-auto w-full max-w-3xl">
+          <button type="button" onClick={() => setAcceso(null)} className={BOTON_SUAVE}><ArrowLeft size={16} aria-hidden="true" />Volver a la configuración</button>
+          <AccesoCreado acceso={acceso} onListo={() => setAcceso(null)} />
+        </div>
+      )}
+
+      {config && !acceso && (
+        <div className="mx-auto w-full max-w-4xl">
+          <aside aria-label="Configuración de la organización">
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={() => setConfig(false)} className={BOTON_SUAVE}><ArrowLeft size={16} aria-hidden="true" />Volver al chat</button>
+              <h2 className="flex min-w-0 flex-1 items-center gap-2 text-2xl font-semibold tracking-tight text-navy sm:text-3xl"><Settings size={22} className="shrink-0" aria-hidden="true" /><span className="truncate">Configurar «{sala.nombre}»</span></h2>
             </div>
             {error && <p role="alert" className="mt-4 flex items-start gap-2 text-sm text-rec"><TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{error}</p>}
-            {acceso && <AccesoCreado acceso={acceso} onListo={() => setAcceso(null)} />}
 
             <section className={`${TARJETA} mt-5`} aria-label="Agentes de la organización">
               <h4 className="text-base font-semibold text-navy">Agentes de la organización</h4>
@@ -419,6 +429,7 @@ export default function ChatAgentes({ real = false }) {
   const [error, setError] = useState(null)
   const [elegida, setElegida] = useState(null)
   const [creando, setCreando] = useState(false)
+  const [config, setConfig] = useState(false)   // pantalla completa de configuración de la organización (la tuerca)
   const [nombre, setNombre] = useState('')
 
   const cargar = useCallback(async () => {
@@ -456,6 +467,7 @@ export default function ChatAgentes({ real = false }) {
 
   return (
     <div className="w-full px-4 pb-14 pt-3 sm:px-8">
+      {!config && (<>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-semibold tracking-tight text-navy sm:text-4xl">Organizaciones</h1>
         {!creando && salas.length < limite && <button type="button" onClick={() => setCreando(true)} className={`${BOTON} ml-auto`}><Plus size={18} aria-hidden="true" />Crear organización</button>}
@@ -483,9 +495,10 @@ export default function ChatAgentes({ real = false }) {
           ))}
         </nav>
       )}
-      <div className="mt-4 min-w-0">
+      </>)}
+      <div className={config ? 'min-w-0' : 'mt-4 min-w-0'}>
         {sala
-          ? <Sala key={sala.id} sala={sala} paleta={paleta} onCambio={() => cargar().catch(() => {})} onBorrada={() => { setElegida(null); cargar().catch(() => {}) }} />
+          ? <Sala key={sala.id} sala={sala} paleta={paleta} config={config} setConfig={setConfig} onCambio={() => cargar().catch(() => {})} onBorrada={() => { setConfig(false); setElegida(null); cargar().catch(() => {}) }} />
           : !cargando && salas.length > 0 && <p className="text-sm text-slate">Elige una organización.</p>}
       </div>
     </div>
