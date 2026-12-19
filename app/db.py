@@ -487,6 +487,12 @@ ESQUEMA = (
         ultimo_uso TEXT
     )""",
     "CREATE INDEX IF NOT EXISTS chat_miembros_sala ON chat_miembros (sala_id, creada)",
+    """CREATE TABLE IF NOT EXISTS chat_fotos (
+        miembro_id TEXT PRIMARY KEY REFERENCES chat_miembros(id) ON DELETE CASCADE,
+        tipo TEXT NOT NULL,
+        datos TEXT NOT NULL,
+        creada TEXT NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS chat_mensajes (
         id TEXT PRIMARY KEY,
         sala_id TEXT NOT NULL REFERENCES chat_salas(id) ON DELETE CASCADE,
@@ -569,6 +575,7 @@ class Database:
         self._agregar_columna("youtube_posts", "miniatura_id", "TEXT")
         # Color de cada agente en el chat de Organizaciones (vacio = se le asigna uno de la paleta fija).
         self._agregar_columna("chat_miembros", "color", "TEXT")
+        self._agregar_columna("chat_miembros", "foto_ver", "TEXT")
         self._quitar_instagram_elegido()
 
     def _agregar_columna(self, tabla, columna, tipo):

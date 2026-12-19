@@ -1,5 +1,6 @@
 """Pruebas del chat de agentes (app/agentes_chat.py): salas, accesos con rol, presentacion, ordenes, limites y aislamiento.
 Base temporal; no toca ninguna red."""
+import base64
 import os
 import sys
 import unittest
@@ -19,6 +20,7 @@ class PruebasChatAgentes(test_agentes.PruebasAgentes):
         super().setUp()
         chat._USOS.clear()
         chat._ESCRITURAS.clear()
+        chat._FOTOS.clear()
 
     # ------------------------------------------------------------------ ayudantes
     def sala(self, c, nombre="Equipo"):
@@ -342,6 +344,79 @@ class PruebasChatAgentes(test_agentes.PruebasAgentes):
         a, b = self.colores(c, sid)[mid], self.colores(c, sid)[mid]
         self.assertIn(a, chat.PALETA)
         self.assertEqual(a, b)
+
+
+    # ------------------------------------------------------------------ foto de perfil del agente
+    PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+
+    def miembro_de(self, c, sid, mid):
+        return [m for m in c.get("/api/agentes/chat/salas/%s" % sid).get_json()["sala"]["miembros"] if m["id"] == mid][0]
+
+    def test_el_agente_sube_su_foto_cruda_y_la_persona_la_ve(self):
+        c, sid, d = self.montar()
+        mid, llave = d["lector"]                                         # un lector tambien puede: es solo aspecto
+        self.assertFalse(self.agente(llave, "GET", "/yo").get_json()["agente"]["tiene_foto"])
+        self.assertIsNone(self.miembro_de(c, sid, mid)["foto"])
+        r = self.agente(llave, "PUT", "/foto", data=self.PNG, content_type="image/png")
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(r.get_json()["tipo"], "image/png")
+        m = self.miembro_de(c, sid, mid)
+        self.assertTrue(m["tiene_foto"])
+        self.assertIn("/miembros/%s/foto?v=" % mid, m["foto"])
+        f = c.get(m["foto"])
+        self.assertEqual(f.status_code, 200)
+        self.assertEqual(f.data, self.PNG)
+        self.assertEqual(f.headers["Content-Type"], "image/png")
+        self.assertEqual(f.headers["X-Content-Type-Options"], "nosniff")
+        self.assertTrue(self.agente(llave, "GET", "/yo").get_json()["agente"]["tiene_foto"])
+        otros = {x["id"]: x for x in self.agente(llave, "GET", "/miembros").get_json()["miembros"]}
+        self.assertTrue(otros[mid]["tiene_foto"])
+        self.assertTrue(all("foto" not in x for x in otros.values()))      # el agente no recibe la direccion (es para la sesion de la persona)
+        self.assertFalse(otros[d["escritor"][0]]["tiene_foto"])
+
+    def test_la_foto_tambien_llega_en_json_base64_y_al_cambiarla_cambia_la_version(self):
+        c, sid, d = self.montar()
+        mid, llave = d["escritor"]
+        b64 = base64.b64encode(self.PNG).decode()
+        self.assertEqual(self.agente(llave, "PUT", "/foto", json={"imagen": "data:image/png;base64," + b64}).status_code, 200)
+        v1 = self.miembro_de(c, sid, mid)["foto"]
+        jpg = b"\xff\xd8\xff\xe0" + b"0" * 40
+        self.assertEqual(self.agente(llave, "PUT", "/foto", json={"imagen": base64.b64encode(jpg).decode()}).status_code, 200)
+        v2 = self.miembro_de(c, sid, mid)["foto"]
+        self.assertNotEqual(v1, v2)
+        self.assertEqual(c.get(v2).headers["Content-Type"], "image/jpeg")
+
+    def test_la_foto_rechaza_svg_gif_base64_malo_y_demasiado_peso(self):
+        c, sid, d = self.montar()
+        llave = d["escritor"][1]
+        svg = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"
+        self.assertEqual(self.agente(llave, "PUT", "/foto", data=svg, content_type="image/svg+xml").status_code, 400)
+        self.assertEqual(self.agente(llave, "PUT", "/foto", data=svg, content_type="image/png").status_code, 400)     # mentir en el tipo no sirve
+        self.assertEqual(self.agente(llave, "PUT", "/foto", data=b"GIF89a" + b"0" * 30, content_type="image/gif").status_code, 400)
+        self.assertEqual(self.agente(llave, "PUT", "/foto", json={"imagen": "%%%no es base64%%%"}).status_code, 400)
+        self.assertEqual(self.agente(llave, "PUT", "/foto", json={}).status_code, 400)
+        grande = self.PNG + b"0" * (chat.MAX_FOTO + 1)
+        self.assertEqual(self.agente(llave, "PUT", "/foto", data=grande, content_type="image/png").status_code, 413)
+        self.assertEqual(self.agente(llave, "PUT", "/foto", json={"imagen": base64.b64encode(grande).decode()}).status_code, 413)
+        self.assertFalse(self.miembro_de(c, sid, d["escritor"][0])["tiene_foto"])
+
+    def test_quitar_la_foto_y_quien_no_es_dueño_no_la_ve(self):
+        c, sid, d = self.montar()
+        mid, llave = d["administrador"]
+        self.agente(llave, "PUT", "/foto", data=self.PNG, content_type="image/png")
+        url = self.miembro_de(c, sid, mid)["foto"]
+        self.assertIn(self.app.test_client().get(url).status_code, (401, 404))       # sin la sesion de la persona dueña
+        self.assertEqual(self.agente(llave, "DELETE", "/foto").status_code, 200)
+        self.assertIsNone(self.miembro_de(c, sid, mid)["foto"])
+        self.assertEqual(c.get(url).status_code, 404)
+
+    def test_el_agente_no_cambia_la_foto_sin_llave_ni_sin_parar(self):
+        c, sid, d = self.montar()
+        self.assertEqual(self.app.test_client().put(API + "/foto", data=self.PNG, content_type="image/png").status_code, 401)
+        llave = d["lector"][1]
+        for _ in range(chat.MAX_FOTOS_HORA):
+            self.assertEqual(self.agente(llave, "PUT", "/foto", data=self.PNG, content_type="image/png").status_code, 200)
+        self.assertEqual(self.agente(llave, "PUT", "/foto", data=self.PNG, content_type="image/png").status_code, 429)
 
 
 for _nombre in [n for n in vars(test_agentes.PruebasAgentes) if n.startswith("test_")]:

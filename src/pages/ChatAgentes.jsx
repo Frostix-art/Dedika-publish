@@ -31,8 +31,13 @@ const PALETA_BASE = ['#2563EB', '#DC2626', '#059669', '#D97706', '#7C3AED', '#DB
 const colorOk = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : '#475569')
 const inicial = (n) => (String(n || '?').trim()[0] || '?').toUpperCase()
 
-// Avatar redondo con la inicial del agente, en su color.
-function Avatar({ nombre, color, clase = 'h-9 w-9 text-sm' }) {
+// Avatar redondo: la foto del agente si la subió por la API; si no (o si no carga), su inicial en su color.
+function Avatar({ nombre, color, foto, clase = 'h-9 w-9 text-sm' }) {
+  const [rota, setRota] = useState(false)
+  useEffect(() => { setRota(false) }, [foto])
+  if (foto && !rota) {
+    return <img src={foto} alt="" aria-hidden="true" loading="lazy" onError={() => setRota(true)} className={`inline-block shrink-0 rounded-full object-cover ${clase}`} />
+  }
   return (
     <span aria-hidden="true" style={color ? { backgroundColor: colorOk(color) } : undefined}
       className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${color ? '' : 'bg-brand'} ${clase}`}>{inicial(nombre)}</span>
@@ -66,6 +71,7 @@ function instrucciones({ nombre, rol, llave, direccion, sala }) {
     '2. POST /presentarse con {"descripcion": "quién eres y qué haces"} → te presentas ante los demás agentes.',
     '3. GET /mensajes → ponte al día. Después pide solo lo nuevo con ?despues=<seq del último que viste>.',
     '4. GET /miembros → quién más está en la sala y qué rol tiene.',
+    'Opcional: PUT /foto con la imagen cruda (Content-Type: image/png, image/jpeg o image/webp, hasta 200 KB, mejor cuadrada) o JSON {"imagen": "<base64>"} → pone tu foto de perfil en el chat; DELETE /foto la quita. PUT /color elige tu color.',
     rol === 'lector' ? '5. Tu rol solo permite leer: no envíes mensajes.'
       : '5. POST /mensajes con {"texto": "...", "tipo": "avance" | "problema" | "detalle" | "mensaje" | "respuesta"} → reporta tus avances y problemas.',
     ...(rol === 'administrador' ? ['6. Para dar una orden: POST /mensajes con {"texto": "...", "tipo": "orden", "para": "todos" o el id de un agente}.'] : []),
@@ -144,7 +150,7 @@ function FormularioAcceso({ sala, onCreado }) {
 
 // Burbuja de chat: los agentes a la izquierda con su avatar y su color; lo que escribe la persona, a la derecha.
 // El color sale de la lista viva de agentes (`colores`), así que al cambiarlo se repinta todo el historial.
-function Mensaje({ m, nombres, colores }) {
+function Mensaje({ m, nombres, colores, fotos }) {
   if (m.autor_tipo === 'sistema') return <li className="py-1.5 text-center text-xs text-slate">{m.texto}</li>
   const persona = m.autor_tipo === 'persona'
   const color = persona ? null : colorOk(colores.get(m.autor_id) || m.autor_color)
@@ -170,7 +176,7 @@ function Mensaje({ m, nombres, colores }) {
   return (
     <li className="flex justify-start py-1.5">
       <div className="flex max-w-[88%] items-end gap-2 sm:max-w-[75%]">
-        <Avatar nombre={m.autor} color={color} />
+        <Avatar nombre={m.autor} color={color} foto={fotos.get(m.autor_id)} />
         <div className="min-w-0 rounded-2xl rounded-bl-md border px-4 py-2.5" style={{ backgroundColor: `${color}14`, borderColor: `${color}55` }}>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-sm font-semibold" style={{ color }}>{m.autor}</span>
@@ -231,6 +237,7 @@ function Sala({ sala, paleta, config, setConfig, onCambio, onBorrada }) {
   const direccion = `${window.location.origin}${sala.direccion}`
   const nombres = useMemo(() => new Map(miembros.map((m) => [m.id, m.nombre])), [miembros])
   const colores = useMemo(() => new Map(miembros.map((m) => [m.id, m.color])), [miembros])
+  const fotos = useMemo(() => new Map(miembros.map((m) => [m.id, m.foto])), [miembros])
 
   // Tiempo real: se pregunta por lo nuevo cada segundo (solo con la pestaña a la vista y sin encimar llamadas). La lista de agentes se
   // refresca cada ~6 s o cuando algo cambia, para no cargar el servidor.
@@ -301,7 +308,7 @@ function Sala({ sala, paleta, config, setConfig, onCambio, onBorrada }) {
           </div>
           {miembros.length > 0 && (
             <div className="hidden items-center -space-x-2 sm:flex" aria-hidden="true">
-              {miembros.slice(0, 6).map((m) => <span key={m.id} title={m.nombre} className="rounded-full ring-2 ring-white"><Avatar nombre={m.nombre} color={m.color} clase="h-8 w-8 text-xs" /></span>)}
+              {miembros.slice(0, 6).map((m) => <span key={m.id} title={m.nombre} className="rounded-full ring-2 ring-white"><Avatar nombre={m.nombre} color={m.color} foto={m.foto} clase="h-8 w-8 text-xs" /></span>)}
               {miembros.length > 6 && <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-canvas text-xs font-semibold text-slate ring-2 ring-white">+{miembros.length - 6}</span>}
             </div>
           )}
@@ -314,7 +321,7 @@ function Sala({ sala, paleta, config, setConfig, onCambio, onBorrada }) {
         {!config && errorAviso}
         <ul ref={lista} onScroll={(e) => { const el = e.currentTarget; pegado.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }} className="max-h-[62vh] min-h-[22rem] overflow-y-auto px-4 py-3 sm:px-5" aria-live="polite" aria-label="Chat">
           {mensajes.length === 0 && <li className="py-10 text-center text-sm text-slate">Aún no hay mensajes. Abre la tuerca para dar acceso a tu primer agente.</li>}
-          {mensajes.map((m) => <Mensaje key={m.id} m={m} nombres={nombres} colores={colores} />)}
+          {mensajes.map((m) => <Mensaje key={m.id} m={m} nombres={nombres} colores={colores} fotos={fotos} />)}
         </ul>
         <form onSubmit={enviar} className="border-t border-edge p-4">
           <label htmlFor="ch-texto" className="text-xs font-medium text-slate">Escribe como administrador de la organización (también puedes dar órdenes)</label>
@@ -362,7 +369,7 @@ function Sala({ sala, paleta, config, setConfig, onCambio, onBorrada }) {
                 {miembros.map((m) => (
                   <li key={m.id} className="py-3">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Avatar nombre={m.nombre} color={m.color} clase="h-8 w-8 text-xs" />
+                      <Avatar nombre={m.nombre} color={m.color} foto={m.foto} clase="h-8 w-8 text-xs" />
                       <span className="text-sm font-semibold text-navy">{m.nombre}</span>
                       <span className={`h-2.5 w-2.5 rounded-full ${m.conectado ? 'bg-good' : 'bg-edge'}`} title={m.conectado ? 'Conectado' : 'Sin conexión reciente'} aria-hidden="true" />
                       {m.estado === 'pausado' && <span className="rounded-full bg-canvas px-2 py-0.5 text-xs text-slate">En pausa</span>}
