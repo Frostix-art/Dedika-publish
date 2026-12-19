@@ -5,6 +5,7 @@ import { saludoDe } from '../components/CieloDelDia.jsx'
 import { gb } from '../formato.js'
 import { NOMBRE_RED, actividadReciente, contarConexiones, cuandoTexto, drivesALeer, escalaBarras, isoDia, sumarDrive } from '../panelDatos.js'
 import { LOCALE } from '../i18n/index.js'
+import { GEMINI_OCULTO } from '../ocultas.js'
 
 // Inicio con datos reales: accesos rápidos, resumen (publicaciones, conexiones, espacio de Drive) y lo último que se publicó.
 const TARJETA = 'flex flex-col rounded-2xl border border-edge bg-white p-6 shadow-[0_10px_30px_-14px_rgba(23,21,63,0.16)]'
@@ -16,7 +17,7 @@ const ACCESOS = [
   { id: 'grupos', texto: 'Mis grupos', Icono: Users, tono: 'bg-brand-soft text-brand' },
   { id: 'calendario', texto: 'Calendario', Icono: CalendarDays, tono: 'bg-brand-soft text-brand' },
   { id: 'drive', texto: 'Drive', Icono: ({ size }) => <IconoDrive size={size + 2} />, tono: 'bg-[#fff3d6] text-[#e8a317]' },
-  { id: 'gemini', texto: 'Gemini', Icono: Sparkles, tono: 'bg-[#fde7ee] text-[#e0476e]' },
+  ...(GEMINI_OCULTO ? [] : [{ id: 'gemini', texto: 'Gemini', Icono: Sparkles, tono: 'bg-[#fde7ee] text-[#e0476e]' }]),
 ]
 const COLOR_RED = { facebook: '#1877f2', tiktok: '#17153f', youtube: '#ff2d2d', instagram: '#d6249f' }
 

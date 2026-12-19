@@ -26,6 +26,7 @@ import Drive from './Drive.jsx'
 import FacebookConfig from './FacebookConfig.jsx'
 import Gemini from './Gemini.jsx'
 import GeminiSetup from './GeminiSetup.jsx'
+import { GEMINI_OCULTO } from '../ocultas.js'
 import MisGrupos from './MisGrupos.jsx'
 import TiktokConfig from './TiktokConfig.jsx'
 import YoutubeConfig from './YoutubeConfig.jsx'
@@ -86,7 +87,7 @@ const cuentaMuestra = (grupo, estado = 'conectado') => ({ grupo_id: grupo, conec
 const CLAVE_VISTA = `dk_vista:${window.location.pathname}`
 // Agentes: en el servidor local (npm run dev) lo ve cualquiera; en producción SOLO el admin (pruebas del dueño, hasta cerrar pagos y suscripciones).
 const AGENTES_EN_PRUEBA = import.meta.env.MODE === 'development'
-const VISTAS_RESTAURABLES = ['home', 'grupos', 'publicar', 'calendario', 'estadisticas', 'drive', 'gemini', 'ajustes', 'muse', 'agentes', 'organizaciones']
+const VISTAS_RESTAURABLES = ['home', 'grupos', 'publicar', 'calendario', 'estadisticas', 'drive', ...(GEMINI_OCULTO ? [] : ['gemini']), 'ajustes', 'muse', 'agentes', 'organizaciones']
 function leerVistaGuardada() {
   try {
     const v = window.sessionStorage.getItem(CLAVE_VISTA)
@@ -394,10 +395,12 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             </button>
           )}
           {/* Gemini: despierto si hay API key; "fantasmita" apagado si no (al pulsarlo pide la clave). */}
-          <button type="button" onClick={() => setVista('gemini')} aria-current={vista === 'gemini' ? 'page' : undefined}
-            className={`${itemMenu(vista === 'gemini')} ${gemini.configurada ? '' : 'opacity-60'}`}>
-            {gemini.configurada ? <Sparkles size={20} strokeWidth={1.8} aria-hidden="true" /> : <Ghost size={20} strokeWidth={1.8} aria-hidden="true" />}<span>Gemini</span>
-          </button>
+          {!GEMINI_OCULTO && (
+            <button type="button" onClick={() => setVista('gemini')} aria-current={vista === 'gemini' ? 'page' : undefined}
+              className={`${itemMenu(vista === 'gemini')} ${gemini.configurada ? '' : 'opacity-60'}`}>
+              {gemini.configurada ? <Sparkles size={20} strokeWidth={1.8} aria-hidden="true" /> : <Ghost size={20} strokeWidth={1.8} aria-hidden="true" />}<span>Gemini</span>
+            </button>
+          )}
           <button type="button" onClick={() => setVista('ajustes')} aria-current={vista === 'ajustes' ? 'page' : undefined} className={`${itemMenu(vista === 'ajustes')} lg:hidden`}>
             <Settings size={20} strokeWidth={1.8} aria-hidden="true" /><span>Configuración</span>
           </button>
@@ -457,7 +460,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
                 cuentas={{ facebook: cuentasFb, instagram: cuentasIg, youtube: cuentasYt, tiktok: cuentasTt, drive: cuentasDrive }}
                 onIr={(id) => { if (id === 'drive') setDriveAbrir(null); setVista(id) }} />
             )}
-            {vista === 'gemini' && ajustesListos && (gemini.configurada ? <Gemini demo={!!usuario.demo} voz={voz} /> : <GeminiSetup onGuardar={guardarClave} />)}
+            {vista === 'gemini' && !GEMINI_OCULTO && ajustesListos && (gemini.configurada ? <Gemini demo={!!usuario.demo} voz={voz} /> : <GeminiSetup onGuardar={guardarClave} />)}
             {vista === 'home' && (conCielo && !cargando ? (
               <Panel usuario={usuario} grupos={grupos} escena={escena} leerCalendario={leerCalendario} driveApi={driveApi} driveListo={driveListo}
                 cuentasDrive={cuentasDrive} redesListas={fbListo && ytListo && ttListo && !cargando} fotoPagina={fotoPagina}
@@ -470,7 +473,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             )}
             {vista === 'calendario' && (
               <Calendario grupos={grupos} cargando={cargando} leer={leerCalendario} fotoPagina={fotoPagina}
-                onNueva={() => setVista('gemini')} onNuevoGrupo={() => setVista('crear')} />
+                onNueva={() => setVista(GEMINI_OCULTO ? 'publicar' : 'gemini')} onNuevoGrupo={() => setVista('crear')} />
             )}
             {vista === 'estadisticas' && (
               <Estadisticas grupos={grupos} cargando={cargando} leer={leerEstadisticas} fotoPagina={fotoPagina} onNuevoGrupo={() => setVista('crear')} />
@@ -481,7 +484,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             )}
             {vista === 'muse' && usuario.rol === 'admin' && !usuario.demo && <MusePublish aviso={avisoMuse} onCalendario={() => setVista('calendario')} />}
             {vista === 'agentes' && verAgentes && <Agentes grupos={grupos} cargando={cargando} real={!usuario.demo} onCrearGrupo={() => setVista('crear')} driveApi={driveApi} cuentasDrive={cuentasDrive}
-              geminiListo={!!gemini.configurada} onIrGemini={() => setVista('gemini')} onIrDrive={irADrive} />}
+              geminiListo={!!gemini.configurada} onIrGemini={() => setVista(GEMINI_OCULTO ? 'ajustes' : 'gemini')} onIrDrive={irADrive} />}
             {vista === 'organizaciones' && verAgentes && <Organizaciones real={!usuario.demo} />}
             {vista === 'facebook' && (
               <FacebookConfig grupos={grupos} cuentas={cuentasFb} listo={fbListo && !cargando} onCuentas={setCuentasFb} api={facebookApi}
