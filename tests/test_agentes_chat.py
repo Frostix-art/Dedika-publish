@@ -23,10 +23,14 @@ class PruebasChatAgentes(test_agentes.PruebasAgentes):
         chat._FOTOS.clear()
 
     # ------------------------------------------------------------------ ayudantes
-    def sala(self, c, nombre="Equipo"):
+    def sala(self, c, nombre="Equipo", plan=True):
+        """Crea una sala. Por defecto ya con el plan activo (la compra se prueba en test_organizaciones_pago.py)."""
         r = c.post("/api/agentes/chat/salas", json={"nombre": nombre}, headers=ORIGEN)
         self.assertEqual(r.status_code, 201, r.get_json())
-        return r.get_json()["sala"]["id"]
+        sid = r.get_json()["sala"]["id"]
+        if plan:
+            self.db.run("UPDATE chat_salas SET plan_estado = 'activo', plan_origen = 'codigo', bloques_extra = 0 WHERE id = %s", (sid,))
+        return sid
 
     def acceso(self, c, sid, nombre, rol):
         r = c.post("/api/agentes/chat/salas/%s/miembros" % sid, json={"nombre": nombre, "rol": rol}, headers=ORIGEN)
@@ -85,7 +89,7 @@ class PruebasChatAgentes(test_agentes.PruebasAgentes):
             self.sala(c, "Dos")
             self.assertEqual(c.post("/api/agentes/chat/salas", json={"nombre": "Tres"}, headers=ORIGEN).status_code, 400)
         sid = self.sala(c, "Otra")
-        with mock.patch.object(chat, "MAX_MIEMBROS", 1):
+        with mock.patch.object(chat.pago, "AGENTES_BASE", 1):
             self.acceso(c, sid, "A", "lector")
             self.assertEqual(c.post("/api/agentes/chat/salas/%s/miembros" % sid, json={"nombre": "B", "rol": "lector"}, headers=ORIGEN).status_code, 400)
 

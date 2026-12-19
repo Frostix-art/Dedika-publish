@@ -35,6 +35,7 @@ CALLBACK = "/api/auth/google/callback"
 COOKIE_SESION = "dk_sesion"
 COOKIE_OAUTH = "dk_oauth"
 COOKIE_DEMO = "dk_demo"
+RUTA_WEBHOOK_STRIPE = "/api/pagos/webhook"
 PREFIJO_AGENTE = "/api/agente/"     # con la barra final: /api/agentes (gestion de llaves, con sesion) NO entra aqui
 DEMO_HORAS = 8
 PUBLICAS = {"/api/config", "/api/auth/me", "/api/auth/logout", "/api/auth/google/start", CALLBACK, "/api/auth/demo",
@@ -178,6 +179,8 @@ def _guardia():
     if not ruta.startswith("/api/"):
         return None
     if ruta.startswith(PREFIJO_AGENTE):     # API de agentes: sin cookie ni Origin; cada ruta exige su llave Bearer (app/agentes.py)
+        return None
+    if ruta == RUTA_WEBHOOK_STRIPE:         # avisos de Stripe: sin cookie ni Origin; la ruta verifica la firma Stripe-Signature
         return None
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origen = request.headers.get("Origin")

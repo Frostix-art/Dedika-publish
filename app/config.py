@@ -3,6 +3,7 @@
 Cada paso nuevo de la app agrega aqui sus variables y las documenta en .env.example.
 """
 import os
+import re
 
 
 def _env(nombre, defecto=""):
@@ -75,6 +76,12 @@ def cargar():
         # GEMINI_DEDIKA_TOPE_MES = tope global de descripciones por mes (freno de gasto).
         "GEMINI_DEDIKA_KEY": _env("GEMINI_DEDIKA_KEY"),
         "GEMINI_DEDIKA_TOPE_MES": max(0, int(_env("GEMINI_DEDIKA_TOPE_MES", "20000") or 20000)),
+        # --- Cobro de Organizaciones con Stripe (app/organizaciones_pago.py). Sin STRIPE_SECRET_KEY no se puede pagar con tarjeta.
+        # STRIPE_WEBHOOK_SECRET firma los avisos de Stripe a /api/pagos/webhook (whsec_...).
+        # CODIGOS_ORGANIZACIONES = codigos de descuento del 100% separados por coma. SOLO valen los que esten aqui; uso ilimitado.
+        "STRIPE_SECRET_KEY": _env("STRIPE_SECRET_KEY"),
+        "STRIPE_WEBHOOK_SECRET": _env("STRIPE_WEBHOOK_SECRET"),
+        "ORG_CODIGOS": [c.strip() for c in re.split(r"[,;\s]+", _env("CODIGOS_ORGANIZACIONES")) if c.strip()],
     }
 
 

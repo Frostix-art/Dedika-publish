@@ -66,6 +66,9 @@ function leerRetornoTiktok() {
   return estado === 'ok' ? { tipo: 'ok' } : { tipo: 'error', motivo: estado }
 }
 
+// Stripe devuelve al usuario a /cuenta?org=ok&sala=... (pagó) o /cuenta?org=cancelado: se abre Organizaciones, que lee el aviso.
+const ORG_RETORNO = (() => { try { return ['ok', 'cancelado'].includes(new URLSearchParams(window.location.search).get('org')) } catch { return false } })()
+
 // Prueba local (`npm run dev`, botón de modo prueba): empieza VACÍA, sin grupos ni cuentas, y lo que hagas se guarda en la base local.
 // Si alguna vez quieres ver Inicio con grupos y cuentas de ejemplo, entra con /cuenta?ejemplo=1 (solo cuenta si la base está vacía).
 const muestraPanel = (usuario) => {
@@ -147,7 +150,7 @@ export default function Inicio({ usuario, onSalir }) {
   const avisoMuse = vueltaMuse
     ? (driveRetorno && { ...driveRetorno, red: 'drive' }) || (ytRetorno && { ...ytRetorno, red: 'youtube' }) || (fbRetorno && { ...fbRetorno, red: 'facebook' }) || (ttRetorno && { ...ttRetorno, red: 'tiktok' })
     : null
-  const [vista, setVista] = useState(vueltaMuse ? 'muse' : driveRetorno ? 'drive' : ytRetorno ? 'youtube' : fbRetorno ? 'facebook' : ttRetorno ? 'tiktok' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube' | 'muse'
+  const [vista, setVista] = useState(ORG_RETORNO ? 'organizaciones' : vueltaMuse ? 'muse' : driveRetorno ? 'drive' : ytRetorno ? 'youtube' : fbRetorno ? 'facebook' : ttRetorno ? 'tiktok' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube' | 'muse'
   useEffect(() => { try { window.sessionStorage.setItem(CLAVE_VISTA, vista) } catch { /* sin almacenamiento: no se recuerda la vista */ } }, [vista])
   useEffect(() => { if ((vista === 'agentes' || vista === 'organizaciones') && !verAgentes) setVista('home') }, [vista, verAgentes]) // Agentes solo para admin: si no corresponde, vuelve a Inicio
   const [gemini, setGemini] = useDemoEstado('prueba.gemini', { configurada: false, ultimos4: null }, !!usuario.demo)

@@ -211,3 +211,10 @@ export const museReal = {
   // YouTube y Facebook del grupo de Muse: misma ruta de siempre (DELETE), no borra nada en la red.
   desconectarRed: (red, gid) => pedir(`/api/${red}/cuentas/${encodeURIComponent(gid)}`, { method: 'DELETE' }),
 }
+
+// Cobro de Organizaciones (app/organizaciones_pago.py): comprar abre el pago de Stripe ({url}) o activa el plan con un codigo ({activado}).
+export const organizacionesPagoReal = {
+  comprar: (sid, datos) => pedir(`/api/organizaciones/${g(sid)}/comprar`, enJson('POST', datos)),
+  cambiar: (sid, extra) => pedir(`/api/organizaciones/${g(sid)}/cambiar`, enJson('POST', { extra })),
+  portal: (sid) => pedir(`/api/organizaciones/${g(sid)}/portal`, { method: 'POST' }),
+}

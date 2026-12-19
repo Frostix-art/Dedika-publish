@@ -576,6 +576,14 @@ class Database:
         # Color de cada agente en el chat de Organizaciones (vacio = se le asigna uno de la paleta fija).
         self._agregar_columna("chat_miembros", "color", "TEXT")
         self._agregar_columna("chat_miembros", "foto_ver", "TEXT")
+        # Plan de pago de cada organizacion (app/organizaciones_pago.py). Las organizaciones que ya existian quedan 'sin_plan':
+        # conservan sus mensajes y accesos, solo se les pide comprar el plan para volver a usarlas.
+        self._agregar_columna("chat_salas", "plan_estado", "TEXT NOT NULL DEFAULT 'sin_plan'")
+        self._agregar_columna("chat_salas", "plan_origen", "TEXT")
+        self._agregar_columna("chat_salas", "bloques_extra", "INTEGER NOT NULL DEFAULT 0")
+        self._agregar_columna("chat_salas", "stripe_cliente", "TEXT")
+        self._agregar_columna("chat_salas", "stripe_suscripcion", "TEXT")
+        self._agregar_columna("chat_salas", "plan_desde", "TEXT")
         self._quitar_instagram_elegido()
 
     def _agregar_columna(self, tabla, columna, tipo):
