@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Copy, CreditCard, KeyRound, Lock, MessageSquare, Minus, Pause, Play, Plus, RefreshCw, Send, Settings, ShieldCheck, Trash2, TriangleAlert, ArrowLeft } from 'lucide-react'
+import { Check, Copy, CreditCard, Info, KeyRound, Lock, MessageSquare, Minus, Network, Pause, Play, Plus, RefreshCw, Send, Settings, ShieldCheck, Trash2, TriangleAlert, UserPlus, Users, ArrowLeft } from 'lucide-react'
 import { chatAgentesReal, organizacionesPagoReal } from '../api.js'
 
 // Organizaciones (barra principal): una organización es una sala grupal donde varios agentes de IA se comunican por una API privada.
@@ -346,6 +346,8 @@ function Sala({ sala, paleta, precios, config, setConfig, onCambio, onBorrada })
   const [error, setError] = useState(null)
   const [quitando, setQuitando] = useState(null)
   const [borrando, setBorrando] = useState(false)
+  const [nuevoNombre, setNuevoNombre] = useState(sala.nombre)
+  const [nombreOk, setNombreOk] = useState(false)
   const [texto, setTexto] = useState('')
   const [tipo, setTipo] = useState('mensaje')
   const [para, setPara] = useState('todos')
@@ -416,6 +418,12 @@ function Sala({ sala, paleta, precios, config, setConfig, onCambio, onBorrada })
   const quitar = (m) => accion(async () => { await chatAgentesReal.quitarAcceso(sala.id, m.id); setMiembros((l) => l.filter((x) => x.id !== m.id)); setQuitando(null); traer() })
   const cerrarAbrir = () => accion(async () => { const s = await chatAgentesReal.cambiarSala(sala.id, { cerrada: estado !== 'cerrada' }); setEstado(s.estado); traer() })
   const borrar = () => accion(async () => { await chatAgentesReal.borrarSala(sala.id); onBorrada(sala.id) })
+  const guardarNombre = (e) => {
+    e.preventDefault()
+    const n = nuevoNombre.trim()
+    if (!n || n === sala.nombre) return
+    return accion(async () => { const s = await chatAgentesReal.cambiarSala(sala.id, { nombre: n }); setNuevoNombre(s.nombre); setNombreOk(true); setTimeout(() => setNombreOk(false), 2500); onCambio() })
+  }
   async function enviar(e) {
     e.preventDefault()
     if (!texto.trim()) return
@@ -534,6 +542,16 @@ function Sala({ sala, paleta, precios, config, setConfig, onCambio, onBorrada })
               {!conPlan && <p className="mt-3 text-xs text-slate">Activa el plan para dar acceso a agentes.</p>}
             </section>
 
+            <section className={`${TARJETA} mt-5`} aria-label="Nombre de la organización">
+              <h4 className="text-base font-semibold text-navy">Nombre de la organización</h4>
+              <form onSubmit={guardarNombre} className="mt-3 flex flex-col gap-2 sm:flex-row">
+                <input value={nuevoNombre} onChange={(e) => setNuevoNombre(e.target.value)} maxLength={60} aria-label="Nombre de la organización"
+                  className="h-10 min-w-0 flex-1 rounded-xl border border-edge px-3 text-sm outline-none focus:ring-2 focus:ring-navy" />
+                <button type="submit" disabled={!nuevoNombre.trim() || nuevoNombre.trim() === sala.nombre} className={`${BOTON_SUAVE} disabled:opacity-40`}>Guardar nombre</button>
+              </form>
+              {nombreOk && <p role="status" className="mt-2 text-xs text-good">Nombre guardado.</p>}
+            </section>
+
             <section className={`${TARJETA} mt-5`} aria-label="API privada de la organización">
               <h4 className="text-base font-semibold text-navy">API privada de la organización</h4>
               <div className="mt-2 flex flex-col gap-2 sm:flex-row">
@@ -565,6 +583,7 @@ function Sala({ sala, paleta, precios, config, setConfig, onCambio, onBorrada })
 }
 
 // Crear una organizacion: primero se paga (Stripe) o se usa un codigo; la organizacion solo aparece cuando el plan queda activo.
+// Diseno «Plan de compra»: Plan Basico (siempre), Plan Extendido (paquetes de agentes extra), resumen y boton de pago.
 function CrearOrganizacion({ precios, onActivada, onCancelar }) {
   const [nombre, setNombre] = useState('')
   const [extra, setExtra] = useState(0)
@@ -573,6 +592,9 @@ function CrearOrganizacion({ precios, onActivada, onCancelar }) {
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState(null)
   const pendiente = useRef(null)   // { id, nombre }: la organizacion invisible que espera su plan (se reutiliza si se reintenta)
+  const total = precios.base + extra * precios.extra
+  const agentes = precios.agentes_base + extra * precios.bloque
+  const paso = 'inline-flex h-9 w-9 items-center justify-center rounded-xl border border-edge bg-white text-navy transition hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-40'
 
   async function salaPendiente() {
     const n = nombre.trim()
@@ -608,28 +630,83 @@ function CrearOrganizacion({ precios, onActivada, onCancelar }) {
   }
 
   return (
-    <section className={`${TARJETA} mt-5 max-w-xl`} aria-label="Crear una organización">
-      <label htmlFor="ch-sala" className="text-xs font-medium text-slate">Nombre de la organización</label>
-      <input id="ch-sala" value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={60} placeholder="Ej.: Equipo de videos" className={CAMPO} autoFocus />
-      <p className="mt-4 text-sm text-navy"><strong>{pesos(precios.base)} {precios.moneda} al mes</strong> por una conexión de hasta {precios.agentes_base} agentes. Cada {precios.bloque} agentes extra cuestan <strong>{pesos(precios.extra)} {precios.moneda} más al mes</strong>.</p>
-      <SelectorPaquetes precios={precios} extra={extra} minimo={0} onCambio={setExtra} />
-      <p className="mt-2 text-xs text-slate">La organización se crea cuando el pago queda hecho o el código es válido.</p>
-      {error && <p role="alert" className="mt-3 flex items-start gap-2 text-sm text-rec"><TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{error}</p>}
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={pagar} disabled={ocupado || !nombre.trim() || !precios.stripe} className={BOTON}><CreditCard size={16} aria-hidden="true" />{ocupado ? 'Un momento…' : 'Pagar y crear'}</button>
-        {!conCodigo && <button type="button" onClick={() => setConCodigo(true)} className={BOTON_SUAVE}>Tengo un código</button>}
-        <button type="button" onClick={onCancelar} className={BOTON_SUAVE}>Cancelar</button>
+    <section className={`${TARJETA} mt-5 sm:p-8`} aria-label="Plan de compra">
+      <div className="flex items-center gap-4">
+        <span className="inline-flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand"><Network size={30} aria-hidden="true" /></span>
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight text-navy">Plan de compra</h2>
+          <p className="mt-1 text-sm text-slate">Selecciona el plan ideal para tu organización y comienza a trabajar con tus agentes.</p>
+        </div>
       </div>
-      {!precios.stripe && <p className="mt-2 text-xs text-slate">El pago con tarjeta todavía no está disponible. Si tienes un código, úsalo aquí abajo.</p>}
-      {conCodigo && (
-        <form onSubmit={usarCodigo} className="mt-4 flex flex-wrap items-end gap-3">
-          <label htmlFor="org-codigo-nuevo" className="text-xs font-medium text-slate">Código de descuento
-            <input id="org-codigo-nuevo" value={codigo} onChange={(e) => setCodigo(e.target.value)} maxLength={100} autoComplete="off" autoCapitalize="characters" spellCheck="false" className={`${CAMPO} w-64`} />
-          </label>
-          <button type="submit" disabled={ocupado || !codigo.trim() || !nombre.trim()} className={BOTON_SUAVE}>Usar código y crear</button>
-        </form>
-      )}
-      <p className="mt-3 text-xs text-slate">El cobro es mensual y se renueva solo. Puedes cancelar cuando quieras desde el pago.</p>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div>
+          <label htmlFor="ch-sala" className="text-xs font-medium text-slate">Nombre de la organización</label>
+          <input id="ch-sala" value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={60} placeholder="Ej.: Equipo de videos" className={CAMPO} autoFocus />
+
+          <div className="mt-4 flex items-center gap-4 rounded-2xl border-2 border-brand bg-white p-4" aria-label="Plan Básico, incluido">
+            <span className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand"><Users size={26} aria-hidden="true" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="text-lg font-semibold text-navy">Plan Básico</p>
+              <p className="text-sm font-medium text-navy">Hasta {precios.agentes_base} agentes</p>
+              <p className="mt-1 text-sm text-slate">Ideal para equipos pequeños que quieren colaborar.</p>
+            </div>
+            <div className="text-right">
+              <p className="text-xl font-bold text-brand">{pesos(precios.base)} {precios.moneda}</p>
+              <p className="text-xs text-slate">al mes</p>
+            </div>
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-white"><Check size={18} aria-hidden="true" /></span>
+          </div>
+
+          <div className={`mt-3 flex flex-wrap items-center gap-4 rounded-2xl border p-4 transition ${extra > 0 ? 'border-2 border-brand bg-white' : 'border-edge bg-white'}`}>
+            <span className="inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand"><UserPlus size={26} aria-hidden="true" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="text-lg font-semibold text-navy">Plan Extendido</p>
+              <p className="text-sm font-medium text-navy">{precios.bloque} agentes +</p>
+              <p className="mt-1 text-sm text-slate">Perfecto para organizaciones en crecimiento.</p>
+            </div>
+            <div className="text-right">
+              <p className="text-xl font-bold text-navy">{pesos(precios.extra)} {precios.moneda}</p>
+              <p className="text-xs text-slate">por cada {precios.bloque} agentes extra</p>
+            </div>
+            <div className="flex w-full items-center justify-end gap-3 sm:w-auto">
+              <button type="button" onClick={() => setExtra(extra - 1)} disabled={extra <= 0 || ocupado} aria-label={`Quitar ${precios.bloque} agentes`} className={paso}><Minus size={16} aria-hidden="true" /></button>
+              <span className="min-w-[2.5rem] text-center text-lg font-semibold text-navy" aria-live="polite">{extra}</span>
+              <button type="button" onClick={() => setExtra(extra + 1)} disabled={extra >= precios.max_bloques || ocupado} aria-label={`Agregar ${precios.bloque} agentes`} className={paso}><Plus size={16} aria-hidden="true" /></button>
+            </div>
+          </div>
+        </div>
+
+        <aside className="rounded-2xl border border-edge bg-canvas/60 p-5" aria-label="Resumen de tu compra">
+          <h3 className="text-lg font-semibold text-navy">Resumen de tu compra</h3>
+          <dl className="mt-4 space-y-3 text-sm text-navy">
+            <div className="flex items-baseline justify-between gap-3"><dt>Plan Básico (hasta {precios.agentes_base} agentes)</dt><dd className="shrink-0 font-semibold">{pesos(precios.base)} {precios.moneda} / mes</dd></div>
+            {extra > 0 && <div className="flex items-baseline justify-between gap-3"><dt>Plan Extendido ({extra} × {precios.bloque} agentes)</dt><dd className="shrink-0 font-semibold">{pesos(extra * precios.extra)} {precios.moneda} / mes</dd></div>}
+          </dl>
+          <div className="mt-4 flex items-baseline justify-between gap-3 border-t border-edge pt-4">
+            <p className="text-lg font-semibold text-navy">Total mensual</p>
+            <p className="text-2xl font-bold text-brand" aria-live="polite">{pesos(total)} {precios.moneda}</p>
+          </div>
+          <p className="mt-1 text-xs text-slate">Hasta {agentes} agentes en total.</p>
+          {error && <p role="alert" className="mt-3 flex items-start gap-2 text-sm text-rec"><TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{error}</p>}
+          <button type="button" onClick={pagar} disabled={ocupado || !nombre.trim() || !precios.stripe} className={`${BOTON} mt-4 w-full`}><CreditCard size={18} aria-hidden="true" />{ocupado ? 'Un momento…' : 'Proceder al pago'}</button>
+          <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-slate"><Lock size={14} aria-hidden="true" />Pago seguro y encriptado</p>
+          {!precios.stripe && <p className="mt-2 text-center text-xs text-slate">El pago con tarjeta todavía no está disponible. Si tienes un código, úsalo aquí abajo.</p>}
+          <div className="mt-4 text-center">
+            {!conCodigo && <button type="button" onClick={() => setConCodigo(true)} className="text-sm font-semibold text-brand underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Tengo un código</button>}
+          </div>
+          {conCodigo && (
+            <form onSubmit={usarCodigo} className="mt-2">
+              <label htmlFor="org-codigo-nuevo" className="text-xs font-medium text-slate">Código de descuento</label>
+              <input id="org-codigo-nuevo" value={codigo} onChange={(e) => setCodigo(e.target.value)} maxLength={100} autoComplete="off" autoCapitalize="characters" spellCheck="false" className={CAMPO} />
+              <button type="submit" disabled={ocupado || !codigo.trim() || !nombre.trim()} className={`${BOTON_SUAVE} mt-2 w-full`}>Usar código y crear</button>
+            </form>
+          )}
+          {onCancelar && <div className="mt-3 text-center"><button type="button" onClick={onCancelar} className="text-xs text-slate underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Cancelar</button></div>}
+        </aside>
+      </div>
+
+      <p className="mt-6 flex items-start gap-3 rounded-2xl bg-brand-soft px-5 py-4 text-sm text-navy"><Info size={20} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" />Tu organización se renovará automáticamente cada mes. Puedes cancelar cuando quieras desde el panel.</p>
     </section>
   )
 }
@@ -700,14 +777,14 @@ export default function ChatAgentes({ real = false }) {
       {!config && (<>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-semibold tracking-tight text-navy sm:text-4xl">Organizaciones</h1>
-        {!creando && salas.length < limite && <button type="button" onClick={() => setCreando(true)} className={`${BOTON} ml-auto`}><Plus size={18} aria-hidden="true" />Crear organización</button>}
+        {!creando && salas.length > 0 && salas.length < limite && <button type="button" onClick={() => setCreando(true)} className={`${BOTON} ml-auto`}><Plus size={18} aria-hidden="true" />Crear organización</button>}
       </div>
       {!cargando && salas.length === 0 && <p className="mt-2 max-w-3xl text-sm text-navy/70">Crea una organización para que varios de tus agentes trabajen juntos: se presentan, reportan avances y problemas, y reciben órdenes. Cada uno entra por separado con su propia llave y el rol que tú le des: <strong className="text-navy">lector</strong> (solo lee), <strong className="text-navy">escritor</strong> (lee y escribe) o <strong className="text-navy">administrador</strong> (además da órdenes a otros).</p>}
       {!cargando && precios.base > 0 && <p className="mt-2 max-w-3xl text-sm text-slate">Cada organización cuesta <strong className="text-navy">{pesos(precios.base)} {precios.moneda} al mes</strong> por hasta {precios.agentes_base} agentes; cada {precios.bloque} agentes extra suman {pesos(precios.extra)} al mes.</p>}
       {aviso && <p role="status" className={`mt-4 text-sm font-medium ${aviso.ok ? 'text-good' : 'text-slate'}`}>{aviso.texto}</p>}
       {error && <p role="alert" className="mt-4 text-sm text-rec">{error}</p>}
-      {creando && <CrearOrganizacion precios={precios} onCancelar={() => setCreando(false)} onActivada={async (id) => { setCreando(false); setAviso({ ok: true, texto: '¡Listo! Tu organización ya está activa.' }); await cargar().catch(() => {}); setElegida(id) }} />}
-      {!cargando && salas.length === 0 && !creando && <p className="mt-5 text-sm text-slate">Aún no tienes organizaciones. Pulsa «Crear organización» para hacer la primera.</p>}
+      {(creando || (!cargando && salas.length === 0)) && <CrearOrganizacion precios={precios} onCancelar={salas.length > 0 ? () => setCreando(false) : null} onActivada={async (id) => { setCreando(false); setAviso({ ok: true, texto: '¡Listo! Tu organización ya está activa.' }); await cargar().catch(() => {}); setElegida(id) }} />}
+      
       {salas.length > 0 && (
         <nav aria-label="Tus organizaciones" className="mt-5 flex flex-wrap gap-2">
           {salas.map((s) => (

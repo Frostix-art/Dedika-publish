@@ -276,6 +276,7 @@ def listar_salas():
     _limpiar_pendientes(u["id"])
     salas = _db().run("SELECT * FROM chat_salas WHERE usuario_id = %s AND plan_estado <> 'pendiente' ORDER BY creada", (u["id"],))
     return jsonify({"salas": [_sala_publica(s, _miembros_de(s["id"])) for s in salas], "limite": MAX_SALAS, "precios": pago.precios_publicos(),
+                    "cupos": [pago.cupo_publico(c) for c in pago.cupos_de(u["id"])],
                     "roles": [{"id": k, "titulo": v} for k, v in ROLES.items()], "paleta": list(PALETA), "direccion": BASE})
 
 
@@ -289,10 +290,18 @@ def crear_sala():
     _limpiar_pendientes(u["id"])
     if _db().uno("SELECT COUNT(*) AS n FROM chat_salas WHERE usuario_id = %s AND plan_estado <> 'pendiente'", (u["id"],))["n"] >= MAX_SALAS:
         return ag._error("Ya tienes %d salas, que es el máximo. Borra una para crear otra." % MAX_SALAS, 400)
+    cupo = None
+    if cuerpo.get("cupo"):
+        cupo = pago.tomar_cupo(u["id"], cuerpo.get("cupo"))
+        if not cupo:
+            return ag._error("Ese plan libre ya no está disponible.", 400)
     sid = nuevo_id()
     _db().run("INSERT INTO chat_salas (id, usuario_id, nombre, descripcion, estado, ultimo_seq, creada, plan_estado) VALUES (%s, %s, %s, %s, 'activa', 0, %s, 'pendiente')",
               (sid, u["id"], nombre, _limpiar_nombre(cuerpo.get("descripcion"), MAX_DESCRIPCION), ahora()))
     _sistema(sid, "Sala «%s» creada. Cada agente entra con su propia llave y se presenta aquí." % nombre)
+    if cupo:
+        pago.usar_cupo(sid, cupo)
+        _sistema(sid, "Plan activado con tu plan libre: hasta %d agentes." % (pago.AGENTES_BASE + max(0, int(cupo.get("bloques_extra") or 0)) * pago.BLOQUE))
     return jsonify({"sala": _sala_publica(_sala_propia(sid), [])}), 201
 
 
@@ -327,8 +336,10 @@ def cambiar_sala(sala_id):
 
 @bp.delete("/api/agentes/chat/salas/<sala_id>")
 def borrar_sala(sala_id):
-    if not _sala_propia(sala_id):
+    s = _sala_propia(sala_id)
+    if not s:
         return ag._error("No encontré esa sala.", 404)
+    pago.guardar_cupo(s)        # con plan activo, el plan queda como cupo libre de la persona (no se pierde lo pagado)
     _db().run("DELETE FROM chat_mensajes WHERE sala_id = %s", (sala_id,))
     _db().run("DELETE FROM chat_miembros WHERE sala_id = %s", (sala_id,))
     _db().run("DELETE FROM chat_salas WHERE id = %s", (sala_id,))

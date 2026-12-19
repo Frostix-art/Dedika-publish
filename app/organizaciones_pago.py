@@ -16,13 +16,14 @@ import hmac
 import json
 import math
 import time
+from datetime import datetime, timezone
 
 import requests
 from flask import Blueprint, current_app, jsonify, request
 
 from . import agentes as ag
 from .auth import current_user
-from .db import ahora
+from .db import ahora, nuevo_id
 
 bp = Blueprint("organizaciones_pago", __name__)
 
@@ -77,7 +78,8 @@ def plan_de(sala):
     origen = sala.get("plan_origen") if estado == "activo" else None
     return {"estado": estado, "origen": origen, "bloques_extra": e, "capacidad": capacidad(sala),
             "precio_mensual": 0 if origen == "codigo" else centavos(e) // 100,
-            "administrable": origen == "stripe" and bool(sala.get("stripe_cliente"))}
+            "administrable": origen == "stripe" and bool(sala.get("stripe_cliente")),
+            "cancela_en": sala.get("plan_cancela_en") if estado == "activo" else None}
 
 
 def precios_publicos():
@@ -360,6 +362,9 @@ def _al_cambiar_suscripcion(sub, borrada=False):
     meta = sub.get("metadata") or {}
     s = _db().uno("SELECT * FROM chat_salas WHERE stripe_suscripcion = %s", (str(sub.get("id") or ""),)) or _sala_por_id(meta.get("sala_id"))
     if not s:
+        c = _db().uno("SELECT * FROM org_cupos WHERE stripe_suscripcion = %s", (str(sub.get("id") or ""),))
+        if c and (borrada or sub.get("status") in ESTADOS_VENCIDOS):
+            _db().run("DELETE FROM org_cupos WHERE id = %s", (c["id"],))        # el plan libre se acaba con la suscripcion
         return
     if s.get("stripe_suscripcion") and s["stripe_suscripcion"] != sub.get("id"):
         return                                           # aviso de una suscripcion vieja: la actual manda
@@ -373,3 +378,119 @@ def _al_cambiar_suscripcion(sub, borrada=False):
         extra = extras(s) if extra is None else extra
         if not activo(s) or extra != extras(s) or not s.get("stripe_suscripcion"):
             activar(s["id"], "stripe", extra, sub.get("customer"), sub.get("id"))
+
+
+# --------------------------------------------------------------------------- cupos: el plan pagado de una organizacion borrada
+MOTIVOS = {"caro": "Es muy caro para mí", "poco_uso": "No lo uso lo suficiente", "faltan_funciones": "Me faltan funciones",
+           "problemas": "Tuve problemas técnicos", "otra_alternativa": "Encontré otra alternativa", "prueba": "Solo era una prueba",
+           "otro": "Otro motivo"}
+
+
+def guardar_cupo(s):
+    """Al borrar una organizacion con plan activo, su plan NO se pierde (ni se sigue cobrando por nada): queda como cupo libre de la persona."""
+    if not activo(s):
+        return None
+    cid = nuevo_id()
+    _db().run("INSERT INTO org_cupos (id, usuario_id, nombre_origen, bloques_extra, plan_origen, stripe_cliente, stripe_suscripcion, plan_desde, "
+              "plan_cancela_en, creada) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+              (cid, s["usuario_id"], s.get("nombre"), extras(s), s.get("plan_origen"), s.get("stripe_cliente"), s.get("stripe_suscripcion"),
+               s.get("plan_desde"), s.get("plan_cancela_en"), ahora()))
+    return cid
+
+
+def cupos_de(usuario_id):
+    return _db().run("SELECT * FROM org_cupos WHERE usuario_id = %s ORDER BY creada", (usuario_id,))
+
+
+def tomar_cupo(usuario_id, cupo_id):
+    return _db().uno("SELECT * FROM org_cupos WHERE id = %s AND usuario_id = %s", (str(cupo_id or ""), usuario_id))
+
+
+def cupo_publico(c):
+    e = max(0, int(c.get("bloques_extra") or 0))
+    return {"id": c["id"], "tipo": "cupo", "nombre": "Plan libre" + (" (de «%s»)" % c["nombre_origen"] if c.get("nombre_origen") else ""),
+            "origen": c.get("plan_origen"), "bloques_extra": e, "capacidad": AGENTES_BASE + e * BLOQUE,
+            "precio_mensual": 0 if c.get("plan_origen") == "codigo" else centavos(e) // 100, "cancela_en": c.get("plan_cancela_en")}
+
+
+def usar_cupo(sala_id, c):
+    """Pasa el plan del cupo a la organizacion nueva (misma suscripcion de Stripe: sigue siendo un solo cobro mensual)."""
+    _db().run("UPDATE chat_salas SET plan_estado = 'activo', plan_origen = %s, bloques_extra = %s, stripe_cliente = %s, stripe_suscripcion = %s, "
+              "plan_desde = %s, plan_cancela_en = %s WHERE id = %s",
+              (c.get("plan_origen"), c.get("bloques_extra") or 0, c.get("stripe_cliente"), c.get("stripe_suscripcion"), c.get("plan_desde"),
+               c.get("plan_cancela_en"), sala_id))
+    _db().run("DELETE FROM org_cupos WHERE id = %s", (c["id"],))
+
+
+# --------------------------------------------------------------------------- cancelar el plan (Configuracion de la pagina)
+def _fin_de_periodo(sub):
+    ts = sub.get("current_period_end")
+    if not ts:
+        for it in ((sub.get("items") or {}).get("data") or []):
+            ts = it.get("current_period_end") or ts
+    try:
+        return datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return "periodo"
+
+
+@bp.get("/api/organizaciones/planes")
+def planes():
+    """Planes activos de la persona (en organizaciones y libres) para la pantalla de Configuracion, con los motivos de cancelacion."""
+    u = current_user()
+    if not u:
+        return _error_json("Inicia sesión.", 401)
+    lista = []
+    for s in _db().run("SELECT * FROM chat_salas WHERE usuario_id = %s AND plan_estado = 'activo' ORDER BY creada", (u["id"],)):
+        p = plan_de(s)
+        lista.append({"tipo": "sala", "id": s["id"], "nombre": s["nombre"], "origen": p["origen"], "bloques_extra": p["bloques_extra"],
+                      "capacidad": p["capacidad"], "precio_mensual": p["precio_mensual"], "cancela_en": p["cancela_en"]})
+    lista += [cupo_publico(c) for c in cupos_de(u["id"])]
+    return jsonify({"planes": lista, "motivos": [{"id": k, "titulo": v} for k, v in MOTIVOS.items()], "moneda": MONEDA.upper()})
+
+
+@bp.post("/api/organizaciones/cancelar")
+def cancelar():
+    """Cancela un plan: guarda el motivo (y un comentario opcional) y, con Stripe, lo cancela al final del periodo ya pagado.
+    Con codigo de descuento no hay periodo: termina al momento."""
+    u = current_user()
+    if not u:
+        return _error_json("Inicia sesión.", 401)
+    cuerpo = request.get_json(silent=True) or {}
+    tipo, pid = str(cuerpo.get("tipo") or ""), str(cuerpo.get("id") or "")
+    motivo = str(cuerpo.get("motivo") or "")
+    if motivo not in MOTIVOS:
+        return _error_json("Cuéntanos el motivo de tu cancelación.", 400)
+    comentario = str(cuerpo.get("comentario") or "").strip()[:1000]
+    if tipo == "sala":
+        fila = _sala_propia(pid)
+        if fila and not activo(fila):
+            fila = None
+    elif tipo == "cupo":
+        fila = tomar_cupo(u["id"], pid)
+    else:
+        return _error_json("Elige qué plan quieres cancelar.", 400)
+    if not fila:
+        return _error_json("No encontré ese plan.", 404)
+    if fila.get("plan_cancela_en"):
+        return _error_json("Ese plan ya está cancelado.", 400)
+    origen = fila.get("plan_origen")
+    fin = None
+    if origen == "stripe" and fila.get("stripe_suscripcion"):
+        try:
+            sub = _stripe("POST", "subscriptions/" + fila["stripe_suscripcion"], {"cancel_at_period_end": "true"})
+        except ErrorStripe as e:
+            return _error_json(str(e), 503)
+        fin = _fin_de_periodo(sub)
+        tabla = "chat_salas" if tipo == "sala" else "org_cupos"
+        _db().run("UPDATE " + tabla + " SET plan_cancela_en = %s WHERE id = %s", (fin, fila["id"]))
+        if tipo == "sala":
+            _aviso(fila["id"], "Plan cancelado: sigue activo hasta %s y no se volverá a cobrar." % fin)
+    elif tipo == "sala":
+        _db().run("UPDATE chat_salas SET plan_estado = 'vencido' WHERE id = %s", (fila["id"],))
+        _aviso(fila["id"], "El plan se canceló: la organización queda en pausa y conserva sus mensajes.")
+    else:
+        _db().run("DELETE FROM org_cupos WHERE id = %s", (fila["id"],))
+    _db().run("INSERT INTO org_cancelaciones (id, usuario_id, tipo, motivo, comentario, origen, creada) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+              (nuevo_id(), u["id"], tipo, motivo, comentario or None, origen, ahora()))
+    return jsonify({"ok": True, "cancela_en": fin})

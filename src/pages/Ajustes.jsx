@@ -4,6 +4,7 @@ import { Gemini } from '../components/Iconos.jsx'
 import CampoSecreto from '../components/CampoSecreto.jsx'
 import Interruptor from '../components/Interruptor.jsx'
 import AccesoAdmin from '../components/AccesoAdmin.jsx'
+import PlanesOrganizaciones from '../components/PlanesOrganizaciones.jsx'
 
 // Tarjeta de una API key opcional: guardar, cambiar o quitar. Nunca muestra la clave completa.
 function TarjetaClave({ id, icono, titulo, estado, etiqueta, ayuda, onGuardar, onQuitar, children }) {
@@ -74,7 +75,7 @@ function TarjetaClave({ id, icono, titulo, estado, etiqueta, ayuda, onGuardar, o
 }
 
 // Configuración general de la cuenta: API key de Gemini y de ElevenLabs (voz), las dos opcionales.
-export default function Ajustes({ gemini, onGuardar, onQuitar, elevenlabs, onGuardarVoz, onQuitarVoz, onCambiarVoz, admin }) {
+export default function Ajustes({ gemini, onGuardar, onQuitar, elevenlabs, onGuardarVoz, onQuitarVoz, onCambiarVoz, admin, real }) {
   const [errorVoz, setErrorVoz] = useState(null)
 
   async function alternarVoz() {
@@ -106,6 +107,8 @@ export default function Ajustes({ gemini, onGuardar, onQuitar, elevenlabs, onGua
         )}
         {errorVoz && <p role="alert" className="mt-3 border border-rec px-3.5 py-3 text-xs text-rec">{errorVoz}</p>}
       </TarjetaClave>
+
+      {real && <PlanesOrganizaciones />}
 
       {admin && <AccesoAdmin />}
     </div>

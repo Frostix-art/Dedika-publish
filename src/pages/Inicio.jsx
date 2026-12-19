@@ -439,7 +439,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             {vista === 'ajustes' && (
               <Ajustes gemini={gemini} onGuardar={guardarClave} onQuitar={quitarClave}
                 elevenlabs={voz} onGuardarVoz={guardarClaveVoz} onQuitarVoz={quitarClaveVoz} onCambiarVoz={alternarVoz}
-                admin={usuario.rol === 'admin' && !usuario.demo} />
+                admin={usuario.rol === 'admin' && !usuario.demo} real={!usuario.demo} />
             )}
             {vista === 'gemini' && ajustesListos && (gemini.configurada ? <Gemini demo={!!usuario.demo} voz={voz} /> : <GeminiSetup onGuardar={guardarClave} />)}
             {vista === 'home' && (conCielo && !cargando ? (

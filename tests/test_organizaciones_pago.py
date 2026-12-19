@@ -121,7 +121,7 @@ class PruebasPagoOrganizaciones(unittest.TestCase):
         sid = self.sala(c)
         self.db.run("UPDATE chat_salas SET plan_estado = 'sin_plan' WHERE id = %s", (sid,))      # como quedan las de antes del cobro
         j = c.get("/api/agentes/chat/salas").get_json()
-        self.assertEqual(j["salas"][0]["plan"], {"estado": "sin_plan", "origen": None, "bloques_extra": 0, "capacidad": 0, "precio_mensual": 199, "administrable": False})
+        self.assertEqual(j["salas"][0]["plan"], {"estado": "sin_plan", "origen": None, "bloques_extra": 0, "capacidad": 0, "precio_mensual": 199, "administrable": False, "cancela_en": None})
         self.assertEqual(j["precios"], {"moneda": "MXN", "base": 199, "extra": 100, "agentes_base": 10, "bloque": 10, "max_bloques": 20, "stripe": True})
         self.assertNotIn("stripe_cliente", json.dumps(j))
 
@@ -395,6 +395,120 @@ class PruebasPagoOrganizaciones(unittest.TestCase):
         self.cliente(sub="s0", email="primero@gmail.com")          # la primera cuenta que entra es la administradora
         c = self.cliente(AGENTES_SOLO_ADMIN=True)
         self.assertEqual(c.post("/api/organizaciones/x/comprar", json={"extra": 0}, headers=ORIGEN).status_code, 403)
+
+    # ------------------------------------------------------------------ cupos, cancelar y nombre (plan pagado como cupo)
+    def cupos(self):
+        return self.db.run("SELECT * FROM org_cupos")
+
+    def test_borrar_organizacion_con_plan_deja_un_cupo(self):
+        c = self.cliente()
+        sid = self.sala(c, "Equipo viejo")
+        self.poner_plan(sid, extra=1, origen="codigo")
+        self.assertEqual(c.delete("/api/agentes/chat/salas/%s" % sid, headers=ORIGEN).status_code, 200)
+        cupos = self.cupos()
+        self.assertEqual(len(cupos), 1)
+        self.assertEqual((cupos[0]["bloques_extra"], cupos[0]["nombre_origen"], cupos[0]["plan_origen"]), (1, "Equipo viejo", "codigo"))
+
+    def test_borrar_sin_plan_no_deja_cupo(self):
+        c = self.cliente()
+        sid = self.sala(c)
+        c.delete("/api/agentes/chat/salas/%s" % sid, headers=ORIGEN)
+        self.assertEqual(self.cupos(), [])
+
+    def test_usar_el_cupo_en_una_organizacion_nueva(self):
+        c = self.cliente()
+        sid = self.sala(c, "Uno")
+        self.poner_plan(sid, extra=2, origen="stripe", cliente="cus_1", suscripcion="sub_1")
+        c.delete("/api/agentes/chat/salas/%s" % sid, headers=ORIGEN)
+        cupo = self.cupos()[0]
+        r = c.post("/api/agentes/chat/salas", json={"nombre": "Dos", "cupo": cupo["id"]}, headers=ORIGEN)
+        self.assertIn(r.status_code, (200, 201), r.get_json())
+        nueva = self.db.uno("SELECT * FROM chat_salas WHERE nombre = %s", ("Dos",))
+        self.assertEqual((nueva["plan_estado"], nueva["bloques_extra"], nueva["stripe_suscripcion"]), ("activo", 2, "sub_1"))
+        self.assertEqual(self.cupos(), [])                             # el cupo se gasta: la misma suscripcion, un solo cobro
+
+    def test_cupo_ajeno_no_se_puede_usar(self):
+        c = self.cliente()
+        sid = self.sala(c)
+        self.poner_plan(sid, origen="codigo")
+        c.delete("/api/agentes/chat/salas/%s" % sid, headers=ORIGEN)
+        cupo = self.cupos()[0]
+        otro = self.cliente(sub="s2", email="beto@gmail.com")
+        r = otro.post("/api/agentes/chat/salas", json={"nombre": "Robo", "cupo": cupo["id"]}, headers=ORIGEN)
+        self.assertGreaterEqual(r.status_code, 400)
+        self.assertEqual(len(self.cupos()), 1)
+
+    def test_planes_lista_organizaciones_cupos_y_motivos(self):
+        c = self.cliente()
+        sid = self.sala(c, "Activa")
+        self.poner_plan(sid, extra=1, origen="codigo")
+        otra = self.sala(c, "Se va")
+        self.poner_plan(otra, origen="codigo")
+        c.delete("/api/agentes/chat/salas/%s" % otra, headers=ORIGEN)
+        j = c.get("/api/organizaciones/planes").get_json()
+        self.assertEqual(sorted(p["tipo"] for p in j["planes"]), ["cupo", "sala"])
+        self.assertIn("caro", [m["id"] for m in j["motivos"]])
+
+    def test_cancelar_pide_motivo_valido(self):
+        c = self.cliente()
+        sid = self.sala(c)
+        self.poner_plan(sid, origen="codigo")
+        for motivo in (None, "", "inventado"):
+            r = c.post("/api/organizaciones/cancelar", json={"tipo": "sala", "id": sid, "motivo": motivo}, headers=ORIGEN)
+            self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.fila(sid)["plan_estado"], "activo")
+
+    def test_cancelar_plan_con_codigo_termina_al_momento_y_guarda_la_encuesta(self):
+        c = self.cliente()
+        sid = self.sala(c)
+        self.poner_plan(sid, origen="codigo")
+        r = c.post("/api/organizaciones/cancelar", json={"tipo": "sala", "id": sid, "motivo": "caro", "comentario": "  muy caro  "}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(self.fila(sid)["plan_estado"], "vencido")
+        enc = self.db.run("SELECT * FROM org_cancelaciones")
+        self.assertEqual([(e["motivo"], e["comentario"], e["tipo"]) for e in enc], [("caro", "muy caro", "sala")])
+
+    def test_cancelar_con_stripe_sigue_activo_hasta_el_fin_del_periodo(self):
+        c = self.cliente()
+        sid = self.sala(c)
+        self.poner_plan(sid, origen="stripe", cliente="cus_1", suscripcion="sub_1")
+        with mock.patch.object(pago.requests, "request", return_value=Resp({"current_period_end": 1798000000})) as pet:
+            r = c.post("/api/organizaciones/cancelar", json={"tipo": "sala", "id": sid, "motivo": "poco_uso"}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(pet.call_args[1]["data"], {"cancel_at_period_end": "true"})
+        f = self.fila(sid)
+        self.assertEqual(f["plan_estado"], "activo")                    # ya pagado: sigue hasta el fin del periodo
+        self.assertTrue(f["plan_cancela_en"])
+        self.assertEqual(r.get_json()["cancela_en"], f["plan_cancela_en"])
+        r2 = c.post("/api/organizaciones/cancelar", json={"tipo": "sala", "id": sid, "motivo": "caro"}, headers=ORIGEN)
+        self.assertEqual(r2.status_code, 400)                           # ya estaba cancelado
+
+    def test_cancelar_un_cupo_con_codigo_lo_borra(self):
+        c = self.cliente()
+        sid = self.sala(c)
+        self.poner_plan(sid, origen="codigo")
+        c.delete("/api/agentes/chat/salas/%s" % sid, headers=ORIGEN)
+        cupo = self.cupos()[0]
+        r = c.post("/api/organizaciones/cancelar", json={"tipo": "cupo", "id": cupo["id"], "motivo": "prueba"}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(self.cupos(), [])
+
+    def test_no_se_cancela_el_plan_de_otra_persona(self):
+        c = self.cliente()
+        sid = self.sala(c)
+        self.poner_plan(sid, origen="codigo")
+        otro = self.cliente(sub="s2", email="beto@gmail.com")
+        r = otro.post("/api/organizaciones/cancelar", json={"tipo": "sala", "id": sid, "motivo": "caro"}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(self.fila(sid)["plan_estado"], "activo")
+
+    def test_cambiar_el_nombre_de_la_organizacion(self):
+        c = self.cliente()
+        sid = self.sala(c, "Viejo")
+        r = c.patch("/api/agentes/chat/salas/%s" % sid, json={"nombre": "  Nuevo nombre "}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.fila(sid)["nombre"], "Nuevo nombre")
+        self.assertEqual(c.patch("/api/agentes/chat/salas/%s" % sid, json={"nombre": "  "}, headers=ORIGEN).status_code, 400)
 
 
 if __name__ == "__main__":

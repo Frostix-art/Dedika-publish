@@ -217,4 +217,6 @@ export const organizacionesPagoReal = {
   comprar: (sid, datos) => pedir(`/api/organizaciones/${g(sid)}/comprar`, enJson('POST', datos)),
   cambiar: (sid, extra) => pedir(`/api/organizaciones/${g(sid)}/cambiar`, enJson('POST', { extra })),
   portal: (sid) => pedir(`/api/organizaciones/${g(sid)}/portal`, { method: 'POST' }),
+planes: () => pedir('/api/organizaciones/planes'),
+cancelar: (datos) => pedir('/api/organizaciones/cancelar', enJson('POST', datos)),
 }

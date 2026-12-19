@@ -473,6 +473,30 @@ ESQUEMA = (
         creada TEXT NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS chat_salas_usuario ON chat_salas (usuario_id, creada)",
+    # Cupos: el plan pagado de una organizacion borrada queda libre para crear otra (app/organizaciones_pago.py).
+    """CREATE TABLE IF NOT EXISTS org_cupos (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        nombre_origen TEXT,
+        bloques_extra INTEGER NOT NULL DEFAULT 0,
+        plan_origen TEXT,
+        stripe_cliente TEXT,
+        stripe_suscripcion TEXT,
+        plan_desde TEXT,
+        plan_cancela_en TEXT,
+        creada TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS org_cupos_usuario ON org_cupos (usuario_id)",
+    # Encuesta al cancelar un plan de Organizaciones (motivo y comentario de la persona).
+    """CREATE TABLE IF NOT EXISTS org_cancelaciones (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        motivo TEXT NOT NULL,
+        comentario TEXT,
+        origen TEXT,
+        creada TEXT NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS chat_miembros (
         id TEXT PRIMARY KEY,
         sala_id TEXT NOT NULL REFERENCES chat_salas(id) ON DELETE CASCADE,
@@ -584,6 +608,7 @@ class Database:
         self._agregar_columna("chat_salas", "stripe_cliente", "TEXT")
         self._agregar_columna("chat_salas", "stripe_suscripcion", "TEXT")
         self._agregar_columna("chat_salas", "plan_desde", "TEXT")
+        self._agregar_columna("chat_salas", "plan_cancela_en", "TEXT")
         self._quitar_instagram_elegido()
 
     def _agregar_columna(self, tabla, columna, tipo):
