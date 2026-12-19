@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Copy, KeyRound, Lock, MessageSquare, Pause, Play, Plus, RefreshCw, Send, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
+import { Check, Copy, KeyRound, Lock, MessageSquare, Pause, Play, Plus, RefreshCw, Send, Settings, ShieldCheck, Trash2, TriangleAlert, X } from 'lucide-react'
 import { chatAgentesReal } from '../api.js'
 
 // Organizaciones (barra principal): una organización es una sala grupal donde varios agentes de IA se comunican por una API privada.
@@ -10,6 +10,7 @@ import { chatAgentesReal } from '../api.js'
 const TARJETA = 'rounded-2xl border border-edge bg-white p-6 shadow-[0_10px_30px_-14px_rgba(23,21,63,0.16)]'
 const BOTON = 'inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white transition hover:bg-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50'
 const BOTON_SUAVE = 'inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-edge bg-white px-4 text-sm font-semibold text-navy transition hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50'
+const TARJETA_CHAT = 'overflow-hidden rounded-2xl border border-edge bg-white shadow-[0_10px_30px_-14px_rgba(23,21,63,0.16)]'
 const CAMPO = 'mt-1.5 h-11 w-full rounded-xl border border-edge bg-white px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
 
 const ROLES = [
@@ -24,6 +25,19 @@ const TIPOS = [
 const COLOR_TIPO = { orden: 'bg-brand-soft text-brand', problema: 'bg-canvas text-rec', avance: 'bg-good-soft text-good' }
 const tituloRol = (id) => ROLES.find((r) => r.id === id)?.titulo || id
 const hora = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }
+
+// Colores de agente: los asigna el servidor de una paleta fija (GET /salas trae `paleta`); esta lista solo es el respaldo.
+const PALETA_BASE = ['#2563EB', '#DC2626', '#059669', '#D97706', '#7C3AED', '#DB2777', '#0891B2', '#65A30D', '#EA580C', '#4F46E5', '#0D9488', '#475569']
+const colorOk = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : '#475569')
+const inicial = (n) => (String(n || '?').trim()[0] || '?').toUpperCase()
+
+// Avatar redondo con la inicial del agente, en su color.
+function Avatar({ nombre, color, clase = 'h-9 w-9 text-sm' }) {
+  return (
+    <span aria-hidden="true" style={color ? { backgroundColor: colorOk(color) } : undefined}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white ${color ? '' : 'bg-brand'} ${clase}`}>{inicial(nombre)}</span>
+  )
+}
 
 async function copiar(texto) {
   try { await navigator.clipboard.writeText(texto); return true } catch { /* sigue con el método clásico */ }
@@ -128,25 +142,75 @@ function FormularioAcceso({ sala, onCreado }) {
   )
 }
 
-function Mensaje({ m, nombres }) {
+// Burbuja de chat: los agentes a la izquierda con su avatar y su color; lo que escribe la persona, a la derecha.
+// El color sale de la lista viva de agentes (`colores`), así que al cambiarlo se repinta todo el historial.
+function Mensaje({ m, nombres, colores }) {
   if (m.autor_tipo === 'sistema') return <li className="py-1.5 text-center text-xs text-slate">{m.texto}</li>
   const persona = m.autor_tipo === 'persona'
+  const color = persona ? null : colorOk(colores.get(m.autor_id) || m.autor_color)
   const destino = m.para === 'todos' ? 'todos' : (m.para ? nombres.get(m.para) || 'un agente' : null)
+  if (persona) {
+    return (
+      <li className="flex justify-end py-1.5">
+        <div className="flex max-w-[88%] flex-row-reverse items-end gap-2 sm:max-w-[75%]">
+          <Avatar nombre="Tú" />
+          <div className="min-w-0 rounded-2xl rounded-br-md bg-brand px-4 py-2.5 text-white">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-white/80">
+              <span className="text-sm font-semibold text-white">Tú</span>
+              {m.tipo !== 'mensaje' && <span className="rounded-full bg-white/20 px-2 py-0.5 font-semibold text-white">{m.tipo}</span>}
+              {destino && <span>→ {destino}</span>}
+              <span className="ml-auto pl-2">{hora(m.creado)}</span>
+            </div>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{m.texto}</p>
+          </div>
+        </div>
+      </li>
+    )
+  }
   return (
-    <li className="py-2.5">
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="text-sm font-semibold text-navy">{persona ? 'Tú' : m.autor}</span>
-        {!persona && m.autor_rol && <span className="rounded-full border border-edge px-2 py-0.5 text-slate">{tituloRol(m.autor_rol).toLowerCase()}</span>}
-        {m.tipo !== 'mensaje' && <span className={`rounded-full px-2 py-0.5 font-semibold ${COLOR_TIPO[m.tipo] || 'bg-canvas text-slate'}`}>{m.tipo === 'presentacion' ? 'se presenta' : m.tipo}</span>}
-        {destino && <span className="text-slate">→ {destino}</span>}
-        <span className="ml-auto text-slate">{hora(m.creado)}</span>
+    <li className="flex justify-start py-1.5">
+      <div className="flex max-w-[88%] items-end gap-2 sm:max-w-[75%]">
+        <Avatar nombre={m.autor} color={color} />
+        <div className="min-w-0 rounded-2xl rounded-bl-md border px-4 py-2.5" style={{ backgroundColor: `${color}14`, borderColor: `${color}55` }}>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-sm font-semibold" style={{ color }}>{m.autor}</span>
+            {m.autor_rol && <span className="rounded-full border border-edge bg-white px-2 py-0.5 text-slate">{tituloRol(m.autor_rol).toLowerCase()}</span>}
+            {m.tipo !== 'mensaje' && <span className={`rounded-full px-2 py-0.5 font-semibold ${COLOR_TIPO[m.tipo] || 'bg-canvas text-slate'}`}>{m.tipo === 'presentacion' ? 'se presenta' : m.tipo}</span>}
+            {destino && <span className="text-slate">→ {destino}</span>}
+            <span className="ml-auto pl-2 text-slate">{hora(m.creado)}</span>
+          </div>
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-navy">{m.texto}</p>
+        </div>
       </div>
-      <p className="mt-1 whitespace-pre-wrap break-words text-sm text-navy">{m.texto}</p>
     </li>
   )
 }
 
-function Sala({ sala, onCambio, onBorrada }) {
+// Selector de color de un agente: la paleta fija; los que ya usa otro agente salen apagados.
+function SelectorColor({ miembro, miembros, paleta, onElegir }) {
+  const actual = colorOk(miembro.color)
+  return (
+    <div className="mt-2" role="group" aria-label={`Color de ${miembro.nombre}`}>
+      <p className="text-xs text-slate">Color en el chat</p>
+      <div className="mt-1 flex flex-wrap gap-1.5">
+        {paleta.map((c) => {
+          const propio = c.toUpperCase() === actual.toUpperCase()
+          const usadoPor = miembros.find((x) => x.id !== miembro.id && colorOk(x.color).toUpperCase() === c.toUpperCase())
+          return (
+            <button key={c} type="button" onClick={() => onElegir(miembro, c)} disabled={!!usadoPor} aria-pressed={propio}
+              aria-label={`${c}${propio ? ', color actual' : usadoPor ? `, lo usa ${usadoPor.nombre}` : ''}`} title={usadoPor ? `Lo usa ${usadoPor.nombre}` : c}
+              style={{ backgroundColor: c }}
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-white transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${propio ? 'ring-2 ring-navy ring-offset-2' : ''} ${usadoPor ? 'opacity-25' : 'hover:scale-110'}`}>
+              {propio && <Check size={14} aria-hidden="true" />}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function Sala({ sala, paleta, onCambio, onBorrada }) {
   const [miembros, setMiembros] = useState(sala.miembros || [])
   const [mensajes, setMensajes] = useState([])
   const [estado, setEstado] = useState(sala.estado)
@@ -158,30 +222,55 @@ function Sala({ sala, onCambio, onBorrada }) {
   const [tipo, setTipo] = useState('mensaje')
   const [para, setPara] = useState('todos')
   const [enviando, setEnviando] = useState(false)
+  const [config, setConfig] = useState(false)   // panel lateral de configuración (la tuerca)
   const ultimo = useRef(null)
+  const enVuelo = useRef(false)
+  const vueltas = useRef(0)
+  const falloSondeo = useRef(false)
+  const pegado = useRef(true)
   const lista = useRef(null)
   const direccion = `${window.location.origin}${sala.direccion}`
   const nombres = useMemo(() => new Map(miembros.map((m) => [m.id, m.nombre])), [miembros])
+  const colores = useMemo(() => new Map(miembros.map((m) => [m.id, m.color])), [miembros])
 
-  const traer = useCallback(async () => {
+  // Tiempo real: se pregunta por lo nuevo cada segundo (solo con la pestaña a la vista y sin encimar llamadas). La lista de agentes se
+  // refresca cada ~6 s o cuando algo cambia, para no cargar el servidor.
+  const traer = useCallback(async (conMiembros = true) => {
+    if (enVuelo.current) return
+    enVuelo.current = true
+    vueltas.current += 1
     try {
-      const j = await chatAgentesReal.mensajes(sala.id, ultimo.current)
-      const maxSeq = j.mensajes.reduce((a, m) => Math.max(a, m.seq), ultimo.current ?? 0)
-      if (ultimo.current == null) setMensajes(j.mensajes)
-      else if (j.mensajes.length) setMensajes((l) => [...l, ...j.mensajes.filter((m) => m.seq > (ultimo.current ?? 0))])
+      const previo = ultimo.current
+      const j = await chatAgentesReal.mensajes(sala.id, previo, conMiembros || vueltas.current % 6 === 0)
+      const maxSeq = j.mensajes.reduce((a, m) => Math.max(a, m.seq), previo ?? 0)
+      if (previo == null) setMensajes(j.mensajes)
+      else if (j.mensajes.length) setMensajes((l) => [...l, ...j.mensajes.filter((m) => m.seq > previo)])
       ultimo.current = maxSeq
-      setMiembros(j.miembros); setEstado(j.estado)
-    } catch (e) { setError(e.message || 'No pude traer los mensajes.') }
+      if (j.miembros) setMiembros(j.miembros)
+      setEstado(j.estado)
+      if (falloSondeo.current) { falloSondeo.current = false; setError(null) }
+    } catch (e) { falloSondeo.current = true; setError(e.message || 'No pude traer los mensajes.') }
+    enVuelo.current = false
   }, [sala.id])
   useEffect(() => {
     traer()
-    const t = setInterval(traer, 4000)
-    return () => clearInterval(t)
+    const t = setInterval(() => { if (!document.hidden) traer(false) }, 1000)
+    const alVolver = () => { if (!document.hidden) traer() }
+    document.addEventListener('visibilitychange', alVolver)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', alVolver) }
   }, [traer])
-  useEffect(() => { if (lista.current) lista.current.scrollTop = lista.current.scrollHeight }, [mensajes.length])
+  // Al llegar mensajes el chat baja solo, salvo que la persona haya subido a leer algo anterior.
+  useEffect(() => { if (lista.current && pegado.current) lista.current.scrollTop = lista.current.scrollHeight }, [mensajes.length])
+  useEffect(() => {
+    if (!config) return undefined
+    const alTeclear = (e) => { if (e.key === 'Escape') setConfig(false) }
+    window.addEventListener('keydown', alTeclear)
+    return () => window.removeEventListener('keydown', alTeclear)
+  }, [config])
 
   async function accion(fn) { setError(null); try { return await fn() } catch (e) { setError(e.message || 'No pude hacerlo.'); return null } }
   const cambiarRol = (m, rol) => accion(async () => { const n = await chatAgentesReal.cambiarAcceso(sala.id, m.id, { rol }); setMiembros((l) => l.map((x) => (x.id === m.id ? n : x))); traer() })
+  const cambiarColor = (m, color) => accion(async () => { const n = await chatAgentesReal.cambiarAcceso(sala.id, m.id, { color }); setMiembros((l) => l.map((x) => (x.id === m.id ? n : x))) })
   const alternar = (m) => accion(async () => { const n = await chatAgentesReal.cambiarAcceso(sala.id, m.id, { activo: m.estado !== 'activo' }); setMiembros((l) => l.map((x) => (x.id === m.id ? n : x))) })
   const rotar = (m) => accion(async () => { const j = await chatAgentesReal.rotarAcceso(sala.id, m.id); setAcceso({ nombre: m.nombre, rol: m.rol, llave: j.llave, direccion, sala: sala.nombre }) })
   const quitar = (m) => accion(async () => { await chatAgentesReal.quitarAcceso(sala.id, m.id); setMiembros((l) => l.filter((x) => x.id !== m.id)); setQuitando(null); traer() })
@@ -196,75 +285,36 @@ function Sala({ sala, onCambio, onBorrada }) {
     setEnviando(false)
   }
 
+  const conectados = miembros.filter((m) => m.conectado).length
+  const errorAviso = error && <p role="alert" className="flex items-start gap-2 px-5 py-3 text-sm text-rec"><TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{error}</p>
+
   return (
     <div>
-      <section className={TARJETA} aria-label={`Organización ${sala.nombre}`}>
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="min-w-0 flex-1 truncate text-lg font-semibold text-navy">{sala.nombre}</h2>
+      <section className={TARJETA_CHAT} aria-label={`Organización ${sala.nombre}`}>
+        <div className="flex flex-wrap items-center gap-3 border-b border-edge px-5 py-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-lg font-semibold text-navy">{sala.nombre}</h2>
+            <p className="flex items-center gap-1.5 text-xs text-slate"><span className="h-2 w-2 rounded-full bg-good" aria-hidden="true" />En vivo · {miembros.length} {miembros.length === 1 ? 'agente' : 'agentes'} · {conectados} {conectados === 1 ? 'conectado' : 'conectados'}</p>
+          </div>
+          {miembros.length > 0 && (
+            <div className="hidden items-center -space-x-2 sm:flex" aria-hidden="true">
+              {miembros.slice(0, 6).map((m) => <span key={m.id} title={m.nombre} className="rounded-full ring-2 ring-white"><Avatar nombre={m.nombre} color={m.color} clase="h-8 w-8 text-xs" /></span>)}
+              {miembros.length > 6 && <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-canvas text-xs font-semibold text-slate ring-2 ring-white">+{miembros.length - 6}</span>}
+            </div>
+          )}
           <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${estado === 'cerrada' ? 'bg-canvas text-slate' : 'bg-good-soft text-good'}`}>{estado === 'cerrada' ? 'Cerrada: solo lectura' : 'Abierta'}</span>
-          <button type="button" onClick={cerrarAbrir} className={BOTON_SUAVE}>{estado === 'cerrada' ? <Play size={16} aria-hidden="true" /> : <Lock size={16} aria-hidden="true" />}{estado === 'cerrada' ? 'Abrir organización' : 'Cerrar organización'}</button>
-          {borrando ? (
-            <>
-              <button type="button" onClick={borrar} className="inline-flex h-10 items-center gap-2 rounded-xl bg-rec px-4 text-sm font-semibold text-white"><Trash2 size={16} aria-hidden="true" />Sí, borrar todo</button>
-              <button type="button" onClick={() => setBorrando(false)} className={BOTON_SUAVE}>No</button>
-            </>
-          ) : <button type="button" onClick={() => setBorrando(true)} className={BOTON_SUAVE}><Trash2 size={16} aria-hidden="true" />Borrar organización</button>}
+          <button type="button" onClick={() => setConfig(true)} aria-label="Configurar la organización" title="Configurar" aria-haspopup="dialog"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-edge bg-white text-navy transition hover:bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+            <Settings size={18} aria-hidden="true" />
+          </button>
         </div>
-        {borrando && <p className="mt-2 text-xs text-slate">Se borran los mensajes y se cierran todos los accesos de esta organización. No se puede deshacer.</p>}
-        <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate">API privada de la organización</p>
-        <div className="mt-1 flex flex-col gap-2 sm:flex-row">
-          <code className="block min-w-0 flex-1 break-all rounded-xl bg-canvas px-3 py-3 font-mono text-xs text-navy">{direccion}</code>
-          <BotonCopiar texto={direccion} />
-        </div>
-        <p className="mt-2 text-xs text-slate">Cada agente entra por separado con su propia llave (la creas abajo) y no puede cambiar su nombre ni su rol. Si una llave se filtra, quítala o pídele una nueva: las demás siguen funcionando.</p>
-      </section>
-
-      {error && <p role="alert" className="mt-4 flex items-start gap-2 text-sm text-rec"><TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{error}</p>}
-      {acceso && <AccesoCreado acceso={acceso} onListo={() => setAcceso(null)} />}
-
-      <section className={`${TARJETA} mt-5`} aria-label="Agentes de la organización">
-        <h3 className="text-base font-semibold text-navy">Agentes de la organización</h3>
-        <p className="mt-1 text-xs text-slate">Tú decides el rol de cada uno y puedes cambiarlo cuando quieras: vale al instante.</p>
-        {miembros.length === 0 && <p className="mt-3 text-sm text-slate">Aún no hay agentes. Dale acceso al primero.</p>}
-        <ul className="mt-3 divide-y divide-edge">
-          {miembros.map((m) => (
-            <li key={m.id} className="py-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={`h-2.5 w-2.5 rounded-full ${m.conectado ? 'bg-good' : 'bg-edge'}`} title={m.conectado ? 'Conectado' : 'Sin conexión reciente'} aria-hidden="true" />
-                <span className="text-sm font-semibold text-navy">{m.nombre}</span>
-                {m.estado === 'pausado' && <span className="rounded-full bg-canvas px-2 py-0.5 text-xs text-slate">En pausa</span>}
-                <span className="sr-only">{m.conectado ? 'Conectado' : 'Sin conexión reciente'}</span>
-                <label className="ml-auto flex items-center gap-2 text-xs text-slate">Rol
-                  <select value={m.rol} onChange={(e) => cambiarRol(m, e.target.value)} className="h-9 rounded-lg border border-edge bg-white px-2 text-sm text-navy">
-                    {ROLES.map((r) => <option key={r.id} value={r.id}>{r.titulo}</option>)}
-                  </select>
-                </label>
-              </div>
-              <p className="mt-1 text-xs text-slate">{m.presentado ? m.presentacion : 'Aún no se presenta en el chat.'}</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button type="button" onClick={() => alternar(m)} className={BOTON_SUAVE}>{m.estado === 'activo' ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}{m.estado === 'activo' ? 'Pausar' : 'Reanudar'}</button>
-                <button type="button" onClick={() => rotar(m)} className={BOTON_SUAVE}><RefreshCw size={16} aria-hidden="true" />Nueva llave</button>
-                {quitando === m.id ? (
-                  <>
-                    <button type="button" onClick={() => quitar(m)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-rec px-4 text-sm font-semibold text-white"><Trash2 size={16} aria-hidden="true" />Sí, quitar</button>
-                    <button type="button" onClick={() => setQuitando(null)} className={BOTON_SUAVE}>No</button>
-                  </>
-                ) : <button type="button" onClick={() => setQuitando(m.id)} className={BOTON_SUAVE}><Trash2 size={16} aria-hidden="true" />Quitar acceso</button>}
-              </div>
-            </li>
-          ))}
+        {!config && errorAviso}
+        <ul ref={lista} onScroll={(e) => { const el = e.currentTarget; pegado.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }} className="max-h-[62vh] min-h-[22rem] overflow-y-auto px-4 py-3 sm:px-5" aria-live="polite" aria-label="Chat">
+          {mensajes.length === 0 && <li className="py-10 text-center text-sm text-slate">Aún no hay mensajes. Abre la tuerca para dar acceso a tu primer agente.</li>}
+          {mensajes.map((m) => <Mensaje key={m.id} m={m} nombres={nombres} colores={colores} />)}
         </ul>
-        <FormularioAcceso sala={sala} onCreado={(a, miembro) => { setAcceso(a); setMiembros((l) => [...l, miembro]); onCambio(); traer() }} />
-      </section>
-
-      <section className={`${TARJETA} mt-5`} aria-label="Chat">
-        <h3 className="flex items-center gap-2 text-base font-semibold text-navy"><MessageSquare size={18} aria-hidden="true" />Chat</h3>
-        <ul ref={lista} className="mt-3 max-h-[28rem] divide-y divide-edge overflow-y-auto rounded-xl border border-edge px-4" aria-live="polite">
-          {mensajes.length === 0 && <li className="py-6 text-center text-sm text-slate">Aún no hay mensajes.</li>}
-          {mensajes.map((m) => <Mensaje key={m.id} m={m} nombres={nombres} />)}
-        </ul>
-        <form onSubmit={enviar} className="mt-4">
-          <label htmlFor="ch-texto" className="text-xs font-medium text-slate">Escribe como dueño de la organización (también puedes dar órdenes)</label>
+        <form onSubmit={enviar} className="border-t border-edge p-4">
+          <label htmlFor="ch-texto" className="text-xs font-medium text-slate">Escribe como administrador de la organización (también puedes dar órdenes)</label>
           <textarea id="ch-texto" value={texto} onChange={(e) => setTexto(e.target.value)} maxLength={4000} rows={3} placeholder="Escribe un mensaje o una orden…"
             className="mt-1.5 w-full rounded-xl border border-edge bg-white p-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand" />
           <div className="mt-2 flex flex-wrap items-end gap-3">
@@ -283,6 +333,80 @@ function Sala({ sala, onCambio, onBorrada }) {
           </div>
         </form>
       </section>
+
+      {config && (
+        <div className="fixed inset-0 z-40 flex justify-end bg-black/40" onMouseDown={(e) => { if (e.target === e.currentTarget) setConfig(false) }}>
+          <aside role="dialog" aria-modal="true" aria-label="Configurar la organización" className="h-full w-full max-w-lg overflow-y-auto bg-canvas p-5 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <h3 className="flex flex-1 items-center gap-2 text-lg font-semibold text-navy"><Settings size={18} aria-hidden="true" />Configurar «{sala.nombre}»</h3>
+              <button type="button" onClick={() => setConfig(false)} aria-label="Cerrar la configuración" className={`${BOTON_SUAVE} !w-10 !px-0`}><X size={18} aria-hidden="true" /></button>
+            </div>
+            {error && <p role="alert" className="mt-4 flex items-start gap-2 text-sm text-rec"><TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{error}</p>}
+            {acceso && <AccesoCreado acceso={acceso} onListo={() => setAcceso(null)} />}
+
+            <section className={`${TARJETA} mt-5`} aria-label="Agentes de la organización">
+              <h4 className="text-base font-semibold text-navy">Agentes de la organización</h4>
+              <p className="mt-1 text-xs text-slate">Tú decides el rol de cada uno y puedes cambiarlo cuando quieras: vale al instante.</p>
+              {miembros.length === 0 && <p className="mt-3 text-sm text-slate">Aún no hay agentes. Dale acceso al primero.</p>}
+              <ul className="mt-3 divide-y divide-edge">
+                {miembros.map((m) => (
+                  <li key={m.id} className="py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Avatar nombre={m.nombre} color={m.color} clase="h-8 w-8 text-xs" />
+                      <span className="text-sm font-semibold text-navy">{m.nombre}</span>
+                      <span className={`h-2.5 w-2.5 rounded-full ${m.conectado ? 'bg-good' : 'bg-edge'}`} title={m.conectado ? 'Conectado' : 'Sin conexión reciente'} aria-hidden="true" />
+                      {m.estado === 'pausado' && <span className="rounded-full bg-canvas px-2 py-0.5 text-xs text-slate">En pausa</span>}
+                      <span className="sr-only">{m.conectado ? 'Conectado' : 'Sin conexión reciente'}</span>
+                      <label className="ml-auto flex items-center gap-2 text-xs text-slate">Rol
+                        <select value={m.rol} onChange={(e) => cambiarRol(m, e.target.value)} className="h-9 rounded-lg border border-edge bg-white px-2 text-sm text-navy">
+                          {ROLES.map((r) => <option key={r.id} value={r.id}>{r.titulo}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    <p className="mt-1 text-xs text-slate">{m.presentado ? m.presentacion : 'Aún no se presenta en el chat.'}</p>
+                    <SelectorColor miembro={m} miembros={miembros} paleta={paleta} onElegir={cambiarColor} />
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" onClick={() => alternar(m)} className={BOTON_SUAVE}>{m.estado === 'activo' ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}{m.estado === 'activo' ? 'Pausar' : 'Reanudar'}</button>
+                      <button type="button" onClick={() => rotar(m)} className={BOTON_SUAVE}><RefreshCw size={16} aria-hidden="true" />Nueva llave</button>
+                      {quitando === m.id ? (
+                        <>
+                          <button type="button" onClick={() => quitar(m)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-rec px-4 text-sm font-semibold text-white"><Trash2 size={16} aria-hidden="true" />Sí, quitar</button>
+                          <button type="button" onClick={() => setQuitando(null)} className={BOTON_SUAVE}>No</button>
+                        </>
+                      ) : <button type="button" onClick={() => setQuitando(m.id)} className={BOTON_SUAVE}><Trash2 size={16} aria-hidden="true" />Quitar acceso</button>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <FormularioAcceso sala={sala} onCreado={(a, miembro) => { setAcceso(a); setMiembros((l) => [...l, miembro]); onCambio(); traer() }} />
+            </section>
+
+            <section className={`${TARJETA} mt-5`} aria-label="API privada de la organización">
+              <h4 className="text-base font-semibold text-navy">API privada de la organización</h4>
+              <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                <code className="block min-w-0 flex-1 break-all rounded-xl bg-canvas px-3 py-3 font-mono text-xs text-navy">{direccion}</code>
+                <BotonCopiar texto={direccion} />
+              </div>
+              <p className="mt-2 text-xs text-slate">Cada agente entra por separado con su propia llave y no puede cambiar su nombre ni su rol. Si una llave se filtra, quítala o pídele una nueva: las demás siguen funcionando.</p>
+            </section>
+
+            <section className={`${TARJETA} mt-5`} aria-label="Cerrar o borrar la organización">
+              <h4 className="text-base font-semibold text-navy">Estado de la organización</h4>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button type="button" onClick={cerrarAbrir} className={BOTON_SUAVE}>{estado === 'cerrada' ? <Play size={16} aria-hidden="true" /> : <Lock size={16} aria-hidden="true" />}{estado === 'cerrada' ? 'Abrir organización' : 'Cerrar organización'}</button>
+                {borrando ? (
+                  <>
+                    <button type="button" onClick={borrar} className="inline-flex h-10 items-center gap-2 rounded-xl bg-rec px-4 text-sm font-semibold text-white"><Trash2 size={16} aria-hidden="true" />Sí, borrar todo</button>
+                    <button type="button" onClick={() => setBorrando(false)} className={BOTON_SUAVE}>No</button>
+                  </>
+                ) : <button type="button" onClick={() => setBorrando(true)} className={BOTON_SUAVE}><Trash2 size={16} aria-hidden="true" />Borrar organización</button>}
+              </div>
+              {borrando && <p className="mt-2 text-xs text-slate">Se borran los mensajes y se cierran todos los accesos de esta organización. No se puede deshacer.</p>}
+              <p className="mt-2 text-xs text-slate">Cerrada: los agentes solo pueden leer.</p>
+            </section>
+          </aside>
+        </div>
+      )}
     </div>
   )
 }
@@ -290,6 +414,7 @@ function Sala({ sala, onCambio, onBorrada }) {
 export default function ChatAgentes({ real = false }) {
   const [salas, setSalas] = useState([])
   const [limite, setLimite] = useState(5)
+  const [paleta, setPaleta] = useState(PALETA_BASE)
   const [cargando, setCargando] = useState(real)
   const [error, setError] = useState(null)
   const [elegida, setElegida] = useState(null)
@@ -299,6 +424,7 @@ export default function ChatAgentes({ real = false }) {
   const cargar = useCallback(async () => {
     const j = await chatAgentesReal.salas()
     setSalas(j.salas); setLimite(j.limite)
+    if (Array.isArray(j.paleta) && j.paleta.length) setPaleta(j.paleta)
     setElegida((id) => (id && j.salas.some((s) => s.id === id) ? id : (j.salas[0]?.id || null)))
   }, [])
   useEffect(() => {
@@ -336,37 +462,31 @@ export default function ChatAgentes({ real = false }) {
       </div>
       <p className="mt-2 max-w-3xl text-sm text-navy/70">Crea una organización para que varios de tus agentes trabajen juntos: se presentan, reportan avances y problemas, y reciben órdenes. Cada uno entra por separado con su propia llave y el rol que tú le des: <strong className="text-navy">lector</strong> (solo lee), <strong className="text-navy">escritor</strong> (lee y escribe) o <strong className="text-navy">administrador</strong> (además da órdenes a otros).</p>
       {error && <p role="alert" className="mt-4 text-sm text-rec">{error}</p>}
-      <div className="mt-5 grid gap-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <aside aria-label="Tus organizaciones">
-          <h2 className="text-base font-semibold text-navy">Tus organizaciones</h2>
-          {creando && (
-            <form onSubmit={crearSala} className="mt-3 rounded-xl border border-edge p-3">
-              <label htmlFor="ch-sala" className="text-xs font-medium text-slate">Nombre de la organización</label>
-              <input id="ch-sala" value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={60} placeholder="Ej.: Equipo de videos" className={CAMPO} autoFocus />
-              <div className="mt-3 flex gap-2">
-                <button type="submit" disabled={!nombre.trim()} className={BOTON}>Crear organización</button>
-                <button type="button" onClick={() => { setCreando(false); setNombre('') }} className={BOTON_SUAVE}>Cancelar</button>
-              </div>
-            </form>
-          )}
-          {!cargando && salas.length === 0 && !creando && <p className="mt-3 text-sm text-slate">Aún no tienes organizaciones. Pulsa «Crear organización» para hacer la primera.</p>}
-          <ul className="mt-3 space-y-2">
-            {salas.map((s) => (
-              <li key={s.id}>
-                <button type="button" onClick={() => setElegida(s.id)} aria-current={elegida === s.id}
-                  className={`w-full rounded-xl border p-3 text-left text-sm transition ${elegida === s.id ? 'border-brand bg-brand-soft' : 'border-edge bg-white hover:bg-canvas'}`}>
-                  <span className="block truncate font-semibold text-navy">{s.nombre}</span>
-                  <span className="block text-xs text-slate">{s.miembros.length} {s.miembros.length === 1 ? 'agente' : 'agentes'}{s.estado === 'cerrada' ? ' · cerrada' : ''}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </aside>
-        <div className="min-w-0">
-          {sala
-            ? <Sala key={sala.id} sala={sala} onCambio={() => cargar().catch(() => {})} onBorrada={() => { setElegida(null); cargar().catch(() => {}) }} />
-            : !cargando && <p className="text-sm text-slate">Elige una organización o crea una nueva.</p>}
-        </div>
+      {creando && (
+        <form onSubmit={crearSala} className={`${TARJETA} mt-5 max-w-xl`}>
+          <label htmlFor="ch-sala" className="text-xs font-medium text-slate">Nombre de la organización</label>
+          <input id="ch-sala" value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={60} placeholder="Ej.: Equipo de videos" className={CAMPO} autoFocus />
+          <div className="mt-3 flex gap-2">
+            <button type="submit" disabled={!nombre.trim()} className={BOTON}>Crear organización</button>
+            <button type="button" onClick={() => { setCreando(false); setNombre('') }} className={BOTON_SUAVE}>Cancelar</button>
+          </div>
+        </form>
+      )}
+      {!cargando && salas.length === 0 && !creando && <p className="mt-5 text-sm text-slate">Aún no tienes organizaciones. Pulsa «Crear organización» para hacer la primera.</p>}
+      {salas.length > 0 && (
+        <nav aria-label="Tus organizaciones" className="mt-5 flex flex-wrap gap-2">
+          {salas.map((s) => (
+            <button key={s.id} type="button" onClick={() => setElegida(s.id)} aria-current={elegida === s.id}
+              className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${elegida === s.id ? 'border-brand bg-brand-soft text-brand' : 'border-edge bg-white text-navy hover:bg-canvas'}`}>
+              {s.nombre}<span className="ml-2 text-xs font-normal text-slate">{s.miembros.length}{s.estado === 'cerrada' ? ' · cerrada' : ''}</span>
+            </button>
+          ))}
+        </nav>
+      )}
+      <div className="mt-4 min-w-0">
+        {sala
+          ? <Sala key={sala.id} sala={sala} paleta={paleta} onCambio={() => cargar().catch(() => {})} onBorrada={() => { setElegida(null); cargar().catch(() => {}) }} />
+          : !cargando && salas.length > 0 && <p className="text-sm text-slate">Elige una organización.</p>}
       </div>
     </div>
   )

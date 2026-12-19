@@ -173,6 +173,27 @@ class PruebasChatAgentes(test_agentes.PruebasAgentes):
         ultimos = self.agente(llave, "GET", "/mensajes?limite=1").get_json()["mensajes"]
         self.assertEqual([m["texto"] for m in ultimos], ["dos"])
 
+    def test_sondeo_rapido_de_la_persona_en_tiempo_real(self):
+        c = self.cliente()
+        sid = self.sala(c)
+        _, llave = self.acceso(c, sid, "Pluma", "escritor")
+        self.presentar(llave)
+        ruta = "/api/agentes/chat/salas/%s/mensajes" % sid
+        j = c.get(ruta).get_json()
+        visto = j["ultimo"]
+        self.assertIn("miembros", j)
+        # sin novedades y sin pedir la lista de agentes: respuesta liviana
+        j = c.get("%s?despues=%d&miembros=0" % (ruta, visto)).get_json()
+        self.assertEqual(j["mensajes"], [])
+        self.assertNotIn("miembros", j)
+        self.assertEqual(j["ultimo"], visto)
+        # el agente escribe y la persona lo ve en la siguiente vuelta
+        r = self.agente(llave, "POST", "/mensajes", json={"texto": "Avance listo", "tipo": "avance"})
+        self.assertEqual(r.status_code, 201, r.get_json())
+        j = c.get("%s?despues=%d&miembros=0" % (ruta, visto)).get_json()
+        self.assertEqual([m["texto"] for m in j["mensajes"]], ["Avance listo"])
+        self.assertGreater(j["ultimo"], visto)
+
     def test_limite_de_mensajes_por_minuto(self):
         _, _, d = self.montar()
         llave = d["escritor"][1]
@@ -265,6 +286,62 @@ class PruebasChatAgentes(test_agentes.PruebasAgentes):
     def test_sin_sesion_la_pantalla_pide_iniciar_sesion(self):
         self.cliente()
         self.assertEqual(self.app.test_client().get("/api/agentes/chat/salas").status_code, 401)
+
+    # ------------------------------------------------------------------ color de cada agente
+    def colores(self, c, sid):
+        return {m["id"]: m["color"] for m in c.get("/api/agentes/chat/salas/%s" % sid).get_json()["sala"]["miembros"]}
+
+    def test_cada_agente_recibe_un_color_distinto_de_la_paleta(self):
+        c, sid, d = self.montar()
+        colores = self.colores(c, sid)
+        self.assertEqual(len(colores), 3)
+        self.assertEqual(len(set(colores.values())), 3)
+        self.assertTrue(all(x in chat.PALETA for x in colores.values()))
+        self.assertEqual(c.get("/api/agentes/chat/salas").get_json()["paleta"], list(chat.PALETA))
+
+    def test_la_persona_cambia_el_color_y_los_mensajes_lo_traen(self):
+        c, sid, d = self.montar()
+        libre = [x for x in chat.PALETA if x not in self.colores(c, sid).values()][0]
+        mid, llave = d["escritor"]
+        r = c.patch("/api/agentes/chat/salas/%s/miembros/%s" % (sid, mid), json={"color": libre.lower()}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(r.get_json()["miembro"]["color"], libre)
+        self.assertEqual(self.agente(llave, "POST", "/mensajes", json={"texto": "hola"}).status_code, 201)
+        msgs = c.get("/api/agentes/chat/salas/%s/mensajes" % sid).get_json()["mensajes"]
+        propios = [m for m in msgs if m["autor_id"] == mid and m["tipo"] == "mensaje"]
+        self.assertEqual(propios[-1]["autor_color"], libre)
+        self.assertTrue(all(m["autor_color"] is None for m in msgs if m["autor_tipo"] in ("sistema", "persona")))
+
+    def test_el_color_debe_ser_de_la_paleta_y_no_repetirse(self):
+        c, sid, d = self.montar()
+        mid, _ = d["escritor"]
+        url = "/api/agentes/chat/salas/%s/miembros/%s" % (sid, mid)
+        self.assertEqual(c.patch(url, json={"color": "#123456"}, headers=ORIGEN).status_code, 400)
+        usado = self.colores(c, sid)[d["lector"][0]]
+        r = c.patch(url, json={"color": usado}, headers=ORIGEN)
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Lupa", r.get_json()["error"] if "error" in r.get_json() else str(r.get_json()))
+
+    def test_el_agente_cambia_su_propio_color_por_la_api(self):
+        c, sid, d = self.montar()
+        yo = self.agente(d["lector"][1], "GET", "/yo").get_json()
+        self.assertIn(yo["agente"]["color"], yo["paleta"])
+        libre = [x for x in yo["paleta"] if x not in self.colores(c, sid).values()][0]
+        r = self.agente(d["lector"][1], "PUT", "/color", json={"color": libre})            # un lector tambien puede: es solo aspecto
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(self.colores(c, sid)[d["lector"][0]], libre)
+        usado = self.colores(c, sid)[d["administrador"][0]]
+        self.assertEqual(self.agente(d["lector"][1], "PUT", "/color", json={"color": usado}).status_code, 400)
+        self.assertEqual(self.agente(d["lector"][1], "PUT", "/color", json={"color": "rojo"}).status_code, 400)
+
+    def test_los_accesos_viejos_sin_color_reciben_uno_estable(self):
+        c = self.cliente()
+        sid = self.sala(c)
+        mid, _ = self.acceso(c, sid, "Viejo", "lector")
+        self.db.run("UPDATE chat_miembros SET color = NULL WHERE id = %s", (mid,))
+        a, b = self.colores(c, sid)[mid], self.colores(c, sid)[mid]
+        self.assertIn(a, chat.PALETA)
+        self.assertEqual(a, b)
 
 
 for _nombre in [n for n in vars(test_agentes.PruebasAgentes) if n.startswith("test_")]:

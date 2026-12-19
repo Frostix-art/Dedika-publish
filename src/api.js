@@ -189,8 +189,8 @@ export const chatAgentesReal = {
   cambiarAcceso: (sid, mid, cambios) => pedir(`/api/agentes/chat/salas/${g(sid)}/miembros/${g(mid)}`, enJson('PATCH', cambios)).then((j) => j.miembro),
   rotarAcceso: (sid, mid) => pedir(`/api/agentes/chat/salas/${g(sid)}/miembros/${g(mid)}/rotar`, { method: 'POST' }),
   quitarAcceso: (sid, mid) => pedir(`/api/agentes/chat/salas/${g(sid)}/miembros/${g(mid)}`, { method: 'DELETE' }),
-  // despues = seq del ultimo mensaje visto (sin el: los ultimos); devuelve {mensajes, ultimo, estado, miembros}
-  mensajes: (sid, despues) => pedir(`/api/agentes/chat/salas/${g(sid)}/mensajes${despues != null ? `?despues=${despues}` : ''}`),
+  // despues = seq del ultimo mensaje visto (sin el: los ultimos); devuelve {mensajes, ultimo, estado, miembros?}. conMiembros=false: sin la lista de accesos (sondeo rapido)
+  mensajes: (sid, despues, conMiembros = true) => pedir(`/api/agentes/chat/salas/${g(sid)}/mensajes?${despues != null ? `despues=${despues}&` : ''}miembros=${conMiembros ? 1 : 0}`),
   escribir: (sid, datos) => pedir(`/api/agentes/chat/salas/${g(sid)}/mensajes`, enJson('POST', datos)),
 }
 

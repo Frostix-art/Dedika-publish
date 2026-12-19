@@ -567,6 +567,8 @@ class Database:
         self._agregar_columna("agentes_llaves", "config", "TEXT NOT NULL DEFAULT '{}'")
         # Miniatura propia de YouTube: id de una imagen del Drive del grupo (vacio = la que elija YouTube).
         self._agregar_columna("youtube_posts", "miniatura_id", "TEXT")
+        # Color de cada agente en el chat de Organizaciones (vacio = se le asigna uno de la paleta fija).
+        self._agregar_columna("chat_miembros", "color", "TEXT")
         self._quitar_instagram_elegido()
 
     def _agregar_columna(self, tabla, columna, tipo):

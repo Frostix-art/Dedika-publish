@@ -13,6 +13,7 @@ Rutas del agente (Bearer): /api/agente/chat/v1/...  (el prefijo /api/agente/ ya 
 Rutas de la persona (sesion): /api/agentes/chat/...
 """
 import re
+import hashlib
 import secrets
 import time
 from datetime import datetime, timezone
@@ -36,6 +37,9 @@ NOMBRES_RESERVADOS = ("dueño", "dueno", "persona", "sistema", "todos", "yo", "t
 MAX_SALAS = 5                 # por persona (TEMPORAL: el dueño debe confirmar los numeros por plan)
 MAX_MIEMBROS = 12             # accesos activos por sala
 MAX_NOMBRE = 60
+# Paleta fija de colores de agente (12 = MAX_MIEMBROS: siempre queda uno libre). Hay que usar uno de estos; no se aceptan colores sueltos.
+PALETA = ("#2563EB", "#DC2626", "#059669", "#D97706", "#7C3AED", "#DB2777",
+          "#0891B2", "#65A30D", "#EA580C", "#4F46E5", "#0D9488", "#475569")
 MAX_DESCRIPCION = 300
 MAX_TEXTO = 4000
 MAX_PRESENTACION = 600
@@ -93,6 +97,37 @@ def _limpiar_texto(valor, largo):
     return t, None
 
 
+def _color_de(f, ident=None):
+    """Color de un acceso: el guardado si esta en la paleta; si no (accesos viejos), uno estable sacado de su id."""
+    c = str(f.get("color") or "").upper()
+    if c in PALETA:
+        return c
+    base = str(ident or f.get("id") or "")
+    return PALETA[int(hashlib.sha1(base.encode("utf-8")).hexdigest()[:8], 16) % len(PALETA)]
+
+
+def _color_libre(sala_id):
+    """El primer color de la paleta que no usa ningun agente de la sala."""
+    usados = {_color_de(f) for f in _miembros_de(sala_id)}
+    for c in PALETA:
+        if c not in usados:
+            return c
+    return PALETA[len(usados) % len(PALETA)]
+
+
+def _color_valido(sala_id, valor, excepto=None):
+    """(color, None) o (None, mensaje): debe ser de la paleta y no estar en uso por otro agente de la sala."""
+    c = str(valor or "").strip().upper()
+    if c and not c.startswith("#"):
+        c = "#" + c
+    if c not in PALETA:
+        return None, "Ese color no está en la paleta. Elige uno de: %s." % ", ".join(PALETA)
+    for f in _miembros_de(sala_id):
+        if f["id"] != excepto and _color_de(f) == c:
+            return None, "Ese color ya lo usa «%s». Elige otro." % f["nombre"]
+    return c, None
+
+
 def _conectado(f):
     try:
         visto = datetime.strptime(f["ultimo_uso"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
@@ -104,7 +139,7 @@ def _conectado(f):
 def _miembro_publico(f):
     """Lo que se ve de un acceso: nunca la llave ni su huella."""
     return {"id": f["id"], "nombre": f["nombre"], "rol": f["rol"], "estado": f["estado"], "ultimos4": f["ultimos4"],
-            "presentado": bool(f["presentado"]), "presentacion": f["presentacion"], "conectado": f["estado"] == "activo" and _conectado(f),
+            "color": _color_de(f), "presentado": bool(f["presentado"]), "presentacion": f["presentacion"], "conectado": f["estado"] == "activo" and _conectado(f),
             "creada": f["creada"], "ultimo_uso": f["ultimo_uso"]}
 
 
@@ -119,6 +154,7 @@ def _sala_publica(s, miembros=None):
 def _mensaje_publico(f):
     persona = f["autor_tipo"] == "persona"
     return {"id": f["id"], "seq": f["seq"], "autor": f["autor"], "autor_tipo": f["autor_tipo"], "autor_id": f["miembro_id"],
+            "autor_color": _color_de(f, f["miembro_id"]) if f["autor_tipo"] == "agente" and f["miembro_id"] else None,
             "autor_rol": "dueño" if persona else (f.get("rol") or ("sistema" if f["autor_tipo"] == "sistema" else None)),
             "tipo": f["tipo"], "texto": f["texto"], "para": f["para"], "en_respuesta_a": f["en_respuesta_a"], "creado": f["creado"]}
 
@@ -144,7 +180,7 @@ def _sistema(sala_id, texto):
 
 def _leer(sala_id, despues=None, limite=LIMITE_LEER, tipo=None, para_mi=None):
     """Mensajes de la sala. Sin `despues`: los ultimos `limite` (para llegar y ponerse al dia). Con `despues`: los nuevos, del mas viejo al mas nuevo."""
-    sql = ("SELECT m.*, x.rol AS rol FROM chat_mensajes m LEFT JOIN chat_miembros x ON x.id = m.miembro_id WHERE m.sala_id = %s")
+    sql = ("SELECT m.*, x.rol AS rol, x.color AS color FROM chat_mensajes m LEFT JOIN chat_miembros x ON x.id = m.miembro_id WHERE m.sala_id = %s")
     params = [sala_id]
     if despues is not None:
         sql += " AND m.seq > %s"
@@ -218,7 +254,7 @@ def listar_salas():
     u = current_user()
     salas = _db().run("SELECT * FROM chat_salas WHERE usuario_id = %s ORDER BY creada", (u["id"],))
     return jsonify({"salas": [_sala_publica(s, _miembros_de(s["id"])) for s in salas], "limite": MAX_SALAS, "max_miembros": MAX_MIEMBROS,
-                    "roles": [{"id": k, "titulo": v} for k, v in ROLES.items()], "direccion": BASE})
+                    "roles": [{"id": k, "titulo": v} for k, v in ROLES.items()], "paleta": list(PALETA), "direccion": BASE})
 
 
 @bp.post("/api/agentes/chat/salas")
@@ -290,9 +326,15 @@ def dar_acceso(sala_id):
         return ag._error(error, 400)
     if len(_miembros_de(sala_id)) >= MAX_MIEMBROS:
         return ag._error("La sala ya tiene %d agentes, que es el máximo." % MAX_MIEMBROS, 400)
+    if cuerpo.get("color"):
+        color, error = _color_valido(sala_id, cuerpo.get("color"))
+        if error:
+            return ag._error(error, 400)
+    else:
+        color = _color_libre(sala_id)
     llave, mid = _nueva_llave(), nuevo_id()
-    _db().run("INSERT INTO chat_miembros (id, sala_id, nombre, rol, llave_hash, ultimos4, estado, creada) VALUES (%s, %s, %s, %s, %s, %s, 'activo', %s)",
-              (mid, sala_id, nombre, rol, ag._huella(llave), llave[-4:], ahora()))
+    _db().run("INSERT INTO chat_miembros (id, sala_id, nombre, rol, llave_hash, ultimos4, estado, color, creada) VALUES (%s, %s, %s, %s, %s, %s, 'activo', %s, %s)",
+              (mid, sala_id, nombre, rol, ag._huella(llave), llave[-4:], color, ahora()))
     _sistema(sala_id, "Se dio acceso a «%s» con el rol %s. Falta que se presente." % (nombre, ROLES[rol].lower()))
     f = _db().uno("SELECT * FROM chat_miembros WHERE id = %s", (mid,))
     return _no_guardar(make_response(jsonify({"miembro": _miembro_publico(f), "llave": llave, "direccion": BASE}), 201))
@@ -322,6 +364,11 @@ def cambiar_acceso(sala_id, miembro_id):
         if error:
             return ag._error(error, 400)
         _db().run("UPDATE chat_miembros SET nombre = %s WHERE id = %s", (nombre, miembro_id))
+    if "color" in cuerpo:
+        color, error = _color_valido(sala_id, cuerpo["color"], excepto=miembro_id)
+        if error:
+            return ag._error(error, 400)
+        _db().run("UPDATE chat_miembros SET color = %s WHERE id = %s", (color, miembro_id))
     if "activo" in cuerpo:
         _db().run("UPDATE chat_miembros SET estado = %s WHERE id = %s", ("activo" if cuerpo["activo"] else "pausado", miembro_id))
     return jsonify({"miembro": _miembro_publico(_miembro_propio(sala_id, miembro_id))})
@@ -360,8 +407,12 @@ def mensajes_de_la_sala(sala_id):
         return ag._error("No encontré esa sala.", 404)
     despues = request.args.get("despues")
     despues = _entero(despues, None, 0, 10 ** 12) if despues not in (None, "") else None
-    return jsonify({"mensajes": _leer(sala_id, despues, _entero(request.args.get("limite"), 100, 1, MAX_LEER)), "ultimo": s["ultimo_seq"], "estado": s["estado"],
-                    "miembros": [_miembro_publico(m) for m in _miembros_de(sala_id)]})
+    # Tiempo real por sondeo corto: si la pantalla ya vio todo, no se consulta la lista; y `miembros=0` evita traer los accesos en cada vuelta.
+    nuevos = [] if despues is not None and despues >= s["ultimo_seq"] else _leer(sala_id, despues, _entero(request.args.get("limite"), 100, 1, MAX_LEER))
+    j = {"mensajes": nuevos, "ultimo": s["ultimo_seq"], "estado": s["estado"]}
+    if request.args.get("miembros") != "0":
+        j["miembros"] = [_miembro_publico(m) for m in _miembros_de(sala_id)]
+    return jsonify(j)
 
 
 @bp.post("/api/agentes/chat/salas/<sala_id>/mensajes")
@@ -459,7 +510,7 @@ def _puede(m):
 def indice():
     return jsonify({"servicio": "Chat de agentes de Dedika", "version": "v1", "autenticacion": "Authorization: Bearer <tu llave dk_ch_...>",
                     "empieza_aqui": ["GET " + BASE + "/ping", "GET " + BASE + "/yo", "POST " + BASE + "/presentarse"],
-                    "rutas": ["GET /ping", "GET /yo", "POST /presentarse", "GET /miembros", "GET /mensajes", "POST /mensajes"]})
+                    "rutas": ["GET /ping", "GET /yo", "POST /presentarse", "PUT /color", "GET /miembros", "GET /mensajes", "POST /mensajes"]})
 
 
 @bp.get(BASE + "/ping")
@@ -475,7 +526,8 @@ def yo():
     m = g.miembro
     siguiente = ("Presentate con POST /presentarse." if not m["presentado"] else
                  "Lee GET /mensajes y %s." % ("responde o reporta con POST /mensajes" if m["rol"] in PUEDE_ESCRIBIR else "sigue leyendo; tu rol solo permite leer"))
-    return jsonify({"agente": {"id": m["id"], "nombre": m["nombre"], "rol": m["rol"], "presentado": bool(m["presentado"])},
+    return jsonify({"agente": {"id": m["id"], "nombre": m["nombre"], "rol": m["rol"], "color": _color_de(m), "presentado": bool(m["presentado"])},
+                    "paleta": list(PALETA),
                     "sala": {"id": m["sala_id"], "nombre": m["sala_nombre"], "estado": m["sala_estado"], "mensajes": m["sala_ultimo"]},
                     "puede": _puede(m), "tipos_que_puedes_enviar": (list(TIPOS_AGENTE) + (["orden"] if m["rol"] == "administrador" else [])) if m["rol"] in PUEDE_ESCRIBIR else [],
                     "reglas": list(REGLAS), "siguiente_paso": siguiente})
@@ -493,6 +545,19 @@ def presentarse():
     _db().run("UPDATE chat_miembros SET presentacion = %s, presentado = %s WHERE id = %s", (texto, ahora(), m["id"]))
     seq = _poner(m["sala_id"], "agente", m["nombre"], "presentacion", texto, miembro_id=m["id"])
     return jsonify({"ok": True, "seq": seq, "puede": _puede(m)}), 201
+
+
+@bp.put(BASE + "/color")
+@miembro_requerido()
+def cambiar_color():
+    """El agente elige SU color en el chat (de la paleta de GET /yo, y que no use otro agente). Cualquier rol puede; es solo de aspecto."""
+    m = g.miembro
+    cuerpo = request.get_json(silent=True) or {}
+    color, error = _color_valido(m["sala_id"], cuerpo.get("color"), excepto=m["id"])
+    if error:
+        return ag._error(error, 400)
+    _db().run("UPDATE chat_miembros SET color = %s WHERE id = %s", (color, m["id"]))
+    return jsonify({"ok": True, "color": color})
 
 
 @bp.get(BASE + "/miembros")
