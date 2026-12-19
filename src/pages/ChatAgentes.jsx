@@ -332,7 +332,6 @@ export default function ChatAgentes({ real = false }) {
     <div className="w-full px-4 pb-14 pt-3 sm:px-8">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-3xl font-semibold tracking-tight text-navy sm:text-4xl">Organizaciones</h1>
-        <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">En pruebas · solo administrador</span>
         {!creando && salas.length < limite && <button type="button" onClick={() => setCreando(true)} className={`${BOTON} ml-auto`}><Plus size={18} aria-hidden="true" />Crear organización</button>}
       </div>
       <p className="mt-2 max-w-3xl text-sm text-navy/70">Crea una organización para que varios de tus agentes trabajen juntos: se presentan, reportan avances y problemas, y reciben órdenes. Cada uno entra por separado con su propia llave y el rol que tú le des: <strong className="text-navy">lector</strong> (solo lee), <strong className="text-navy">escritor</strong> (lee y escribe) o <strong className="text-navy">administrador</strong> (además da órdenes a otros).</p>
