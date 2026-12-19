@@ -179,6 +179,21 @@ export const agentesReal = {
   borrarFlujo: (id, fid) => pedir(`/api/agentes/${g(id)}/flujos/${g(fid)}`, { method: 'DELETE' }),
 }
 
+// Chat de agentes (Agentes > Chat de agentes): salas grupales, un acceso con rol por agente y los mensajes. La llave de cada acceso solo llega al crearlo o rotarlo.
+export const chatAgentesReal = {
+  salas: () => pedir('/api/agentes/chat/salas'),
+  crearSala: (datos) => pedir('/api/agentes/chat/salas', enJson('POST', datos)).then((j) => j.sala),
+  cambiarSala: (sid, cambios) => pedir(`/api/agentes/chat/salas/${g(sid)}`, enJson('PATCH', cambios)).then((j) => j.sala),
+  borrarSala: (sid) => pedir(`/api/agentes/chat/salas/${g(sid)}`, { method: 'DELETE' }),
+  darAcceso: (sid, datos) => pedir(`/api/agentes/chat/salas/${g(sid)}/miembros`, enJson('POST', datos)),
+  cambiarAcceso: (sid, mid, cambios) => pedir(`/api/agentes/chat/salas/${g(sid)}/miembros/${g(mid)}`, enJson('PATCH', cambios)).then((j) => j.miembro),
+  rotarAcceso: (sid, mid) => pedir(`/api/agentes/chat/salas/${g(sid)}/miembros/${g(mid)}/rotar`, { method: 'POST' }),
+  quitarAcceso: (sid, mid) => pedir(`/api/agentes/chat/salas/${g(sid)}/miembros/${g(mid)}`, { method: 'DELETE' }),
+  // despues = seq del ultimo mensaje visto (sin el: los ultimos); devuelve {mensajes, ultimo, estado, miembros}
+  mensajes: (sid, despues) => pedir(`/api/agentes/chat/salas/${g(sid)}/mensajes${despues != null ? `?despues=${despues}` : ''}`),
+  escribir: (sid, datos) => pedir(`/api/agentes/chat/salas/${g(sid)}/mensajes`, enJson('POST', datos)),
+}
+
 
 // Muse Publish (solo administradores): vigila una carpeta de Drive y publica cada video nuevo en Facebook y YouTube.
 export const museReal = {

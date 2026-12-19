@@ -461,6 +461,47 @@ ESQUEMA = (
         nombre TEXT,
         creada TEXT NOT NULL
     )""",
+    # Chat de agentes (app/agentes_chat.py): salas grupales de la persona, un ACCESO por agente (llave dk_ch_, solo su huella, con rol
+    # lector | escritor | administrador que fija la persona) y los mensajes. seq = numero de mensaje dentro de la sala (ultimo_seq lo reparte).
+    """CREATE TABLE IF NOT EXISTS chat_salas (
+        id TEXT PRIMARY KEY,
+        usuario_id TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+        nombre TEXT NOT NULL,
+        descripcion TEXT,
+        estado TEXT NOT NULL DEFAULT 'activa',
+        ultimo_seq INTEGER NOT NULL DEFAULT 0,
+        creada TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS chat_salas_usuario ON chat_salas (usuario_id, creada)",
+    """CREATE TABLE IF NOT EXISTS chat_miembros (
+        id TEXT PRIMARY KEY,
+        sala_id TEXT NOT NULL REFERENCES chat_salas(id) ON DELETE CASCADE,
+        nombre TEXT NOT NULL,
+        rol TEXT NOT NULL,
+        llave_hash TEXT NOT NULL UNIQUE,
+        ultimos4 TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'activo',
+        presentacion TEXT,
+        presentado TEXT,
+        creada TEXT NOT NULL,
+        ultimo_uso TEXT
+    )""",
+    "CREATE INDEX IF NOT EXISTS chat_miembros_sala ON chat_miembros (sala_id, creada)",
+    """CREATE TABLE IF NOT EXISTS chat_mensajes (
+        id TEXT PRIMARY KEY,
+        sala_id TEXT NOT NULL REFERENCES chat_salas(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL,
+        miembro_id TEXT,
+        autor TEXT NOT NULL,
+        autor_tipo TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        texto TEXT NOT NULL,
+        para TEXT,
+        en_respuesta_a TEXT,
+        creado TEXT NOT NULL,
+        UNIQUE (sala_id, seq)
+    )""",
+    "CREATE INDEX IF NOT EXISTS chat_mensajes_sala ON chat_mensajes (sala_id, seq)",
 )
 
 

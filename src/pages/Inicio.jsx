@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bot, CalendarDays, ChartColumn, Clapperboard, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Send, Settings, Sparkles, Sun, Users } from 'lucide-react'
+import { Bot, Building2, CalendarDays, ChartColumn, Clapperboard, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Send, Settings, Sparkles, Sun, Users } from 'lucide-react'
 import { guardarTema } from '../api.js'
 import { aplicarTema, leerTema } from '../tema.js'
 import { calendarioReal, cambiarGrupo, cambiarVoz, cerrarSesion, crearGrupo, driveReal, eliminarGrupo, estadisticasReal, facebookReal, guardarElevenlabs, guardarGemini, instagramReal, leerAjustes, listarGrupos, publicarReal, quitarElevenlabs, quitarGemini, tiktokReal, youtubeReal } from '../api.js'
@@ -32,6 +32,7 @@ import YoutubeConfig from './YoutubeConfig.jsx'
 import CrearGrupo from './CrearGrupo.jsx'
 import MusePublish, { CLAVE_VUELTA_MUSE } from './MusePublish.jsx'
 import Agentes from './Agentes.jsx'
+import Organizaciones from './ChatAgentes.jsx'
 
 // Google devuelve al usuario a /?youtube=ok&grupo=... o /?youtube=error&motivo=... al terminar de conectar un canal.
 function leerRetornoYoutube() {
@@ -82,7 +83,7 @@ const cuentaMuestra = (grupo, estado = 'conectado') => ({ grupo_id: grupo, conec
 const CLAVE_VISTA = `dk_vista:${window.location.pathname}`
 // Agentes: en el servidor local (npm run dev) lo ve cualquiera; en producción SOLO el admin (pruebas del dueño, hasta cerrar pagos y suscripciones).
 const AGENTES_EN_PRUEBA = import.meta.env.MODE === 'development'
-const VISTAS_RESTAURABLES = ['home', 'grupos', 'publicar', 'calendario', 'estadisticas', 'drive', 'gemini', 'ajustes', 'muse', 'agentes']
+const VISTAS_RESTAURABLES = ['home', 'grupos', 'publicar', 'calendario', 'estadisticas', 'drive', 'gemini', 'ajustes', 'muse', 'agentes', 'organizaciones']
 function leerVistaGuardada() {
   try {
     const v = window.sessionStorage.getItem(CLAVE_VISTA)
@@ -148,7 +149,7 @@ export default function Inicio({ usuario, onSalir }) {
     : null
   const [vista, setVista] = useState(vueltaMuse ? 'muse' : driveRetorno ? 'drive' : ytRetorno ? 'youtube' : fbRetorno ? 'facebook' : ttRetorno ? 'tiktok' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube' | 'muse'
   useEffect(() => { try { window.sessionStorage.setItem(CLAVE_VISTA, vista) } catch { /* sin almacenamiento: no se recuerda la vista */ } }, [vista])
-  useEffect(() => { if (vista === 'agentes' && !verAgentes) setVista('home') }, [vista, verAgentes]) // Agentes solo para admin: si no corresponde, vuelve a Inicio
+  useEffect(() => { if ((vista === 'agentes' || vista === 'organizaciones') && !verAgentes) setVista('home') }, [vista, verAgentes]) // Agentes solo para admin: si no corresponde, vuelve a Inicio
   const [gemini, setGemini] = useDemoEstado('prueba.gemini', { configurada: false, ultimos4: null }, !!usuario.demo)
   const [voz, setVoz] = useDemoEstado('prueba.voz', { configurada: false, ultimos4: null, activa: true }, !!usuario.demo)
   const [ajustesListos, setAjustesListos] = useState(!!usuario.demo)
@@ -371,6 +372,11 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
               <Bot size={20} strokeWidth={1.8} aria-hidden="true" /><span>Agentes</span>
             </button>
           )}
+          {verAgentes && (
+            <button type="button" onClick={() => setVista('organizaciones')} aria-current={vista === 'organizaciones' ? 'page' : undefined} className={itemMenu(vista === 'organizaciones')}>
+              <Building2 size={20} strokeWidth={1.8} aria-hidden="true" /><span>Organizaciones</span>
+            </button>
+          )}
           {/* Gemini: despierto si hay API key; "fantasmita" apagado si no (al pulsarlo pide la clave). */}
           <button type="button" onClick={() => setVista('gemini')} aria-current={vista === 'gemini' ? 'page' : undefined}
             className={`${itemMenu(vista === 'gemini')} ${gemini.configurada ? '' : 'opacity-60'}`}>
@@ -457,6 +463,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             {vista === 'muse' && usuario.rol === 'admin' && !usuario.demo && <MusePublish aviso={avisoMuse} onCalendario={() => setVista('calendario')} />}
             {vista === 'agentes' && verAgentes && <Agentes grupos={grupos} cargando={cargando} real={!usuario.demo} onCrearGrupo={() => setVista('crear')} driveApi={driveApi} cuentasDrive={cuentasDrive}
               geminiListo={!!gemini.configurada} onIrGemini={() => setVista('gemini')} onIrDrive={irADrive} />}
+            {vista === 'organizaciones' && verAgentes && <Organizaciones real={!usuario.demo} />}
             {vista === 'facebook' && (
               <FacebookConfig grupos={grupos} cuentas={cuentasFb} listo={fbListo && !cargando} onCuentas={setCuentasFb} api={facebookApi}
                 igApi={instagramApi} cuentasIg={cuentasIg} onCuentasIg={setCuentasIg} onRedesInstagram={ponerRedInstagram}
