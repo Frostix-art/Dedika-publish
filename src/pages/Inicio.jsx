@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bot, Building2, CalendarDays, ChartColumn, Clapperboard, Cloud, Ghost, Home as Casa, LogOut, Moon, Search, Send, Settings, Sparkles, Sun, Users } from 'lucide-react'
 import { guardarTema } from '../api.js'
 import { aplicarTema, leerTema } from '../tema.js'
@@ -152,6 +152,19 @@ export default function Inicio({ usuario, onSalir }) {
     : null
   const [vista, setVista] = useState(ORG_RETORNO ? 'organizaciones' : vueltaMuse ? 'muse' : driveRetorno ? 'drive' : ytRetorno ? 'youtube' : fbRetorno ? 'facebook' : ttRetorno ? 'tiktok' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube' | 'muse'
   useEffect(() => { try { window.sessionStorage.setItem(CLAVE_VISTA, vista) } catch { /* sin almacenamiento: no se recuerda la vista */ } }, [vista])
+  // Atrás/adelante del navegador: cada pantalla es una entrada del historial (misma URL, sin tocar la ruta). La primera se reemplaza, las demás se agregan.
+  const vistaInicial = useRef(vista)
+  const primeraVista = useRef(true)
+  useEffect(() => {
+    const actual = window.history.state?.dkVista
+    if (primeraVista.current) { primeraVista.current = false; window.history.replaceState({ ...(window.history.state || {}), dkVista: vista }, ''); return }
+    if (actual !== vista) window.history.pushState({ dkVista: vista }, '')
+  }, [vista])
+  useEffect(() => {
+    const alVolver = (e) => setVista(e.state?.dkVista || vistaInicial.current)
+    window.addEventListener('popstate', alVolver)
+    return () => window.removeEventListener('popstate', alVolver)
+  }, [])
   useEffect(() => { if ((vista === 'agentes' || vista === 'organizaciones') && !verAgentes) setVista('home') }, [vista, verAgentes]) // Agentes solo para admin: si no corresponde, vuelve a Inicio
   const [gemini, setGemini] = useDemoEstado('prueba.gemini', { configurada: false, ultimos4: null }, !!usuario.demo)
   const [voz, setVoz] = useDemoEstado('prueba.voz', { configurada: false, ultimos4: null, activa: true }, !!usuario.demo)
@@ -439,7 +452,10 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             {vista === 'ajustes' && (
               <Ajustes gemini={gemini} onGuardar={guardarClave} onQuitar={quitarClave}
                 elevenlabs={voz} onGuardarVoz={guardarClaveVoz} onQuitarVoz={quitarClaveVoz} onCambiarVoz={alternarVoz}
-                admin={usuario.rol === 'admin' && !usuario.demo} real={!usuario.demo} />
+                admin={usuario.rol === 'admin' && !usuario.demo} real={!usuario.demo}
+                usuario={usuario} tema={tema} onAlternarTema={alternarTema} onSalir={salir} grupos={grupos} verAgentes={verAgentes}
+                cuentas={{ facebook: cuentasFb, instagram: cuentasIg, youtube: cuentasYt, tiktok: cuentasTt, drive: cuentasDrive }}
+                onIr={(id) => { if (id === 'drive') setDriveAbrir(null); setVista(id) }} />
             )}
             {vista === 'gemini' && ajustesListos && (gemini.configurada ? <Gemini demo={!!usuario.demo} voz={voz} /> : <GeminiSetup onGuardar={guardarClave} />)}
             {vista === 'home' && (conCielo && !cargando ? (

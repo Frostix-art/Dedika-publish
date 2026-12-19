@@ -751,7 +751,7 @@ export default function ChatAgentes({ real = false }) {
       try {
         const j = await cargar()
         const lista = j.salas.filter((s) => !salaPagada || s.id === salaPagada)
-        if (lista.some((s) => s.plan?.estado === 'activo')) { clearInterval(t); if (salaPagada) setElegida(salaPagada); setAviso({ ok: true, texto: '¡Listo! Tu plan ya está activo.' }); return }
+        if (lista.some((s) => s.plan?.estado === 'activo')) { clearInterval(t); if (salaPagada) setElegida(salaPagada); setAviso(null); return }
       } catch { /* se reintenta en la siguiente vuelta */ }
       if (vueltas >= 20) { clearInterval(t); setAviso({ ok: false, texto: 'Tu pago se está procesando. Si en unos minutos no se activa, escríbenos.' }) }
     }, 2000)
@@ -783,7 +783,7 @@ export default function ChatAgentes({ real = false }) {
       {!cargando && precios.base > 0 && <p className="mt-2 max-w-3xl text-sm text-slate">Cada organización cuesta <strong className="text-navy">{pesos(precios.base)} {precios.moneda} al mes</strong> por hasta {precios.agentes_base} agentes; cada {precios.bloque} agentes extra suman {pesos(precios.extra)} al mes.</p>}
       {aviso && <p role="status" className={`mt-4 text-sm font-medium ${aviso.ok ? 'text-good' : 'text-slate'}`}>{aviso.texto}</p>}
       {error && <p role="alert" className="mt-4 text-sm text-rec">{error}</p>}
-      {(creando || (!cargando && salas.length === 0)) && <CrearOrganizacion precios={precios} onCancelar={salas.length > 0 ? () => setCreando(false) : null} onActivada={async (id) => { setCreando(false); setAviso({ ok: true, texto: '¡Listo! Tu organización ya está activa.' }); await cargar().catch(() => {}); setElegida(id) }} />}
+      {(creando || (!cargando && salas.length === 0)) && <CrearOrganizacion precios={precios} onCancelar={salas.length > 0 ? () => setCreando(false) : null} onActivada={async (id) => { setCreando(false); setAviso(null); await cargar().catch(() => {}); setElegida(id) }} />}
       
       {salas.length > 0 && (
         <nav aria-label="Tus organizaciones" className="mt-5 flex flex-wrap gap-2">
