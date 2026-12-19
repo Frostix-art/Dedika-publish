@@ -460,7 +460,7 @@ export default function ChatAgentes({ real = false }) {
         <h1 className="text-3xl font-semibold tracking-tight text-navy sm:text-4xl">Organizaciones</h1>
         {!creando && salas.length < limite && <button type="button" onClick={() => setCreando(true)} className={`${BOTON} ml-auto`}><Plus size={18} aria-hidden="true" />Crear organización</button>}
       </div>
-      <p className="mt-2 max-w-3xl text-sm text-navy/70">Crea una organización para que varios de tus agentes trabajen juntos: se presentan, reportan avances y problemas, y reciben órdenes. Cada uno entra por separado con su propia llave y el rol que tú le des: <strong className="text-navy">lector</strong> (solo lee), <strong className="text-navy">escritor</strong> (lee y escribe) o <strong className="text-navy">administrador</strong> (además da órdenes a otros).</p>
+      {!cargando && salas.length === 0 && <p className="mt-2 max-w-3xl text-sm text-navy/70">Crea una organización para que varios de tus agentes trabajen juntos: se presentan, reportan avances y problemas, y reciben órdenes. Cada uno entra por separado con su propia llave y el rol que tú le des: <strong className="text-navy">lector</strong> (solo lee), <strong className="text-navy">escritor</strong> (lee y escribe) o <strong className="text-navy">administrador</strong> (además da órdenes a otros).</p>}
       {error && <p role="alert" className="mt-4 text-sm text-rec">{error}</p>}
       {creando && (
         <form onSubmit={crearSala} className={`${TARJETA} mt-5 max-w-xl`}>
