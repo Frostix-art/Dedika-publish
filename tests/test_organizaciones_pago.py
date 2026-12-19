@@ -91,9 +91,35 @@ class PruebasPagoOrganizaciones(unittest.TestCase):
         return llave
 
     # ------------------------------------------------------------------ plan y precios
-    def test_sala_nueva_sale_sin_plan_con_los_precios(self):
+    def test_sala_nueva_queda_oculta_hasta_pagar_o_usar_codigo(self):
+        """El cobro va ANTES de crear: la sala nace 'pendiente' (no se lista ni cuenta en el limite) y aparece al activarse el plan."""
         c = self.cliente()
-        self.sala(c)
+        sid = self.sala(c)
+        self.assertEqual(self.fila(sid)["plan_estado"], "pendiente")
+        self.assertEqual(c.get("/api/agentes/chat/salas").get_json()["salas"], [])
+        self.assertEqual(self.acceso(c, sid, "Pluma", "escritor").status_code, 402)
+        r = self.comprar(c, sid, extra=0, codigo="no-existe")
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(c.get("/api/agentes/chat/salas").get_json()["salas"], [])
+        r = self.comprar(c, sid, extra=0, codigo="GRATIS-FRAN")
+        self.assertTrue(r.get_json()["activado"])
+        salas = c.get("/api/agentes/chat/salas").get_json()["salas"]
+        self.assertEqual([x["id"] for x in salas], [sid])
+        self.assertEqual(salas[0]["plan"]["estado"], "activo")
+
+    def test_salas_pendientes_no_cuentan_para_el_limite_y_las_viejas_se_borran(self):
+        c = self.cliente()
+        for i in range(8):
+            self.sala(c, "P%d" % i)                       # 8 pendientes: mas que el limite, pero ninguna cuenta
+        viejo = self.sala(c, "Vieja")
+        self.db.run("UPDATE chat_salas SET creada = '2020-01-01T00:00:00Z' WHERE id = %s", (viejo,))
+        c.get("/api/agentes/chat/salas")
+        self.assertIsNone(self.fila(viejo))
+
+    def test_sala_sin_plan_de_antes_sigue_visible_con_los_precios(self):
+        c = self.cliente()
+        sid = self.sala(c)
+        self.db.run("UPDATE chat_salas SET plan_estado = 'sin_plan' WHERE id = %s", (sid,))      # como quedan las de antes del cobro
         j = c.get("/api/agentes/chat/salas").get_json()
         self.assertEqual(j["salas"][0]["plan"], {"estado": "sin_plan", "origen": None, "bloques_extra": 0, "capacidad": 0, "precio_mensual": 199, "administrable": False})
         self.assertEqual(j["precios"], {"moneda": "MXN", "base": 199, "extra": 100, "agentes_base": 10, "bloque": 10, "max_bloques": 20, "stripe": True})

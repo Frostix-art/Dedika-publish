@@ -389,6 +389,15 @@ function Sala({ sala, paleta, precios, config, setConfig, onCambio, onBorrada })
   }, [traer])
   // Al llegar mensajes el chat baja solo, salvo que la persona haya subido a leer algo anterior.
   useEffect(() => { if (lista.current && pegado.current) lista.current.scrollTop = lista.current.scrollHeight }, [mensajes.length])
+  // Al volver de la configuración el chat reaparece arriba del todo: bajar al último mensaje.
+  useEffect(() => {
+    if (config) return undefined
+    pegado.current = true
+    const bajar = () => { if (lista.current) lista.current.scrollTop = lista.current.scrollHeight }
+    bajar()
+    const id = requestAnimationFrame(bajar)
+    return () => cancelAnimationFrame(id)
+  }, [config])
   // Cada pantalla (chat, configuración, llave recién creada) empieza arriba, para que lo nuevo siempre se vea.
   const hayAcceso = !!acceso
   useEffect(() => { window.scrollTo?.(0, 0); document.querySelector('main')?.scrollTo?.(0, 0) }, [config, hayAcceso])
@@ -555,6 +564,76 @@ function Sala({ sala, paleta, precios, config, setConfig, onCambio, onBorrada })
   )
 }
 
+// Crear una organizacion: primero se paga (Stripe) o se usa un codigo; la organizacion solo aparece cuando el plan queda activo.
+function CrearOrganizacion({ precios, onActivada, onCancelar }) {
+  const [nombre, setNombre] = useState('')
+  const [extra, setExtra] = useState(0)
+  const [codigo, setCodigo] = useState('')
+  const [conCodigo, setConCodigo] = useState(false)
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState(null)
+  const pendiente = useRef(null)   // { id, nombre }: la organizacion invisible que espera su plan (se reutiliza si se reintenta)
+
+  async function salaPendiente() {
+    const n = nombre.trim()
+    if (!pendiente.current) {
+      const s = await chatAgentesReal.crearSala({ nombre: n })
+      pendiente.current = { id: s.id, nombre: n }
+    } else if (pendiente.current.nombre !== n) {
+      await chatAgentesReal.cambiarSala(pendiente.current.id, { nombre: n })
+      pendiente.current.nombre = n
+    }
+    return pendiente.current.id
+  }
+  async function pagar() {
+    setOcupado(true); setError(null)
+    try {
+      const id = await salaPendiente()
+      const j = await organizacionesPagoReal.comprar(id, { extra })
+      if (j.url) { window.location.assign(j.url); return }
+      setError('No recibí el enlace de pago. Intenta de nuevo.')
+    } catch (e) { setError(e.message || 'No pude abrir el pago.') }
+    setOcupado(false)
+  }
+  async function usarCodigo(e) {
+    e.preventDefault()
+    setOcupado(true); setError(null)
+    try {
+      const id = await salaPendiente()
+      const j = await organizacionesPagoReal.comprar(id, { extra, codigo })
+      if (j.activado) { onActivada(id); return }
+      setError('No pude activar el plan con ese código.')
+    } catch (err) { setError(err.message || 'No pude usar el código.') }
+    setOcupado(false)
+  }
+
+  return (
+    <section className={`${TARJETA} mt-5 max-w-xl`} aria-label="Crear una organización">
+      <label htmlFor="ch-sala" className="text-xs font-medium text-slate">Nombre de la organización</label>
+      <input id="ch-sala" value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={60} placeholder="Ej.: Equipo de videos" className={CAMPO} autoFocus />
+      <p className="mt-4 text-sm text-navy"><strong>{pesos(precios.base)} {precios.moneda} al mes</strong> por una conexión de hasta {precios.agentes_base} agentes. Cada {precios.bloque} agentes extra cuestan <strong>{pesos(precios.extra)} {precios.moneda} más al mes</strong>.</p>
+      <SelectorPaquetes precios={precios} extra={extra} minimo={0} onCambio={setExtra} />
+      <p className="mt-2 text-xs text-slate">La organización se crea cuando el pago queda hecho o el código es válido.</p>
+      {error && <p role="alert" className="mt-3 flex items-start gap-2 text-sm text-rec"><TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />{error}</p>}
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button type="button" onClick={pagar} disabled={ocupado || !nombre.trim() || !precios.stripe} className={BOTON}><CreditCard size={16} aria-hidden="true" />{ocupado ? 'Un momento…' : 'Pagar y crear'}</button>
+        {!conCodigo && <button type="button" onClick={() => setConCodigo(true)} className={BOTON_SUAVE}>Tengo un código</button>}
+        <button type="button" onClick={onCancelar} className={BOTON_SUAVE}>Cancelar</button>
+      </div>
+      {!precios.stripe && <p className="mt-2 text-xs text-slate">El pago con tarjeta todavía no está disponible. Si tienes un código, úsalo aquí abajo.</p>}
+      {conCodigo && (
+        <form onSubmit={usarCodigo} className="mt-4 flex flex-wrap items-end gap-3">
+          <label htmlFor="org-codigo-nuevo" className="text-xs font-medium text-slate">Código de descuento
+            <input id="org-codigo-nuevo" value={codigo} onChange={(e) => setCodigo(e.target.value)} maxLength={100} autoComplete="off" autoCapitalize="characters" spellCheck="false" className={`${CAMPO} w-64`} />
+          </label>
+          <button type="submit" disabled={ocupado || !codigo.trim() || !nombre.trim()} className={BOTON_SUAVE}>Usar código y crear</button>
+        </form>
+      )}
+      <p className="mt-3 text-xs text-slate">El cobro es mensual y se renueva solo. Puedes cancelar cuando quieras desde el pago.</p>
+    </section>
+  )
+}
+
 export default function ChatAgentes({ real = false }) {
   const [salas, setSalas] = useState([])
   const [limite, setLimite] = useState(5)
@@ -566,8 +645,6 @@ export default function ChatAgentes({ real = false }) {
   const [elegida, setElegida] = useState(null)
   const [creando, setCreando] = useState(false)
   const [config, setConfig] = useState(false)   // pantalla completa de configuración de la organización (la tuerca)
-  const [nombre, setNombre] = useState('')
-
   const cargar = useCallback(async () => {
     const j = await chatAgentesReal.salas()
     setSalas(j.salas); setLimite(j.limite)
@@ -597,7 +674,7 @@ export default function ChatAgentes({ real = false }) {
       try {
         const j = await cargar()
         const lista = j.salas.filter((s) => !salaPagada || s.id === salaPagada)
-        if (lista.some((s) => s.plan?.estado === 'activo')) { clearInterval(t); setAviso({ ok: true, texto: '¡Listo! Tu plan ya está activo.' }); return }
+        if (lista.some((s) => s.plan?.estado === 'activo')) { clearInterval(t); if (salaPagada) setElegida(salaPagada); setAviso({ ok: true, texto: '¡Listo! Tu plan ya está activo.' }); return }
       } catch { /* se reintenta en la siguiente vuelta */ }
       if (vueltas >= 20) { clearInterval(t); setAviso({ ok: false, texto: 'Tu pago se está procesando. Si en unos minutos no se activa, escríbenos.' }) }
     }, 2000)
@@ -616,14 +693,6 @@ export default function ChatAgentes({ real = false }) {
     )
   }
 
-  async function crearSala(e) {
-    e.preventDefault(); setError(null)
-    try {
-      const s = await chatAgentesReal.crearSala({ nombre })
-      setNombre(''); setCreando(false)
-      await cargar(); setElegida(s.id)
-    } catch (err) { setError(err.message || 'No pude crear la organización.') }
-  }
   const sala = salas.find((s) => s.id === elegida)
 
   return (
@@ -637,16 +706,7 @@ export default function ChatAgentes({ real = false }) {
       {!cargando && precios.base > 0 && <p className="mt-2 max-w-3xl text-sm text-slate">Cada organización cuesta <strong className="text-navy">{pesos(precios.base)} {precios.moneda} al mes</strong> por hasta {precios.agentes_base} agentes; cada {precios.bloque} agentes extra suman {pesos(precios.extra)} al mes.</p>}
       {aviso && <p role="status" className={`mt-4 text-sm font-medium ${aviso.ok ? 'text-good' : 'text-slate'}`}>{aviso.texto}</p>}
       {error && <p role="alert" className="mt-4 text-sm text-rec">{error}</p>}
-      {creando && (
-        <form onSubmit={crearSala} className={`${TARJETA} mt-5 max-w-xl`}>
-          <label htmlFor="ch-sala" className="text-xs font-medium text-slate">Nombre de la organización</label>
-          <input id="ch-sala" value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={60} placeholder="Ej.: Equipo de videos" className={CAMPO} autoFocus />
-          <div className="mt-3 flex gap-2">
-            <button type="submit" disabled={!nombre.trim()} className={BOTON}>Crear organización</button>
-            <button type="button" onClick={() => { setCreando(false); setNombre('') }} className={BOTON_SUAVE}>Cancelar</button>
-          </div>
-        </form>
-      )}
+      {creando && <CrearOrganizacion precios={precios} onCancelar={() => setCreando(false)} onActivada={async (id) => { setCreando(false); setAviso({ ok: true, texto: '¡Listo! Tu organización ya está activa.' }); await cargar().catch(() => {}); setElegida(id) }} />}
       {!cargando && salas.length === 0 && !creando && <p className="mt-5 text-sm text-slate">Aún no tienes organizaciones. Pulsa «Crear organización» para hacer la primera.</p>}
       {salas.length > 0 && (
         <nav aria-label="Tus organizaciones" className="mt-5 flex flex-wrap gap-2">

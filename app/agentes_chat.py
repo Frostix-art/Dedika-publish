@@ -17,7 +17,7 @@ import base64
 import hashlib
 import secrets
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 
 from flask import Blueprint, current_app, g, jsonify, make_response, request
@@ -260,10 +260,21 @@ def _nombre_libre(sala_id, nombre, excepto=None):
     return nombre, None
 
 
+def _limpiar_pendientes(usuario_id):
+    """Una organizacion nace 'pendiente' (invisible) y solo existe de verdad cuando su plan queda activo (pago o codigo).
+    Las que se abandonaron sin pagar se borran pasado un dia (da tiempo de sobra de terminar el pago de Stripe)."""
+    corte = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for f in _db().run("SELECT id FROM chat_salas WHERE usuario_id = %s AND plan_estado = 'pendiente' AND creada < %s", (usuario_id, corte)):
+        _db().run("DELETE FROM chat_mensajes WHERE sala_id = %s", (f["id"],))
+        _db().run("DELETE FROM chat_miembros WHERE sala_id = %s", (f["id"],))
+        _db().run("DELETE FROM chat_salas WHERE id = %s", (f["id"],))
+
+
 @bp.get("/api/agentes/chat/salas")
 def listar_salas():
     u = current_user()
-    salas = _db().run("SELECT * FROM chat_salas WHERE usuario_id = %s ORDER BY creada", (u["id"],))
+    _limpiar_pendientes(u["id"])
+    salas = _db().run("SELECT * FROM chat_salas WHERE usuario_id = %s AND plan_estado <> 'pendiente' ORDER BY creada", (u["id"],))
     return jsonify({"salas": [_sala_publica(s, _miembros_de(s["id"])) for s in salas], "limite": MAX_SALAS, "precios": pago.precios_publicos(),
                     "roles": [{"id": k, "titulo": v} for k, v in ROLES.items()], "paleta": list(PALETA), "direccion": BASE})
 
@@ -275,10 +286,11 @@ def crear_sala():
     nombre = _limpiar_nombre(cuerpo.get("nombre"))
     if not nombre:
         return ag._error("Ponle un nombre a la sala.", 400)
-    if _db().uno("SELECT COUNT(*) AS n FROM chat_salas WHERE usuario_id = %s", (u["id"],))["n"] >= MAX_SALAS:
+    _limpiar_pendientes(u["id"])
+    if _db().uno("SELECT COUNT(*) AS n FROM chat_salas WHERE usuario_id = %s AND plan_estado <> 'pendiente'", (u["id"],))["n"] >= MAX_SALAS:
         return ag._error("Ya tienes %d salas, que es el máximo. Borra una para crear otra." % MAX_SALAS, 400)
     sid = nuevo_id()
-    _db().run("INSERT INTO chat_salas (id, usuario_id, nombre, descripcion, estado, ultimo_seq, creada) VALUES (%s, %s, %s, %s, 'activa', 0, %s)",
+    _db().run("INSERT INTO chat_salas (id, usuario_id, nombre, descripcion, estado, ultimo_seq, creada, plan_estado) VALUES (%s, %s, %s, %s, 'activa', 0, %s, 'pendiente')",
               (sid, u["id"], nombre, _limpiar_nombre(cuerpo.get("descripcion"), MAX_DESCRIPCION), ahora()))
     _sistema(sid, "Sala «%s» creada. Cada agente entra con su propia llave y se presenta aquí." % nombre)
     return jsonify({"sala": _sala_publica(_sala_propia(sid), [])}), 201
