@@ -161,6 +161,11 @@ export default function MusePublish({ aviso, onCalendario }) {
     if (!window.confirm('¿Desconectar TikTok? Se borran los permisos guardados y Muse dejará de publicar ahí.')) return
     accion(() => api.desconectarTiktok(e.grupo_id).then(() => api.estado()))
   }
+  function desconectarRed(red) {
+    const nombre = NOMBRE_RED[red]
+    if (!window.confirm(`¿Desconectar ${nombre}? Se borran los permisos guardados y Muse dejará de publicar ahí. No se borra nada en ${nombre}. Después podrás conectar otra cuenta.`)) return
+    accion(() => api.desconectarRed(red, e.grupo_id).then(() => api.estado()))
+  }
   function reintentar(id, red, forzar) {
     if (forzar && !window.confirm('Antes de reintentar revisa en la red que el video NO haya salido; si ya salió se duplicaría. ¿Reintentar de todos modos?')) return
     accion(() => api.publicar(id, [red], forzar).then(() => api.estado()))
@@ -198,9 +203,9 @@ export default function MusePublish({ aviso, onCalendario }) {
             <FilaCuenta nombre="Google Drive" ok={sana(c.drive)} detalle={c.drive?.conectado ? c.drive.email : 'Sin conectar'}
               avisoReconectar={c.drive?.conectado && c.drive.estado !== 'conectado' ? 'Hay que volver a autorizar.' : null} onConectar={() => conectar('drive')} deshabilitado={ocupado} />
             <FilaCuenta nombre="YouTube" ok={sana(c.youtube)} detalle={c.youtube?.conectado ? c.youtube.nombre : 'Sin conectar'}
-              avisoReconectar={c.youtube?.conectado && c.youtube.estado !== 'conectado' ? 'Hay que volver a autorizar.' : null} onConectar={() => conectar('youtube')} deshabilitado={ocupado} />
+              avisoReconectar={c.youtube?.conectado && c.youtube.estado !== 'conectado' ? 'Hay que volver a autorizar.' : null} onConectar={() => conectar('youtube')} onDesconectar={() => desconectarRed('youtube')} deshabilitado={ocupado} />
             <FilaCuenta nombre="Facebook" ok={sana(c.facebook)} detalle={c.facebook?.conectado ? c.facebook.nombre : 'Sin conectar'}
-              avisoReconectar={c.facebook?.conectado && c.facebook.estado !== 'conectado' ? 'Hay que volver a autorizar.' : null} onConectar={() => conectar('facebook')} deshabilitado={ocupado} />
+              avisoReconectar={c.facebook?.conectado && c.facebook.estado !== 'conectado' ? 'Hay que volver a autorizar.' : null} onConectar={() => conectar('facebook')} onDesconectar={() => desconectarRed('facebook')} deshabilitado={ocupado} />
             <FilaCuenta nombre="TikTok" ok={sana(c.tiktok)} detalle={c.tiktok?.conectado ? c.tiktok.nombre : 'Sin conectar'}
               onConectar={() => conectar('tiktok')} onDesconectar={desconectarTiktok} deshabilitado={ocupado}>
               {c.tiktok?.conectado && (

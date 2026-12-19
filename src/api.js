@@ -193,4 +193,6 @@ export const museReal = {
   // TikTok oficial del grupo de Muse: conectar es una redirección (/api/tiktok/cuenta/iniciar); aquí, quién ve los reels y desconectar.
   privacidadTiktok: (privacidad) => pedir('/api/muse/tiktok/privacidad', enJson('POST', { privacidad })),
   desconectarTiktok: (gid) => pedir('/api/tiktok/cuenta/desconectar', enJson('POST', { grupo_id: gid })),
+  // YouTube y Facebook del grupo de Muse: misma ruta de siempre (DELETE), no borra nada en la red.
+  desconectarRed: (red, gid) => pedir(`/api/${red}/cuentas/${encodeURIComponent(gid)}`, { method: 'DELETE' }),
 }
