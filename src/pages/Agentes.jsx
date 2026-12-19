@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bot, Workflow, Check, Copy, KeyRound, Pause, Pencil, Play, Plus, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
+import { Bot, Workflow, Check, Code2, Copy, KeyRound, Pause, Pencil, Play, Plus, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react'
 import { Facebook, TikTok, YouTube } from '../components/Iconos.jsx'
 import { useDemoEstado } from '../demoDb.js'
 import { agentesReal } from '../api.js'
@@ -324,6 +324,74 @@ function AccesoNuevo({ nuevo, onListo, prueba }) {
   )
 }
 
+// Qué rutas de la API puede usar un agente según sus permisos (el detalle completo está en la pestaña Documentación).
+const RUTAS_API = [
+  ['GET', '/ping', null, 'Comprueba que la llave funciona'],
+  ['GET', '/yo', null, 'Dice qué puede hacer este agente'],
+  ['GET', '/skills', null, 'Lista las skills que puede leer'],
+  ['GET', '/grupos/{grupo_id}/publicaciones', 'leer', 'Ver sus publicaciones y su estado'],
+  ['GET', '/grupos/{grupo_id}/videos/{red}', 'leer', 'Ver los videos del canal o la página'],
+  ['POST', '/grupos/{grupo_id}/publicaciones', 'crear', 'Publicar o programar un video de Drive'],
+  ['PATCH', '/grupos/{grupo_id}/publicaciones/{red}/{post_id}', 'mover', 'Cambiar la fecha de una programada'],
+  ['GET', '/grupos/{grupo_id}/estadisticas', 'estadisticas', 'Ver las estadísticas guardadas'],
+  ['GET', '/flujos', 'flujos', 'Ver y manejar sus flujos'],
+  ['GET', '/facebook/app', 'conectar', 'Conectar tu app y tus páginas de Facebook'],
+]
+
+// Panel «Ver API» de un agente ya creado: dirección, encabezado y rutas. La llave NO se puede mostrar otra vez (solo se guarda su huella).
+function ApiAgente({ agente, nombreGrupo, onDocs }) {
+  const [copiado, setCopiado] = useState(null)
+  const base = `${window.location.origin}/api/agente/v1`
+  const encabezado = 'Authorization: Bearer TU_LLAVE'
+  const permisos = new Set((agente.permisos || []).flatMap((p) => A_SERVIDOR[p] || []))
+  const rutas = RUTAS_API.filter((r) => !r[2] || permisos.has(r[2]))
+  const copiarCampo = async (clave, texto) => { setCopiado((await copiar(texto)) ? clave : null) }
+  const Dato = ({ clave, titulo, texto }) => (
+    <div className="mt-3">
+      <p className="text-xs font-semibold uppercase tracking-wide text-slate">{titulo}</p>
+      <div className="mt-1 flex gap-2">
+        <code className="block min-w-0 flex-1 break-all rounded-xl bg-canvas px-3 py-2.5 font-mono text-xs text-navy">{texto}</code>
+        <button type="button" onClick={() => copiarCampo(clave, texto)} className={BOTON_SUAVE} aria-label={`Copiar ${titulo.toLowerCase()}`}>
+          {copiado === clave ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}{copiado === clave ? 'Copiado' : 'Copiar'}
+        </button>
+      </div>
+    </div>
+  )
+  return (
+    <div className="mt-4 rounded-xl border border-edge p-4" role="region" aria-label={`API de ${agente.nombre}`}>
+      <p className="flex items-center gap-2 text-sm font-semibold text-navy"><Code2 size={16} aria-hidden="true" />API de «{agente.nombre}»</p>
+      {Dato({ clave: 'direccion', titulo: 'Dirección de Dedika', texto: base })}
+      {Dato({ clave: 'encabezado', titulo: 'Encabezado', texto: encabezado })}
+      <p className="mt-2 text-xs text-slate"><strong className="text-navy">La llave no se puede volver a mostrar</strong>: por seguridad solo se ve al crear el acceso. Si la perdiste, revoca este acceso y crea otro con los mismos permisos.</p>
+      {(agente.grupos || []).length > 0 && (
+        <>
+          <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate">ID de cada grupo (va en lugar de {'{grupo_id}'})</p>
+          <ul className="mt-1 space-y-1.5">
+            {agente.grupos.map((g) => (
+              <li key={g} className="flex flex-wrap items-center gap-2 text-xs text-navy">
+                <span className="font-medium">{nombreGrupo(g)}</span>
+                <code className="break-all rounded-lg bg-canvas px-2 py-1 font-mono">{g}</code>
+                <button type="button" onClick={() => copiarCampo(`g-${g}`, String(g))} className="text-brand underline" aria-label={`Copiar el ID de ${nombreGrupo(g)}`}>{copiado === `g-${g}` ? 'Copiado' : 'Copiar'}</button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate">Lo que puede usar este agente</p>
+      <ul className="mt-1 divide-y divide-edge">
+        {rutas.map(([metodo, ruta, , nota]) => (
+          <li key={metodo + ruta} className="py-2 text-xs">
+            <p className="break-all font-mono text-navy"><span className="mr-2 font-semibold text-brand">{metodo}</span>{ruta}</p>
+            <p className="mt-0.5 text-slate">{nota}</p>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-slate">Las rutas van después de la dirección. Los permisos y la red de cada petición (publicar, programar en cada red) están explicados en la documentación.</p>
+      <button type="button" onClick={onDocs} className={`${BOTON_SUAVE} mt-3`}>Ver la documentación completa</button>
+    </div>
+  )
+}
+
 const ahora = () => new Date().toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 export default function Agentes({ grupos = [], cargando = false, real = false, onCrearGrupo, driveApi, cuentasDrive = [], geminiListo = false, onIrGemini, onIrDrive }) {
@@ -338,6 +406,7 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
   const [nuevo, setNuevo] = useState(null)
   const [revocando, setRevocando] = useState(null)
   const [editando, setEditando] = useState(null)   // {id, topes:{red:'n'}, error, guardando}: edición del tope diario de un agente
+  const [verApi, setVerApi] = useState(null)   // id del agente cuyo panel «Ver API» está abierto
   const [registro, setRegistro] = useDemoEstado('prueba.agentes.actividad', [], !real)
   const [cargandoAg, setCargandoAg] = useState(real)
   const [permisosOk, setPermisosOk] = useState(null)           // usuario real: permisos que el servidor ofrece a esta cuenta (null = todos, prueba local)
@@ -528,6 +597,7 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
                 ))}
                 </>
               )}
+              {verApi === a.id && <ApiAgente agente={a} nombreGrupo={nombreGrupo} onDocs={() => { setPestana('docs'); window.scrollTo({ top: 0, behavior: 'smooth' }) }} />}
               <div className="mt-5 flex flex-wrap items-center gap-2">
                 {real
                   ? (a.permisos.includes('flujos')
@@ -537,6 +607,7 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
                 {Object.values(a.config || {}).some((c) => c && typeof c === 'object' && !Array.isArray(c)) && (
                   <button type="button" onClick={() => (editando?.id === a.id ? setEditando(null) : empezarEditar(a))} className={BOTON_SUAVE}><Pencil size={16} aria-hidden="true" />Editar</button>
                 )}
+                <button type="button" onClick={() => setVerApi((v) => (v === a.id ? null : a.id))} aria-expanded={verApi === a.id} className={BOTON_SUAVE}><Code2 size={16} aria-hidden="true" />{verApi === a.id ? 'Ocultar API' : 'Ver API'}</button>
                 <button type="button" onClick={() => alternarActivo(a.id)} className={BOTON_SUAVE}>
                   {a.activo ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}{a.activo ? 'Pausar' : 'Reanudar'}
                 </button>
