@@ -247,6 +247,8 @@ export default function Presentacion() {
         </main>
 
         <footer className="border-t border-soft px-6 py-6 text-center text-xs text-muted">
+          <a className={ENLACE} href="/productos">{t.productos}</a>
+          <span aria-hidden="true"> · </span>
           <a className={ENLACE} href={t.rutaTerminos}>{t.terminos}</a>
           <span aria-hidden="true"> · </span>
           <a className={ENLACE} href={t.rutaPrivacidad}>{t.privacidad}</a>

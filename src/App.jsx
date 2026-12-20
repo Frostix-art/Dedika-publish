@@ -4,11 +4,14 @@ import Login from './pages/Login.jsx'
 import Bienvenida from './pages/Bienvenida.jsx'
 import Inicio from './pages/Inicio.jsx'
 import Presentacion from './pages/Presentacion.jsx'
+import Productos from './pages/Productos.jsx'
 import { fijarDemo, leerDemo } from './demoDb.js'
 
 // / y /inicio = página pública de presentación (sin sesión, sin API). La piden los formularios de revisión de TikTok / Meta
 // (TikTok tiene fija la raíz). La app real vive en /cuenta.
 const ES_PRESENTACION = /^\/(inicio\/?)?$/.test(window.location.pathname)
+// /productos = página pública con lo que hace cada parte de Dedika (sin sesión, sin API). Se llega desde el pie de «/».
+const ES_PRODUCTOS = /^\/productos\/?$/.test(window.location.pathname)
 
 // Usuario de la prueba local (`npm run dev`): no existe en el servidor. Empieza vacío; su estado se guarda en la base local (demoDb.js).
 const USUARIO_DEMO = { id: 'demo', email: 'prueba@dedika.local', nombre: 'Usuario de prueba', foto: null, rol: 'admin', demo: true }
@@ -55,5 +58,6 @@ function AppReal() {
 }
 
 export default function App() {
+  if (ES_PRODUCTOS) return <Productos />
   return ES_PRESENTACION ? <Presentacion /> : <AppReal />
 }
