@@ -70,6 +70,9 @@ function leerRetornoTiktok() {
 // Stripe devuelve al usuario a /cuenta?org=ok&sala=... (pagó) o /cuenta?org=cancelado: se abre Organizaciones, que lee el aviso.
 const ORG_RETORNO = (() => { try { return ['ok', 'cancelado'].includes(new URLSearchParams(window.location.search).get('org')) } catch { return false } })()
 
+// Stripe devuelve al usuario a /cuenta?agentes=ok (pagó el plan de Agentes) o /cuenta?agentes=cancelado: se abre Agentes, que lee el aviso.
+const AGENTES_RETORNO = (() => { try { return ['ok', 'cancelado'].includes(new URLSearchParams(window.location.search).get('agentes')) } catch { return false } })()
+
 // Prueba local (`npm run dev`, botón de modo prueba): empieza VACÍA, sin grupos ni cuentas, y lo que hagas se guarda en la base local.
 // Si alguna vez quieres ver Inicio con grupos y cuentas de ejemplo, entra con /cuenta?ejemplo=1 (solo cuenta si la base está vacía).
 const muestraPanel = (usuario) => {
@@ -151,7 +154,7 @@ export default function Inicio({ usuario, onSalir }) {
   const avisoMuse = vueltaMuse
     ? (driveRetorno && { ...driveRetorno, red: 'drive' }) || (ytRetorno && { ...ytRetorno, red: 'youtube' }) || (fbRetorno && { ...fbRetorno, red: 'facebook' }) || (ttRetorno && { ...ttRetorno, red: 'tiktok' })
     : null
-  const [vista, setVista] = useState(ORG_RETORNO ? 'organizaciones' : vueltaMuse ? 'muse' : driveRetorno ? 'drive' : ytRetorno ? 'youtube' : fbRetorno ? 'facebook' : ttRetorno ? 'tiktok' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube' | 'muse'
+  const [vista, setVista] = useState(ORG_RETORNO ? 'organizaciones' : AGENTES_RETORNO ? 'agentes' : vueltaMuse ? 'muse' : driveRetorno ? 'drive' : ytRetorno ? 'youtube' : fbRetorno ? 'facebook' : ttRetorno ? 'tiktok' : (leerVistaGuardada() || 'home')) // 'home' | 'grupos' | 'crear' | 'ajustes' | 'gemini' | 'drive' | 'facebook' | 'youtube' | 'muse'
   useEffect(() => { try { window.sessionStorage.setItem(CLAVE_VISTA, vista) } catch { /* sin almacenamiento: no se recuerda la vista */ } }, [vista])
   // Atrás/adelante del navegador: cada pantalla es una entrada del historial (misma URL, sin tocar la ruta). La primera se reemplaza, las demás se agregan.
   const vistaInicial = useRef(vista)

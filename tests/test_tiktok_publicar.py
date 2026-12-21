@@ -15,7 +15,8 @@ from app.db import Database, ahora, nuevo_id  # noqa: E402
 
 ORIGEN = {"Origin": "http://localhost"}
 CFG = {"SECRET_KEY": "k" * 32, "GOOGLE_CLIENT_ID": "cid", "GOOGLE_CLIENT_SECRET": "sec", "APP_URL": "",
-       "ADMIN_EMAILS": set(), "REGISTRO_ABIERTO": True, "SESION_DIAS": 30}
+       "ADMIN_EMAILS": set(), "REGISTRO_ABIERTO": True, "SESION_DIAS": 30,
+       "AGENTES_COBRO": False}      # las pruebas de siempre no pagan; tests/test_agentes_pago.py lo enciende
 KEY = "bp_clave-secreta-de-prueba-1234"
 VIDEO = b"\x00\x01" * 1500            # 3000 bytes: pasa el minimo de 1 KB
 DIA1, DIA2 = "2099-01-01T10:00:00", "2099-01-01T11:00:00"

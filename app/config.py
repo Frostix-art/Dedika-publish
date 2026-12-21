@@ -47,6 +47,8 @@ def cargar():
         # Agentes en pruebas: mientras sea true, solo un administrador puede ver, crear o cambiar agentes (la pantalla tambien es solo admin).
         # Se pone false en Railway (AGENTES_SOLO_ADMIN=false) cuando el dueño abra la funcion a los usuarios.
         "AGENTES_SOLO_ADMIN": _si("AGENTES_SOLO_ADMIN", True),
+        # Cobro de Agentes (app/agentes_pago.py): encendido por defecto; AGENTES_COBRO=0 en Railway lo apaga (todos usan agentes sin pagar).
+        "AGENTES_COBRO": _si("AGENTES_COBRO", True),
         "CONTACTO_ACCESO": _env("CONTACTO_ACCESO"),            # texto que ve quien no está en la lista (ej. un WhatsApp o correo)
         # Cuenta de prueba para quien revisa la app (TikTok, Meta...): entra con correo y contraseña, sin Google, y ve solo datos de ejemplo.
         # Si falta cualquiera de las dos, la entrada con correo queda apagada. Ver app/auth.py (/api/auth/demo).

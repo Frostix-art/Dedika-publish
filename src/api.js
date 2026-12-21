@@ -167,6 +167,10 @@ export const agentesReal = {
   cambiar: (id, cambios) => pedir(`/api/agentes/${g(id)}`, enJson('PATCH', cambios)).then((j) => j.agente),
   revocar: (id) => pedir(`/api/agentes/${g(id)}`, { method: 'DELETE' }),
   actividad: () => pedir('/api/agentes/actividad?limite=50').then((j) => j.actividad),
+  // Plan de pago de Agentes (app/agentes_pago.py): comprar abre el pago de Stripe ({url}) o activa el plan con un codigo ({activado}).
+  planComprar: (datos) => pedir('/api/agentes/plan/comprar', enJson('POST', datos)),
+  planCambiar: (extra) => pedir('/api/agentes/plan/cambiar', enJson('POST', { extra })),
+  planPortal: () => pedir('/api/agentes/plan/portal', { method: 'POST' }),
   // App de Meta propia que registro un agente (permiso conectar).
   appFacebook: () => pedir('/api/facebook/app'),
   quitarAppFacebook: () => pedir('/api/facebook/app', { method: 'DELETE' }),

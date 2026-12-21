@@ -267,7 +267,9 @@ def listar():
     filas = _db().run("SELECT * FROM agentes_llaves WHERE usuario_id = %s ORDER BY creada DESC, id", (u["id"],))
     permisos = [{"id": k, "texto": v["texto"], "disponible": v["disponible"]} for k, v in PERMISOS.items()
                 if k not in SOLO_ADMIN or u["rol"] == "admin"]
+    from . import agentes_pago      # import tardio: agentes_pago importa este modulo
     return jsonify({"agentes": [_publica(f) for f in filas], "permisos": permisos, "max": MAX_LLAVES,
+                    "plan": agentes_pago.plan_publico(u), "precios": agentes_pago.precios_publicos(),
                     "limites": {"max_por_dia": TOPE_POR_DIA, "por_dia_defecto": POR_DIA_DEFECTO, "dias_vigencia": MAX_DIAS_VIGENCIA}})
 
 
@@ -290,8 +292,12 @@ def crear():
     vence, error = _vence(d.get("dias"))
     if error:
         return _error(error, 400)
-    if db.uno("SELECT COUNT(*) AS n FROM agentes_llaves WHERE usuario_id = %s AND estado IN ('activa', 'pausada')", (u["id"],))["n"] >= MAX_LLAVES:
-        return _error("Llegaste al maximo de %d agentes activos. Revoca alguno para crear otro." % MAX_LLAVES, 400)
+    from . import agentes_pago      # import tardio: agentes_pago importa este modulo
+    limite = agentes_pago.capacidad(u)      # administradores: MAX_LLAVES; los demas, lo que cubre su plan (0 sin plan)
+    if limite == 0:
+        return _error("Para conectar agentes necesitas activar tu plan de Agentes. Tus agentes anteriores se conservan.", 402, plan_requerido=True)
+    if db.uno("SELECT COUNT(*) AS n FROM agentes_llaves WHERE usuario_id = %s AND estado IN ('activa', 'pausada')", (u["id"],))["n"] >= limite:
+        return _error("Llegaste al maximo de %d agentes de tu plan. Revoca alguno o agrega agentes extra al plan." % limite, 400)
     llave = _nueva_llave()
     fila = {"id": nuevo_id(), "nombre": nombre, "ultimos4": llave[-4:], "grupos": json.dumps(grupos), "permisos": json.dumps(permisos),
             "config": json.dumps(config), "estado": "activa", "creada": ahora(), "vence": vence, "ultimo_uso": None, "revocada": None}
@@ -419,6 +425,9 @@ def _autenticar():
             for k in [k for k, v in _FALLOS.items() if not v or t - v[-1] >= VENTANA_FALLOS]:
                 _FALLOS.pop(k, None)
         return None, _sin_autorizacion("Llave incorrecta, vencida o revocada.")
+    from . import agentes_pago      # import tardio: agentes_pago importa este modulo
+    if not agentes_pago.puede_usar(f["usuario_id"]):       # sin plan de Agentes la llave se conserva, pero no sirve hasta activarlo
+        return None, _sin_autorizacion("El plan de Agentes de esta cuenta no está activo. Actívalo en Dedika para volver a usar tus agentes.", 402)
     usos = [x for x in _USOS.get(f["id"], []) if t - x < 60]
     if len(usos) >= MAX_USOS_MINUTO:
         _USOS[f["id"]] = usos

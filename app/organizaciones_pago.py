@@ -348,6 +348,10 @@ def _al_pagar(sesion):
     if sesion.get("mode") != "subscription" or sesion.get("payment_status") not in ("paid", "no_payment_required"):
         return
     meta = sesion.get("metadata") or {}
+    if meta.get("tipo") == "agentes":                        # plan de Agentes (app/agentes_pago.py)
+        from . import agentes_pago
+        agentes_pago.al_pagar(sesion)
+        return
     s = _sala_por_id(sesion.get("client_reference_id") or meta.get("sala_id"))
     extra = _extra_valido(meta.get("bloques_extra"))
     if not s or extra is None or not sesion.get("subscription"):
@@ -359,6 +363,9 @@ def _al_pagar(sesion):
 
 
 def _al_cambiar_suscripcion(sub, borrada=False):
+    from . import agentes_pago
+    if agentes_pago.al_cambiar_suscripcion(sub, borrada):    # era un plan de Agentes
+        return
     meta = sub.get("metadata") or {}
     s = _db().uno("SELECT * FROM chat_salas WHERE stripe_suscripcion = %s", (str(sub.get("id") or ""),)) or _sala_por_id(meta.get("sala_id"))
     if not s:
@@ -446,6 +453,10 @@ def planes():
         lista.append({"tipo": "sala", "id": s["id"], "nombre": s["nombre"], "origen": p["origen"], "bloques_extra": p["bloques_extra"],
                       "capacidad": p["capacidad"], "precio_mensual": p["precio_mensual"], "cancela_en": p["cancela_en"]})
     lista += [cupo_publico(c) for c in cupos_de(u["id"])]
+    from . import agentes_pago
+    plan_agentes = agentes_pago.plan_listado(u)
+    if plan_agentes:
+        lista.append(plan_agentes)
     return jsonify({"planes": lista, "motivos": [{"id": k, "titulo": v} for k, v in MOTIVOS.items()], "moneda": MONEDA.upper()})
 
 
@@ -468,6 +479,10 @@ def cancelar():
             fila = None
     elif tipo == "cupo":
         fila = tomar_cupo(u["id"], pid)
+    elif tipo == "agentes":
+        from . import agentes_pago
+        fila = agentes_pago.fila(u["id"])
+        fila = dict(fila, id=u["id"]) if fila and agentes_pago.activo(fila) else None
     else:
         return _error_json("Elige qué plan quieres cancelar.", 400)
     if not fila:
@@ -482,13 +497,16 @@ def cancelar():
         except ErrorStripe as e:
             return _error_json(str(e), 503)
         fin = _fin_de_periodo(sub)
-        tabla = "chat_salas" if tipo == "sala" else "org_cupos"
-        _db().run("UPDATE " + tabla + " SET plan_cancela_en = %s WHERE id = %s", (fin, fila["id"]))
+        tabla = {"sala": "chat_salas", "agentes": "agentes_planes"}.get(tipo, "org_cupos")
+        llave = "usuario_id" if tipo == "agentes" else "id"
+        _db().run("UPDATE " + tabla + " SET plan_cancela_en = %s WHERE " + llave + " = %s", (fin, fila["id"]))
         if tipo == "sala":
             _aviso(fila["id"], "Plan cancelado: sigue activo hasta %s y no se volverá a cobrar." % fin)
     elif tipo == "sala":
         _db().run("UPDATE chat_salas SET plan_estado = 'vencido' WHERE id = %s", (fila["id"],))
         _aviso(fila["id"], "El plan se canceló: la organización queda en pausa y conserva sus mensajes.")
+    elif tipo == "agentes":                                  # con codigo no hay periodo: termina al momento; los agentes se conservan
+        _db().run("UPDATE agentes_planes SET plan_estado = 'vencido' WHERE usuario_id = %s", (fila["id"],))
     else:
         _db().run("DELETE FROM org_cupos WHERE id = %s", (fila["id"],))
     _db().run("INSERT INTO org_cancelaciones (id, usuario_id, tipo, motivo, comentario, origen, creada) VALUES (%s, %s, %s, %s, %s, %s, %s)",

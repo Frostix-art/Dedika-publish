@@ -39,7 +39,7 @@ export default function PlanesOrganizaciones() {
 
   return (
     <section className="mt-6 w-full rounded-xl border border-soft px-5 py-5 text-left" aria-labelledby="t-planes-org">
-      <h2 id="t-planes-org" className="text-sm font-medium">Plan de Organizaciones</h2>
+      <h2 id="t-planes-org" className="text-sm font-medium">Planes de Organizaciones y Agentes</h2>
       <p className="text-[11px] text-muted">Tus planes activos. Si cancelas, sigue funcionando hasta el final del periodo que ya pagaste.</p>
 
       <ul className="mt-4 flex flex-col gap-3">

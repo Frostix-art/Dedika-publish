@@ -497,6 +497,18 @@ ESQUEMA = (
         origen TEXT,
         creada TEXT NOT NULL
     )""",
+    # Plan de pago de Agentes: uno por persona (app/agentes_pago.py). Sin fila = sin plan; los agentes que ya tenia se conservan.
+    """CREATE TABLE IF NOT EXISTS agentes_planes (
+        usuario_id TEXT PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+        plan_estado TEXT NOT NULL DEFAULT 'sin_plan',
+        plan_origen TEXT,
+        extra INTEGER NOT NULL DEFAULT 0,
+        stripe_cliente TEXT,
+        stripe_suscripcion TEXT,
+        plan_desde TEXT,
+        plan_cancela_en TEXT,
+        creada TEXT NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS chat_miembros (
         id TEXT PRIMARY KEY,
         sala_id TEXT NOT NULL REFERENCES chat_salas(id) ON DELETE CASCADE,

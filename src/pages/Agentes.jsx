@@ -6,6 +6,7 @@ import { agentesReal } from '../api.js'
 import TuAppMeta from './TuAppMeta.jsx'
 import FlujoAgente from './FlujoAgente.jsx'
 import DocsAgentes from './DocsAgentes.jsx'
+import { CompraAgentes, PanelPlanAgentes } from '../components/PlanAgentes.jsx'
 
 // Agentes (EN PRUEBAS, solo local): la persona conecta su propio agente de IA y le da acceso a sus grupos, a las skills,
 // plantillas y procesos de Dedika, y a los permisos que ella elija (ver, crear, programar, mover, publicar).
@@ -411,10 +412,15 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
   const [cargandoAg, setCargandoAg] = useState(real)
   const [permisosOk, setPermisosOk] = useState(null)           // usuario real: permisos que el servidor ofrece a esta cuenta (null = todos, prueba local)
   const [errorApi, setErrorApi] = useState(null)
+  const [plan, setPlan] = useState(null)             // usuario real: plan de pago de Agentes ({estado, exento, capacidad, usados, ...})
+  const [precios, setPrecios] = useState(null)
+  const [avisoPago, setAvisoPago] = useState(null)   // {ok, texto} al volver de Stripe
 
   // Usuario real: los agentes y su actividad vienen de la base (nada se guarda en el navegador).
   async function cargarReal() {
     const [lista, actividad] = await Promise.all([agentesReal.listar(), agentesReal.actividad()])
+    setPlan(lista.plan || null)
+    setPrecios(lista.precios || null)
     setAgentes(lista.agentes.filter((a) => a.estado !== 'revocada').map(deServidor))
     setPermisosOk((lista.permisos || []).map((x) => x.id))
     setRegistro(actividad.map((x) => ({ cuando: cuandoServidor(x.creado), texto: textoActividad(x) })))
@@ -424,6 +430,26 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
     if (!real) return
     cargarReal().catch((e) => setErrorApi(e.message || 'No pude cargar tus agentes.')).finally(() => setCargandoAg(false))
   }, [real]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Stripe devuelve a /cuenta?agentes=ok al pagar: el plan lo activa el aviso de Stripe al servidor (puede tardar unos segundos), asi que se espera.
+  useEffect(() => {
+    if (!real) return undefined
+    const retorno = new URLSearchParams(window.location.search).get('agentes')
+    if (retorno !== 'ok' && retorno !== 'cancelado') return undefined
+    window.history.replaceState(null, '', window.location.pathname)
+    if (retorno === 'cancelado') { setAvisoPago({ ok: false, texto: 'Cancelaste el pago: no se cobró nada.' }); return undefined }
+    setAvisoPago({ ok: true, texto: 'Pago recibido. Estamos activando tu plan…' })
+    let vueltas = 0
+    const t = setInterval(async () => {
+      vueltas += 1
+      try {
+        const lista = await agentesReal.listar()
+        if (lista.plan?.estado === 'activo') { clearInterval(t); setAvisoPago(null); await cargarReal(); return }
+      } catch { /* se reintenta en la siguiente vuelta */ }
+      if (vueltas >= 20) { clearInterval(t); setAvisoPago({ ok: false, texto: 'Tu pago se está procesando. Si en unos minutos no se activa, escríbenos.' }) }
+    }, 2000)
+    return () => clearInterval(t)
+  }, [real]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sinPlan = real && !!plan && !plan.exento && plan.estado !== 'activo'   // sin plan: se ven sus agentes, pero hay que activarlo para usarlos
   const nombreGrupo = useMemo(() => { const m = new Map(grupos.map((g) => [g.id, g.nombre])); return (id) => m.get(id) || 'Grupo' }, [grupos])
   const ocupados = useMemo(() => { const m = new Map(); agentes.forEach((a) => (a.grupos || []).forEach((g) => m.set(g, a.nombre))); return m }, [agentes])   // un grupo = un agente
   const titulo = (id) => PERMISOS.find((p) => p.id === id)?.titulo || id
@@ -530,11 +556,14 @@ export default function Agentes({ grupos = [], cargando = false, real = false, o
       {pestana === 'docs' ? <DocsAgentes /> : (<>
       {nuevo && <AccesoNuevo nuevo={nuevo} onListo={() => setNuevo(null)} prueba={!real} />}
       {errorApi && <p role="alert" className="mt-4 text-sm text-rec">{errorApi}</p>}
+      {avisoPago && <p role="status" className={`mt-4 text-sm ${avisoPago.ok ? 'text-good' : 'text-rec'}`}>{avisoPago.texto}</p>}
+      {sinPlan && precios && <CompraAgentes plan={plan} precios={precios} onActivado={cargarReal} />}
+      {real && plan && !plan.exento && plan.estado === 'activo' && precios && <PanelPlanAgentes key={plan.extra} plan={plan} precios={precios} onCambio={cargarReal} />}
 
       <section aria-label="Tus agentes" className="mt-6">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-navy">Tus agentes</h2>
-          {!abierto && !sinGrupos && <button type="button" onClick={() => setAbierto(true)} className={BOTON}><Plus size={18} aria-hidden="true" />Conectar un agente</button>}
+          {!abierto && !sinGrupos && !sinPlan && <button type="button" onClick={() => setAbierto(true)} className={BOTON}><Plus size={18} aria-hidden="true" />Conectar un agente</button>}
         </div>
         {sinGrupos && (
           <div role="status" className={`${TARJETA} mt-4 flex flex-col items-start gap-3`}>

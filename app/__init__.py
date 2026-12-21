@@ -4,7 +4,7 @@ from pathlib import Path
 from flask import Flask, jsonify, redirect, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import acceso, agentes, agentes_chat, agentes_conexiones, agentes_videos, ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, gemini_dedika, grupos, instagram, instagram_publicar, legal, muse_publish, organizaciones_pago, planes, publicados, publicar, recordatorios, tiktok, tiktok_oficial, tiktok_publicar, voz, youtube, youtube_publicar
+from . import acceso, agentes, agentes_chat, agentes_conexiones, agentes_pago, agentes_videos, ajustes, auth, calendario, config, contexto, drive, estadisticas, facebook, facebook_historias, facebook_imagenes, facebook_publicar, gemini, gemini_dedika, grupos, instagram, instagram_publicar, legal, muse_publish, organizaciones_pago, planes, publicados, publicar, recordatorios, tiktok, tiktok_oficial, tiktok_publicar, voz, youtube, youtube_publicar
 from .db import Database
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -54,6 +54,7 @@ def create_app(extra=None, db=None):
     app.register_blueprint(agentes.bp)
     app.register_blueprint(agentes_chat.bp)
     app.register_blueprint(organizaciones_pago.bp)
+    app.register_blueprint(agentes_pago.bp)
     app.register_blueprint(gemini.bp)
     app.register_blueprint(gemini_dedika.bp)
     app.register_blueprint(voz.bp)
