@@ -181,6 +181,9 @@ def comprar():
         if not op.codigo_valido(codigo):
             op._intento_fallido(u["id"])
             return _error_json("Ese código no es válido.", 400)
+        if not op.canjear(codigo, u):
+            op._intento_fallido(u["id"])
+            return _error_json("Ese codigo ya esta ligado a otra cuenta.", 400)
         activar(u["id"], "codigo", extra)
         return jsonify({"activado": True})
     base = op._base_url()

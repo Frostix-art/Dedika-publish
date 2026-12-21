@@ -26,7 +26,7 @@ import Drive from './Drive.jsx'
 import FacebookConfig from './FacebookConfig.jsx'
 import Gemini from './Gemini.jsx'
 import GeminiSetup from './GeminiSetup.jsx'
-import { GEMINI_OCULTO } from '../ocultas.js'
+import { GEMINI_OCULTO, MUSE_OCULTO } from '../ocultas.js'
 import MisGrupos from './MisGrupos.jsx'
 import TiktokConfig from './TiktokConfig.jsx'
 import YoutubeConfig from './YoutubeConfig.jsx'
@@ -90,7 +90,7 @@ const cuentaMuestra = (grupo, estado = 'conectado') => ({ grupo_id: grupo, conec
 const CLAVE_VISTA = `dk_vista:${window.location.pathname}`
 // Agentes: en el servidor local (npm run dev) lo ve cualquiera; en producción SOLO el admin (pruebas del dueño, hasta cerrar pagos y suscripciones).
 const AGENTES_EN_PRUEBA = import.meta.env.MODE === 'development'
-const VISTAS_RESTAURABLES = ['home', 'grupos', 'publicar', 'calendario', 'estadisticas', 'drive', ...(GEMINI_OCULTO ? [] : ['gemini']), 'ajustes', 'muse', 'agentes', 'organizaciones']
+const VISTAS_RESTAURABLES = ['home', 'grupos', 'publicar', 'calendario', 'estadisticas', 'drive', ...(GEMINI_OCULTO ? [] : ['gemini']), 'ajustes', ...(MUSE_OCULTO ? [] : ['muse']), 'agentes', 'organizaciones']
 function leerVistaGuardada() {
   try {
     const v = window.sessionStorage.getItem(CLAVE_VISTA)
@@ -148,7 +148,7 @@ export default function Inicio({ usuario, onSalir }) {
   const [ttRetorno] = useState(leerRetornoTiktok)   // al volver de TikTok (solo lo usa Muse Publish)
   // Muse Publish: si la persona salió a conectar una cuenta DESDE esa pantalla, al volver se abre de nuevo (no Mis grupos).
   const [vueltaMuse] = useState(() => {
-    try { return window.sessionStorage.getItem(CLAVE_VUELTA_MUSE) === '1' && !!(driveRetorno || ytRetorno || fbRetorno || ttRetorno) } catch { return false }
+    try { return !MUSE_OCULTO && window.sessionStorage.getItem(CLAVE_VUELTA_MUSE) === '1' && !!(driveRetorno || ytRetorno || fbRetorno || ttRetorno) } catch { return false }
   })
   useEffect(() => { try { window.sessionStorage.removeItem(CLAVE_VUELTA_MUSE) } catch { /* sin almacenamiento */ } }, [])
   const avisoMuse = vueltaMuse
@@ -382,7 +382,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
             <Cloud size={20} strokeWidth={1.8} aria-hidden="true" /><span>Drive</span>
             {faltaDrive && <span role="img" aria-label="Hay grupos sin Drive conectado" title="Hay grupos sin Drive conectado" className="ml-auto h-2 w-2 rounded-full bg-brand" />}
           </button>
-          {usuario.rol === 'admin' && !usuario.demo && (
+          {!MUSE_OCULTO && usuario.rol === 'admin' && !usuario.demo && (
             <button type="button" onClick={() => setVista('muse')} aria-current={vista === 'muse' ? 'page' : undefined} className={itemMenu(vista === 'muse')}>
               <Clapperboard size={20} strokeWidth={1.8} aria-hidden="true" /><span>Muse Publish</span>
             </button>
@@ -485,7 +485,7 @@ const instagramConectado = (grupoId) => cuentasIg.some((c) => c.grupo_id === gru
               <Drive grupos={grupos} cuentas={cuentasDrive} listo={driveListo && !cargando} onCuentas={setCuentasDrive} api={driveApi} fotoPagina={fotoPagina}
                 abrir={driveAbrir} aviso={driveRetorno} onNuevo={() => setVista('crear')} />
             )}
-            {vista === 'muse' && usuario.rol === 'admin' && !usuario.demo && <MusePublish aviso={avisoMuse} onCalendario={() => setVista('calendario')} />}
+            {vista === 'muse' && !MUSE_OCULTO && usuario.rol === 'admin' && !usuario.demo && <MusePublish aviso={avisoMuse} onCalendario={() => setVista('calendario')} />}
             {vista === 'agentes' && verAgentes && <Agentes grupos={grupos} cargando={cargando} real={!usuario.demo} onCrearGrupo={() => setVista('crear')} driveApi={driveApi} cuentasDrive={cuentasDrive}
               geminiListo={!!gemini.configurada} onIrGemini={() => setVista(GEMINI_OCULTO ? 'ajustes' : 'gemini')} onIrDrive={irADrive} />}
             {vista === 'organizaciones' && verAgentes && <Organizaciones real={!usuario.demo} />}

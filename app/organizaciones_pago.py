@@ -100,6 +100,15 @@ def codigo_valido(texto):
     return ok
 
 
+def canjear(texto, usuario):
+    """Liga un codigo ya validado al correo de la cuenta. True si queda (o ya era) de esta cuenta; False si es de otra."""
+    h = hashlib.sha256(str(texto).strip().upper().encode("utf-8")).hexdigest()
+    correo = str(usuario["email"]).strip().lower()
+    _db().run("INSERT INTO codigos_canjes (codigo_hash, correo, creada) VALUES (%s, %s, %s) ON CONFLICT (codigo_hash) DO NOTHING",
+              (h, correo, ahora()))
+    return _db().uno("SELECT correo FROM codigos_canjes WHERE codigo_hash = %s", (h,))["correo"] == correo
+
+
 def _db():
     return current_app.config["DB"]
 
@@ -212,6 +221,9 @@ def comprar(sala_id):
         if not codigo_valido(codigo):
             _intento_fallido(u["id"])
             return _error_json("Ese código no es válido.", 400)
+        if not canjear(codigo, u):
+            _intento_fallido(u["id"])
+            return _error_json("Ese codigo ya esta ligado a otra cuenta.", 400)
         activar(sala_id, "codigo", extra)
         _aviso(sala_id, "Plan activado con un código de descuento: hasta %d agentes." % (AGENTES_BASE + extra * BLOQUE))
         return jsonify({"activado": True})

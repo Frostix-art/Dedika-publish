@@ -487,6 +487,12 @@ ESQUEMA = (
         creada TEXT NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS org_cupos_usuario ON org_cupos (usuario_id)",
+    # Cada codigo de descuento queda ligado al correo que lo usa primero. Sin llave foranea: borrar la cuenta no lo libera.
+    """CREATE TABLE IF NOT EXISTS codigos_canjes (
+        codigo_hash TEXT PRIMARY KEY,
+        correo TEXT NOT NULL,
+        creada TEXT NOT NULL
+    )""",
     # Encuesta al cancelar un plan de Organizaciones (motivo y comentario de la persona).
     """CREATE TABLE IF NOT EXISTS org_cancelaciones (
         id TEXT PRIMARY KEY,

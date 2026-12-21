@@ -9,3 +9,6 @@
 - Rutas de la persona (sesión): `POST /api/agentes/plan/comprar` ({extra, codigo?}), `/plan/cambiar` ({extra}), `/plan/portal`. `GET /api/agentes` trae `plan` y `precios`.
 - Cancelar: Configuración > «Planes de Organizaciones y Agentes» (`POST /api/organizaciones/cancelar` con `tipo: "agentes"`). Con Stripe sigue activo hasta el fin del periodo; con código termina al momento (el plan queda «vencido», los agentes se conservan).
 - Stripe devuelve a `/cuenta?agentes=ok|cancelado`; la pantalla espera unos segundos a que el aviso de Stripe active el plan.
+
+
+Códigos de descuento: cada código queda ligado al primer correo que lo usa (tabla codigos_canjes). Esa cuenta puede repetirlo en Organizaciones y en Agentes; las demás cuentas son rechazadas.

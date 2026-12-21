@@ -107,6 +107,12 @@ class PruebasPagoAgentes(unittest.TestCase):
         self.assertEqual(self.plan(c)["capacidad"], 5)
 
     # ------------------------------------------------------------------ codigo
+    def test_un_codigo_usado_por_una_cuenta_no_le_sirve_a_otra(self):
+        self.assertEqual(self.comprar(self.cliente(), codigo="GRATIS-FRAN").status_code, 200)
+        otro = self.cliente("s2", "b@gmail.com")
+        self.assertEqual(self.comprar(otro, codigo="gratis-fran").status_code, 400)
+        self.assertNotEqual(self.plan(otro)["estado"], "activo")
+
     def test_codigo_activa_el_plan_con_3_agentes(self):
         c = self.cliente()
         self.assertEqual(self.comprar(c, codigo="NO-VALE").status_code, 400)

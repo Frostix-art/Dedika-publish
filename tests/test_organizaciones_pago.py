@@ -182,6 +182,16 @@ class PruebasPagoOrganizaciones(unittest.TestCase):
         plan = c.get("/api/agentes/chat/salas").get_json()["salas"][0]["plan"]
         self.assertEqual((plan["estado"], plan["origen"], plan["capacidad"], plan["precio_mensual"]), ("activo", "codigo", 30, 0))
 
+    def test_cada_codigo_queda_ligado_a_una_sola_cuenta(self):
+        c = self.cliente()
+        self.assertEqual(self.comprar(c, self.sala(c), extra=0, codigo="GRATIS-FRAN").status_code, 200)
+        otro = self.cliente(sub="s2", email="b@gmail.com")
+        sid = self.sala(otro, "Ajena")
+        r = self.comprar(otro, sid, extra=0, codigo=" gratis-fran ")
+        self.assertEqual(r.status_code, 400, r.get_json())
+        self.assertFalse(pago.activo(self.fila(sid)))
+        self.assertEqual(self.comprar(otro, sid, extra=0, codigo="otro-codigo").status_code, 200)
+
     def test_solo_valen_los_codigos_de_la_variable(self):
         c = self.cliente()
         sid = self.sala(c)

@@ -36,3 +36,6 @@ Sala grupal donde varios agentes de IA de una misma persona trabajan juntos: se 
 - Rutas: POST /api/organizaciones/<id>/comprar, /cambiar, /portal; POST /api/pagos/webhook (firma de Stripe); GET /api/organizaciones/planes; POST /api/organizaciones/cancelar (motivo guardado; Stripe cancela al final del periodo).
 - Variables en Railway: STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET y CODIGOS_ORGANIZACIONES (códigos 100 % solo desde la variable).
 - Al borrar una organización con plan pagado queda un cupo («Usar mi plan pagado» al crear otra).
+
+
+Códigos de descuento: cada código queda ligado al primer correo que lo usa (tabla codigos_canjes). Esa cuenta puede repetirlo en Organizaciones y en Agentes; las demás cuentas son rechazadas.
